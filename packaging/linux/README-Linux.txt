@@ -87,8 +87,8 @@ A host installed as a Flatpak (Bitwig, Ardour, Studio Pro and others from
 Flathub) does not see /usr/lib at all. Some of them read ~/.vst3 and ~/.clap:
 for these use the .tar.gz archive (./install.sh copies the plugins there,
 ./install.sh --uninstall removes them). Flathub's Ardour only loads plugins
-from Flatpak extensions (org.freedesktop.LinuxAudio.Plugins.*); a tonestack
-extension is prepared but not yet published on Flathub.
+from Flatpak extensions (org.freedesktop.LinuxAudio.Plugins.*); there is no
+tonestack extension, so it does not see these plugins.
 
 JUCE hosts and /usr/lib64/vst3
 ------------------------------

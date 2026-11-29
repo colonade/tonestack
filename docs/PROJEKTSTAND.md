@@ -1,4 +1,4 @@
-# Klangregler-Simulatoren: Projektstand und Übergabe (2026-11-27)
+# Klangregler-Simulatoren: Projektstand und Übergabe (2026-11-29)
 
 Lies diese Datei zuerst, wenn das Projekt in einem neuen Gespräch weitergeht. Sie fasst alles zusammen, was aus dem bisherigen Verlauf wichtig ist.
 
@@ -36,6 +36,27 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - Gitterstopper: Laney ohne eigene vor V102B/V103B, 470 kΩ/1 MΩ liegen schon davor (Versuch 2026-10-29: < 0,3 dB); Loldano 68 k/470 k/220 k nach Plan.
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
+
+## Blech 1.9: schnelleres Aktivieren; Flathub verworfen (2026-11-29, DEB 1.17243-1, Web 2026-11-29-1)
+Nutzer: „Flathub machen wir nicht. Einschaltzeit bitte umsetzen. Schlüssel machen wir später“.
+- Messung vor der Änderung (/tmp-Werkzeuge actbench/fuzzbench, hier auf dem langsamen Rechner): erneutes Aktivieren SVT-CL 0,2 … 0,4 ms und
+  AmpFett 76 0,2 ms – beide haben schon den Zwischenspeicher je Abtastrate wie G100 (nur das erste Aktivieren je Rate dauert 0,4 … 0,9 s);
+  Blech 140 aber jedes Mal 0,72 … 1,0 s (die erste Impulsantwort, IRJob::run 0,67 … 0,98 s). Meine Angabe vom 27.11. („SVT-CL, AmpFett 76,
+  Blech 140 brauchen beim Aktivieren 0,5 … 1,1 s“) stimmte nur für Blech.
+- Blech 1.9: Zwischenspeicher der ersten, fertig zerlegten Impulsantwort (IRSet) je Host-Abtastrate und DECAY-Wert, höchstens 4 Einträge (je etwa
+  8 MB), gemeinsam für alle Instanzen im Prozess (blechplugin.cpp newReverb); blech::Reverb::setup(fs, t01, ready) übernimmt sie ohne IRJob (nur
+  ohne internalJob), first() liefert sie. Aktivieren aus dem Speicher 40 … 50 ms (Rest: Moden des Hilfsfadens). Prüfprogramm engine/tests/blechcache
+  (44,1/96 kHz, DECAY 2/3,7 s): zweite Instanz bitgleich, deutlich schneller; in scripts/linux-tests.sh. Ohne Treffer bitgleich mit 1.8 (Rendern
+  Grundstellung und DECAY 4,2/BASS 2/PRE 50 ms). clap-validator jetzt 34 bestanden, 10 übersprungen, kein Zeitlimit mehr (vorher param-fuzz-bounds);
+  Steinberg 537/537, pluginval SUCCESS, paramtext ok; scripts/linux-tests.sh ohne Abweichung; WebAssembly neu eingebettet (blech-140).
+- Die Zeitlimits von clap-validator bei SVT-CL und AmpFett 76 kommen nicht vom Aktivieren, sondern von der Rechenlast: der Prüfer schickt lautes
+  weißes Rauschen; mit Gaußrauschen −10 dBFS RMS in Grundstellung brauchen hier 464 ms Audio: SVT-CL 803 ms, Loldano 470 ms, AmpFett 76 264 ms,
+  B-15NF 168 ms, G100 97 ms; AmpFett 76 mit Input 10 etwa 65 ms je 11,6-ms-Block. Mit dem Musiksignal von plugtest perf AmpFett 76 auch bei
+  Input 10 und 10 V nur 13 … 16 %. Offen, mit dem Nutzer zu klären (Iterationen der Löser bei breitbandigem, lautem Eingang).
+- Flathub verworfen: packaging/flatpak, scripts/flatpak-manifest.sh, .github/workflows/flatpak.yml und die Bau-Schalter TS_NO_GEN, TS_CMAKE_ARGS,
+  TS_VST3_SDK entfernt (der Prüfbau vom 27.11. hatte funktioniert); README-Linux: Flathubs Ardour sieht die Plugins nicht. Das Archiv für
+  Flatpak-Hosts mit Zugriff aufs Home-Verzeichnis bleibt. Der Ersatz für stdc++fs in vst3tools.sh bleibt (schadet nicht).
+- apt-Schlüssel: später (Nutzer).
 
 ## Linux-Paket nach Standards: alle 16 Vorschläge des Berichts (2026-11-27, alle Plugins +0.1, DEB 1.17242-1, Web 2026-11-27-2)
 Nutzer: „/deep-research Passt das Paket auch für andere DAW auf Linux und welche Standards sollte es erfüllen“, dann „Bitte alle Vorschläge umsetzen“.

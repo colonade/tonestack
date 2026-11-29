@@ -3,7 +3,7 @@
 // Neue Impulsantworten (DECAY gedreht) rechnet ein Hilfsfaden (etwa 0,7 s), der Audio-Faden zerlegt sie stückweise und blendet über (wie die
 // motorgetriebene Dämpfungsplatte des Geräts: der Hall folgt dem Regler mit Verzögerung, Lampe MOTOR).
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.8"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.9"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "blech_core.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -38,6 +38,21 @@ static const char *N_BASS[] = {"0 (off)", "1 (100 Hz)", "2 (200 Hz)", "3 (400 Hz
 static const PDef PD[P_COUNT] = { {"Decay (s at 500 Hz)", blech::T500LO, blech::T500HI, 2, 0, 0}, {"Bass cut", 0, 3, 0, N_BASS, 4}, {"Mix (%)", 0, 100, 30, 0, 0},
   {"Pre-delay (ms)", 0, 200, 0, 0, 0}, {"Output (dB)", -24, 24, 0, 0, 0} };
 static double t01Of(double t500) { return (t500 - blech::T500LO) / (blech::T500HI - blech::T500LO); }
+
+// Zwischenspeicher der ersten Impulsantwort (ab 1.9): je Abtastrate des Hosts und DECAY-Stellung einmal rechnen (0,7 … 1 s), danach beim Aktivieren nur
+// kopieren (etwa 10 ms) – erneutes Aktivieren derselben Instanz, weitere Instanzen mit derselben Stellung, Neuladen des Projekts. Höchstens 4 Einträge
+// (je etwa 8 MB), der älteste fällt heraus; gemeinsam für alle Instanzen im Prozess. Ergebnis bitgleich mit frisch gerechnet (tests/blechcache.cpp).
+static std::mutex g_irM;
+struct IRCached { double fs, t; std::shared_ptr<const blech::IRSet> ir; };
+static std::deque<IRCached> g_ir;
+static blech::Reverb *newReverb(double fs, double t) {
+  std::shared_ptr<const blech::IRSet> hit;
+  { std::lock_guard<std::mutex> lk(g_irM); for (auto &c : g_ir) if (c.fs == fs && c.t == t) { hit = c.ir; break; } }
+  std::unique_ptr<blech::Reverb> r(new blech::Reverb()); r->internalJob = false; r->setup(fs, t01Of(t), hit.get());   // Rechnung außerhalb der Sperre
+  if (!hit) { auto ir = std::make_shared<const blech::IRSet>(r->first()); std::lock_guard<std::mutex> lk(g_irM);
+    bool dup = false; for (auto &c : g_ir) if (c.fs == fs && c.t == t) dup = true;
+    if (!dup) { g_ir.push_back({fs, t, std::move(ir)}); while (g_ir.size() > 4) g_ir.pop_front(); } }
+  return r.release(); }
 
 // Hilfsfaden: rechnet Impulsantworten, sobald DECAY 120 ms ruhig steht; Übergabe über ein Postfach (Puffer gleicher Größe werden nur getauscht)
 struct Worker {
@@ -141,9 +156,10 @@ static void pl_destroy(const clap_plugin_t *p) { Plugin *pl = P(p);
   }
 #endif
   stopAll(pl); delete pl; }
-// Hauptfaden: Moden, alle Puffer und die erste Impulsantwort (etwa 0,7 s; über 88 kHz rechnet der Hall bei fs/2 bzw. fs/4), dann der Hilfsfaden
+// Hauptfaden: Moden, alle Puffer und die erste Impulsantwort (etwa 0,7 s, aus dem Zwischenspeicher etwa 50 ms; über 88 kHz rechnet der Hall bei fs/2
+// bzw. fs/4), dann der Hilfsfaden
 static bool pl_activate(const clap_plugin_t *p, double sr, uint32_t, uint32_t maxf) { Plugin *pl = P(p); pl->fs = sr; stopAll(pl);
-  try { double t = pl->val[P_DECAY].load(); pl->rev = new blech::Reverb(); pl->rev->internalJob = false; pl->rev->setup(sr, t01Of(t)); pl->wk = new Worker(); pl->wk->start(pl->rev->fsi, t); pl->shown = t; }
+  try { double t = pl->val[P_DECAY].load(); pl->rev = newReverb(sr, t); pl->wk = new Worker(); pl->wk->start(pl->rev->fsi, t); pl->shown = t; }
   catch (...) { stopAll(pl); return false; }
   for (auto *v : {&pl->a, &pl->b, &pl->oa, &pl->ob}) v->assign(maxf + 16, 0); pl->fresh = true; pl->active = true; return true; }
 static void pl_deactivate(const clap_plugin_t *p) { Plugin *pl = P(p); pl->active = false; stopAll(pl); }

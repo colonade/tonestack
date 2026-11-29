@@ -15,8 +15,7 @@ cd "$E"; mkdir -p build
 CXX="${CXX:-g++}"; PKGC="${PKG_CONFIG:-pkg-config}"
 case "$($CXX -dumpmachine)" in x86_64-*) CFI=-fcf-protection;; aarch64-*) CFI="-mbranch-protection=standard -ffp-contract=off";; *) CFI="";; esac
 HARD="-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection $CFI -ffile-prefix-map=$E/= -Wl,-z,relro -Wl,-z,now -s -Wl,--version-script=clap/exports.map"
-# TS_NO_GEN=1 (ab 2026-11-27, Bau ohne node, z. B. Flatpak): die eingecheckten Dateien in engine/gen nehmen, statt sie aus den Seiten neu zu erzeugen
-if [ "${TS_NO_GEN:-0}" != 1 ]; then node tools/extract.js "$R"; python3 tools/gen_geo.py gen; fi
+node tools/extract.js "$R"; python3 tools/gen_geo.py gen;
 if [ "${B15PANEL:-0}" = 1 ]; then python3 tools/b15_panel.py "$R" >/dev/null; fi   # Frontplatte AmpFett nur auf Wunsch neu zeichnen (Pillow); sonst wie eingecheckt, damit Linux und Mac dasselbe Bild haben
 if [ "${SVTPANEL:-0}" = 1 ]; then python3 tools/svt_panel.py "$R" >/dev/null; fi   # ebenso die Frontplatte AmpFett SVT-CL (Bild, Geometrie, Seitensymbole)
 if [ "${WEQPANEL:-0}" = 1 ]; then python3 tools/weq_panel.py "$R" >/dev/null; fi   # ebenso die Frontplatte Wien-EQ
@@ -62,12 +61,11 @@ while IFS='|' read -r NAME REST; do case "$NAME" in ''|'#'*) continue;; esac
   "${STRIP:-strip}" --remove-section=.comment --remove-section=.note "build/$NAME.clap"; done < "$R/scripts/plugins.txt"
 echo "CLAP: build/Laney_AOR50.clap, build/Lametta_B100II.clap, build/AmpFett_B15NF.clap, build/GK_800RB.clap, build/Lametta_G100.clap, build/Lametta_B100III.clap, build/AmpFett_SVTCL.clap, build/Wien_EQ.clap, build/AmpFett_76.clap, build/Loldano_SLO100.clap, build/Kaiserin_Reverb.clap, build/Blech_140.clap, build/Wisent_Echoreck.clap, build/Viereck_34.clap, build/Cultec_EQ1A.clap"
 if [ "${VST3:-0}" = 1 ]; then
-  # TS_CMAKE_ARGS: zusätzliche Angaben für einen Bau ohne Netz (Flatpak: FETCHCONTENT_SOURCE_DIR_CLAP-WRAPPER, CLAP_SDK_ROOT, VST3_SDK_ROOT)
-  cmake -S vst3 -B build/vst3 -G Ninja -DCMAKE_BUILD_TYPE=Release ${TS_CMAKE_ARGS:-} >/dev/null && cmake --build build/vst3 >/dev/null
+  cmake -S vst3 -B build/vst3 -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build/vst3 >/dev/null
   if [ "$(uname -s)" = Linux ]; then
     # moduleinfo.json (ab 2026-11-27): Name, Version und Klassen des Moduls in Contents/Resources, so wie es das VST3-SDK für Linux vorsieht;
     # erzeugt vom moduleinfotool des SDK (engine/tools/vst3tools.sh), das das fertige Plugin lädt und abfragt. Im Kreuzbau startet TS_RUN es (qemu).
-    bash tools/vst3tools.sh "${TS_VST3_SDK:-build/vst3/cpm/vst3sdk}" build/vst3tools >/dev/null
+    bash tools/vst3tools.sh build/vst3/cpm/vst3sdk build/vst3tools >/dev/null
     eval "$(bash "$R/scripts/versions.sh")"
     while IFS='|' read -r NAME VV REST; do case "$NAME" in ''|'#'*) continue;; esac
       b="$E/build/vst3/$NAME.vst3"; mkdir -p "$b/Contents/Resources"
@@ -144,9 +142,10 @@ g++ -O3 -std=c++17 -Isrc -Igen tests/u76test.cpp -o build/u76test -lpthread
 g++ -O3 -std=c++17 -Isrc -Igen tests/slotest.cpp -o build/slotest -lpthread; g++ -O3 -std=c++17 -Isrc -Igen tests/slopre.cpp -o build/slopre; g++ -O3 -std=c++17 -Isrc -Igen tests/slothd.cpp -o build/slothd; g++ -O3 -std=c++17 -Isrc -Igen tests/slobassck.cpp -o build/slobassck; g++ -O3 -std=c++17 -pthread -Isrc -Igen tests/ecc83ds.cpp -o build/ecc83ds
 g++ -O3 -std=c++17 -Isrc tests/kaitest.cpp -o build/kaitest
 g++ -O3 -std=c++17 -Isrc tests/blechtest.cpp -o build/blechtest
+g++ -O2 -std=c++17 -Ithird_party tests/blechcache.cpp -ldl -o build/blechcache   # Zwischenspeicher der ersten Impulsantwort (Blech ab 1.9)
 g++ -O3 -std=c++17 -Isrc tests/wisenttest.cpp -o build/wisenttest
 g++ -O3 -std=c++17 -Isrc tests/viereck_test.cpp -o build/viereck_test
 g++ -O3 -std=c++17 -Isrc tests/cultec_test.cpp -o build/cultec_test
 g++ -O1 -g -std=c++17 -Ithird_party tests/clapstress.cpp -ldl -lpthread $(pkg-config --cflags --libs x11) -o build/clapstress
 g++ -O1 -g -fsanitize=address -std=c++17 -Isrc -Igen tests/switchtest.cpp -o build/switchtest
-echo "Testwerkzeuge: build/harness, build/hosttest, build/plugtest, build/paramtext, build/rtcheck, build/swprobe, build/swrand, build/defaults, build/guitest, build/yguitest, build/b15guitest, build/gkguitest, build/g100guitest, build/b3guitest, build/svtguitest, build/weqguitest, build/u76guitest, build/b15test, build/b15amp, build/b15pre, build/svtpre, build/slopre, build/gktest, build/g100test, build/b3test, build/svttest, build/weqtest, build/u76test, build/clapstress, build/switchtest, build/kaiguitest, build/blechguitest, build/wisentguitest, build/viereckguitest, build/cultecguitest, build/kaitest, build/blechtest, build/wisenttest, build/viereck_test, build/cultec_test"
+echo "Testwerkzeuge: build/harness, build/hosttest, build/plugtest, build/paramtext, build/rtcheck, build/swprobe, build/swrand, build/defaults, build/guitest, build/yguitest, build/b15guitest, build/gkguitest, build/g100guitest, build/b3guitest, build/svtguitest, build/weqguitest, build/u76guitest, build/b15test, build/b15amp, build/b15pre, build/svtpre, build/slopre, build/gktest, build/g100test, build/b3test, build/svttest, build/weqtest, build/u76test, build/clapstress, build/switchtest, build/kaiguitest, build/blechguitest, build/wisentguitest, build/viereckguitest, build/cultecguitest, build/kaitest, build/blechtest, build/blechcache, build/wisenttest, build/viereck_test, build/cultec_test"

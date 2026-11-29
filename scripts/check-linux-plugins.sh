@@ -42,8 +42,8 @@ while IFS='|' read -r NAME VV REST; do case "$NAME" in ''|'#'*) continue;; esac
   fi
   if [ -n "${CLAPVAL:-}" ]; then
     # Auswertung über --json (scripts/clapval-auswerten.py): Fehler und Abstürze zählen; nur das Zeitlimit des Prüfers (45 s je Test) wird gesondert
-    # gemeldet, nicht als Fehler – die Fuzz-Tests aktivieren das Plugin 50-mal, und Schaltungsmodelle mit Einschwingen beim Aktivieren (SVT-CL,
-    # AmpFett 76, Blech 140: 0,5 … 1 s) brauchen dafür auf langsamen Rechnern länger. Hänger fänden rtcheck und clapstress.
+    # gemeldet, nicht als Fehler – die Fuzz-Tests schicken 50-mal lautes weißes Rauschen (−10 dBFS RMS) durch zufällige Stellungen; darin rechnen die
+    # Röhren- und Transistorstufen von SVT-CL und AmpFett 76 mehr Iterationen, als ein Musiksignal je braucht. Hänger fänden rtcheck und clapstress.
     "$CLAPVAL" validate --json "$C/$NAME.clap" > "$LOG/c-$NAME.json" 2> "$LOG/c-$NAME.err" || true
     python3 "$R/scripts/clapval-auswerten.py" "$LOG/c-$NAME.json" "$NAME" || { tail -n 20 "$LOG/c-$NAME.err" >&2; fehler "clap-validator: $NAME"; }
   fi

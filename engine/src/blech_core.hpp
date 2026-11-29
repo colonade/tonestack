@@ -214,11 +214,16 @@ struct Reverb {
   std::vector<float> pre; int pw = 0; double preS = 0, preT = 0; double hp1[2] = {}, hpx[2] = {}, kHp = 0; int bassAct = 0; double mixS = -1, outS = -1;
   long jobUnits = 800, partUnits = 3000;   // Rechenbudget je (interner) Abtastwert im Audio-Faden: Moden (nur internalJob, etwa 18 s je Platte bei 48 kHz) bzw. Zerlegung (etwa 0,1 s)
   // Hauptfaden: Moden, Puffer, erste Impulsantwort (DECAY t01) vollständig; Speicher aller Sätze vorab (danach kein malloc/free im Audio-Faden)
-  void setup(double fs_, double t01 = 0.25) { fs = fs_; K = std::min(16, factorOf(fs)); fsi = fs / K; rs.setup(fs, K); ph = 0; std::fill(obL, obL + 16, 0.0); std::fill(obR, obR + 16, 0.0);
-    job.setup(fsi); const int L = job.L; cv.init(L); part.setup(L); pendL.assign(L, 0.f); pendR.assign(L, 0.f);
+  // ready (ab Plugin 1.9): fertig zerlegte erste Impulsantwort für genau diese Abtastrate und Nachhallzeit (Zwischenspeicher des Plugins, gewonnen aus
+  // first() einer früheren Einrichtung) – spart die Rechnung (0,7 … 1 s); nur mit Hilfsfaden (internalJob false), sonst bräuchte der interne Job die Moden
+  void setup(double fs_, double t01 = 0.25, const IRSet *ready = nullptr) { fs = fs_; K = std::min(16, factorOf(fs)); fsi = fs / K; rs.setup(fs, K); ph = 0; std::fill(obL, obL + 16, 0.0); std::fill(obR, obR + 16, 0.0);
+    const int L = IRJob::lenOf(fsi); if (ready && (internalJob || (int)ready->GA.size() != Conv::PA * Conv::NA)) ready = nullptr;
+    if (!ready) job.setup(fsi); cv.init(L); part.setup(L); pendL.assign(L, 0.f); pendR.assign(L, 0.f); if (ready && ready->PB != part.out.PB) ready = nullptr;
     fadeN = (int)std::lround(0.1 * fsi); act = 0; warm = 0; fading = false; pend = false; pre.assign((size_t)(0.25 * fsi) + 4, 0.f); pw = 0; preS = 0; t500Tgt = t500Of(t01);
-    job.run(t500Tgt); job.phase = IRJob::IDLE; std::swap(part.hL, job.hL); std::swap(part.hR, job.hR); part.start(t500Tgt); part.work(LONG_MAX); cv.ir[0] = part.out; cv.ir[1] = part.out;
+    if (ready) { cv.ir[0] = *ready; cv.ir[1] = *ready; part.t500 = t500Tgt; }   // job bleibt leer: ohne internalJob rechnet nur der Hilfsfaden des Plugins
+    else { job.run(t500Tgt); job.phase = IRJob::IDLE; std::swap(part.hL, job.hL); std::swap(part.hR, job.hR); part.start(t500Tgt); part.work(LONG_MAX); cv.ir[0] = part.out; cv.ir[1] = part.out; }
     cv.used[0] = true; cv.used[1] = false; t500Act = t500New = t500Tgt; setBass(0); }
+  const IRSet &first() const { return cv.ir[act]; }   // die eingerichtete erste Impulsantwort (für den Zwischenspeicher; nur direkt nach setup)
   // fertige Impulsantwort anbieten (Audio-Faden; L, R werden getauscht, der Aufrufer bekommt Puffer gleicher Größe zurück)
   void offer(std::vector<float> &L, std::vector<float> &R, double t) { if ((int)L.size() != part.L || (int)R.size() != part.L) return; std::swap(pendL, L); std::swap(pendR, R); pendT = t; pend = true; }
   // neue Impulsantwort einbauen: Speicher getauscht, nie freigegeben. Der neue Satz rechnet sofort mit; überblendet wird erst nach zwei

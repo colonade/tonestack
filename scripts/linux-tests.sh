@@ -16,6 +16,7 @@ for p in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_
 ./engine/build/kaitest rt | tail -3
 ./engine/build/blechtest conv | tail -3
 ./engine/build/blechtest rate | tail -4
+./engine/build/blechcache engine/build/Blech_140.clap
 ./engine/build/wisenttest dc
 ./engine/build/wisenttest time | tail -3
 ./engine/build/wisenttest pattern | tail -2

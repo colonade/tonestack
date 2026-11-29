@@ -14,7 +14,7 @@ if [ -x "$OUT/bin/Release/validator" ] && [ -x "$OUT/bin/Release/moduleinfotool"
 rm -rf "$OUT"; mkdir -p "$OUT/src"
 tar -C "$SDK" --exclude=./public.sdk/samples/vst-hosting/editorhost --exclude=./public.sdk/samples/vst-hosting/audiohost \
     --exclude=./public.sdk/samples/vst-hosting/inspectorapp --exclude=./vstgui4 --exclude=./doc --exclude=./tutorials --exclude=./.git -cf - . | tar -C "$OUT/src" -xf -
-# Das SDK linkt unter Linux fest gegen stdc++fs; neuere Übersetzer (z. B. im Flatpak-SDK) haben die Bibliothek nicht mehr, weil std::filesystem in
+# Das SDK linkt unter Linux fest gegen stdc++fs; neuere Übersetzer haben die Bibliothek womöglich nicht mehr, weil std::filesystem in
 # libstdc++ selbst steckt – dann eine leere Ersatzbibliothek anbieten
 LF=""; if ! echo 'int main(){}' | "${CXX:-c++}" -x c++ - -lstdc++fs -o "$OUT/fs-probe" >/dev/null 2>&1; then
   mkdir -p "$OUT/stub" && ar rc "$OUT/stub/libstdc++fs.a" && LF="-DCMAKE_EXE_LINKER_FLAGS=-L$OUT/stub"; fi; rm -f "$OUT/fs-probe"
