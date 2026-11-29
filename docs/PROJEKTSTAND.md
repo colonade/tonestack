@@ -57,6 +57,9 @@ Nutzer: „Flathub machen wir nicht. Einschaltzeit bitte umsetzen. Schlüssel ma
   TS_VST3_SDK entfernt (der Prüfbau vom 27.11. hatte funktioniert); README-Linux: Flathubs Ardour sieht die Plugins nicht. Das Archiv für
   Flatpak-Hosts mit Zugriff aufs Home-Verzeichnis bleibt. Der Ersatz für stdc++fs in vst3tools.sh bleibt (schadet nicht).
 - apt-Schlüssel: später (Nutzer).
+- Release `…_blech140-1.9_…_cultec-1.5` (Lauf 46296875285, Commit de5060a, alle Jobs grün; altes Release gelöscht): 92 Dateien, Größe und Digest ok,
+  fünf SHA256SUMS ok; dist/ ersetzt, verify.sh 165 identisch + 15 WebAssembly. clap-validator auf GitHub: Blech ohne Zeitlimit (x86-64 und ARM64),
+  verbleibend AmpFett 76 (x86-64) und SVT-CL (beide) param-fuzz-basic. Pages-Lauf für de5060a erfolgreich.
 
 ## Linux-Paket nach Standards: alle 16 Vorschläge des Berichts (2026-11-27, alle Plugins +0.1, DEB 1.17242-1, Web 2026-11-27-2)
 Nutzer: „/deep-research Passt das Paket auch für andere DAW auf Linux und welche Standards sollte es erfüllen“, dann „Bitte alle Vorschläge umsetzen“.
