@@ -107,6 +107,8 @@ Kaiserin 1.4, Blech 1.8, Wisent 1.9, Viereck 1.3, Cultec 1.5; DEBREV wieder 1 �
   gh attestation verify scheitert hier nur am gesperrten Sigstore-Zugang); dist/ ersetzt, verify.sh 165 identisch + 15 WebAssembly, ARM64-Paket mit
   check-linux-plugins.sh geprüft (readelf). Pages-Lauf 46059397979: neue Downloads, apt-Abschnitt ohne Schlüssel entfernt.
   Ausgeliefert: DEB amd64/arm64, Archive, SHA256SUMS-linux*.txt.
+- Bestätigt vom Nutzer (2026-11-29, Bildschirmfoto REAPER „Add FX“): nach Installation von 1.17242-1 erscheinen alle 15 Plugins als VST3 und als CLAP
+  (Entwickler „tonestack“) – der REAPER-Eintrag über tonestack-reaper-setup wirkt.
 
 ## DEB 1.17227-3: REAPER-Pfad /usr/lib/vst3 wird eingetragen (2026-11-27, Web 2026-11-27-1)
 Nutzer nach 1.17227-2: in REAPER weiterhin keine VST3; „Ich brauche auch keinen quickfix, nur ein funktionierendes paket“. Auf Rückfrage gewählt: das
