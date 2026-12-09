@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
   printf("Arbeitspunkte Endstufe (Soll TP2 160, TP3 160, TP4 165, TP7 280 V):\n");
   { const char *n[] = {"a1", "k1b", "tp4", "BP", "qb", "gp", "gn", "out", "Vp", "Vn", "k2l", "a2u"}; volts(c.pa, {0, c.v.v_a, c.v.v_rail, -c.v.v_rail, 1}, n, 12); }
   { double idn = 0; dk::Vec V = dk::nodeVoltages(c.pa.net, c.pa.fs, c.pa.run.h, {0, c.v.v_a, c.v.v_rail, -c.v.v_rail, 1}, c.pa.run.ip); idn = (V[c.pa.net.idx.at("sn")] - V[c.pa.net.idx.at("out")]) / c.v.rsrcm / 4;
-    printf("Ruhestrom je IRFP240: %.1f mA (Ziel 25 mA)\n", idn * 1e3); }
+    printf("Ruhestrom je IRFP240: %.1f mA (Forum nach Abgleich: 21–32 mA)\n", idn * 1e3); }
   // Verstärkung
   double gPre = db(c.respPre(1000)), gMid = db(c.respPa(1000, "pout")), gPa = db(c.respPa(1000)) - gMid;
   printf("Verstärkung 1 kHz: J1 → FX SEND %.1f dB, FX RETURN → PREAMP OUT %.1f dB: J1 → PREAMP OUT %.1f dB (Soll 26 ± 2); Endstufe %.1f dB (Soll 33 ± 2)\n", gPre, gMid, gPre + gMid, gPa);

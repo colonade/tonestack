@@ -48,5 +48,9 @@ docs/wisent/*
 docs/cultec/*
 !docs/cultec/SCHALTPLAN.md
 !docs/cultec/werkskurven.json
+docs/svt3pro/*
+!docs/svt3pro/SCHALTPLAN.md
+!docs/svt3pro/RECHERCHE_Bauteildaten.md
+!docs/svt3pro/spice/
 /rt.log
 /rt-*.log

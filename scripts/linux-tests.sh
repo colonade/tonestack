@@ -3,7 +3,7 @@
 # ARM64 dieselbe Liste laufen lassen). Vorher: VST3=1 bash engine/build.sh.   bash scripts/linux-tests.sh
 set -euo pipefail   # Ausgaben mit sed -n kürzen, nicht mit head: head schlösse die Leitung vorzeitig, das Prüfprogramm bekäme SIGPIPE (Status 141)
 cd "$(dirname "$0")/.."
-for p in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A; do ./engine/build/plugtest engine/build/$p.clap params | sed -n 1,1p; done
+for p in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A AmpFett_SVT3PRO; do ./engine/build/plugtest engine/build/$p.clap params | sed -n 1,1p; done
 ./engine/build/b15test | tail -3
 ./engine/build/gktest | sed -n 1,8p
 ./engine/build/g100test | grep -E "Abweichung|ABWEICHUNG|Knoten"
@@ -28,10 +28,12 @@ for p in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_
 ./engine/build/viereck_test | tail -8
 ./engine/build/cultec_test | grep -E "\\[|ABWEICHUNG|fertig|FEHLER"
 ./engine/build/cultec_test all r | grep -E "\\[|ABWEICHUNG|fertig|FEHLER"
+./engine/build/svt3test q
+./engine/build/svt3amp
 ./engine/build/b15pre | tail -1
 ./engine/build/svtpre | tail -1
 ./engine/build/slopre | tail -1
 ./engine/build/slothd | tail -2
 ./engine/build/slobassck | tail -1
 ./engine/build/ecc83ds | tail -4
-for p in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A; do ./engine/build/rtcheck engine/build/$p.clap 2 256 > rt-$p.log; done; cat rt-*.log > rt.log; python3 mac/rtnotice.py Echtzeit-Linux rt.log
+for p in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A AmpFett_SVT3PRO; do ./engine/build/rtcheck engine/build/$p.clap 2 256 > rt-$p.log; done; cat rt-*.log > rt.log; python3 mac/rtnotice.py Echtzeit-Linux rt.log

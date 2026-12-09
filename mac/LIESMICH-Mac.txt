@@ -98,7 +98,8 @@ paar Sekunden). Dann in einer Audiospur:
                                               Echorec PE 603 T),
                                               Viereck 34 Tilt (after Quad 34),
                                               Cultec EQ-1A Program Equalizer
-                                              (after Pultec EQP-1A))
+                                              (after Pultec EQP-1A),
+                                              AmpFett SVT-3PRO Bass Amp)
 
 Die Plugins laufen auf Mono- und Stereospuren (ab Laney 3.22 / B100-II 1.10 /
 AmpFett 1.7; vorher nur Stereo, auf Mono-Spuren erschienen sie nicht). Auf
@@ -124,6 +125,7 @@ Kontrolle im Terminal (sollte mit „AU VALIDATION SUCCEEDED“ enden):
     auval -v aufx WSEC Tnst      (Wisent Echoreck)
     auval -v aufx VR34 Tnst      (Viereck 34)
     auval -v aufx CEQ1 Tnst      (Cultec EQ-1A)
+    auval -v aufx AFS3 Tnst      (AmpFett SVT-3PRO)
 
 
 4. Über Waves StudioRack (VST3)
@@ -224,9 +226,9 @@ Wenn Logic überlastet meldet oder es knackt:
 
 Logic beenden, dann im Terminal:
 
-    sudo rm -rf /Library/Audio/Plug-Ins/Components/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A}.component
-    sudo rm -rf /Library/Audio/Plug-Ins/VST3/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A}.vst3
-    for p in laney yamaha b15nf gk800rb g100 b100iii svtcl wieneq ampfett76 loldano kaiserin blech140 wisent viereck cultec; do for k in component vst3; do sudo pkgutil --forget de.tonestack.$p.$k; done; done
+    sudo rm -rf /Library/Audio/Plug-Ins/Components/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A,AmpFett_SVT3PRO}.component
+    sudo rm -rf /Library/Audio/Plug-Ins/VST3/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A,AmpFett_SVT3PRO}.vst3
+    for p in laney yamaha b15nf gk800rb g100 b100iii svtcl wieneq ampfett76 loldano kaiserin blech140 wisent viereck cultec svt3pro; do for k in component vst3; do sudo pkgutil --forget de.tonestack.$p.$k; done; done
 
 Falls vorhanden, auch den Ordner ~/Library/Audio/Plug-Ins/tonestack-alte-Fassungen
 löschen. Danach ist nichts mehr davon auf dem Mac.

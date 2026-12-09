@@ -11,6 +11,7 @@
 #define DK_BIGN 1
 #include "dk.hpp"
 #include "b15_core.hpp"
+#include "spkv.hpp"
 #include <atomic>
 #include <cmath>
 #include <complex>
@@ -77,17 +78,18 @@ struct Parts {   // Ω, F, V; Plan, wenn nicht anders vermerkt
   double v_a = 310, r_a = 100, c14p = 47e-6;           // A (TP6) 310 V; Innenwiderstand geschätzt
   double r9p = 56e3, c5p = 47e-6, r81p = 27e3, plate = 1e6, c28p = 0.1e-6;
   double q1_vbe = 0.65, q1_re = 4, q1_beta = 30;      // Q1 TIP-50: Vbe, Emitterwiderstand, Stromverstärkung (geschätzt, β an TP7 = 280 V geeicht)
-  double c6p = 0.68e-6, c7p = 0.68e-6, i_q3 = 1.2e-3; // Stromquellen Q3/Q4: (3,3 V − 0,65 V) / 2,2 kΩ
+  // Stromquellen Q3/Q4: (3,3 V − 0,65 V) / 2,2 kΩ = 1,20 mA, davon fließen 97,35 V / 220 kΩ = 0,44 mA über R12/R18 zum Gleichspannungsregler IC1 (Ausgang ≈ 0 V)
+  double c6p = 0.68e-6, c7p = 0.68e-6, i_q3 = 1.2045e-3 - 97.35 / 220e3, r12p = 220e3, r13p = 2.2e6, c27p = 0.047e-6;
   double r16p = 15e3, r17p = 15e3, rgate = 47.0 / 4, rsrcm = 0.47 / 4;
-  double v_bias = 6.31, r_bias = 20;                    // Q2 (Vbe-Vervielfacher): Spannung so, dass je MOSFET 25 mA Ruhestrom fließen (geeicht); Innenwiderstand geschätzt
+  double v_bias = 6.31, r_bias = 20;                    // Q2 (Vbe-Vervielfacher): Spannung so, dass je MOSFET etwa 22 mA Ruhestrom fließen (Forum: 10–15 mV an 0,47 Ω ≈ 21–32 mA); Innenwiderstand geschätzt
   double v_rail = 70, r_rail = 1.2, c_rail = 11.2e-3; // ±70 V Ruhe (TP9/TP10); Innenwiderstand geschätzt, aus der Leistung bei 4 Ω zu eichen
   double r15p = 4.7e3;
 };
 // Stellungen: freq 0…4 = 220/450/800/1600/3000 Hz; load 0 = 4 Ω, 1 = 8 Ω; geq[i] 0…1 (0,5 = Raste), level 0…1
 struct Setting { double gain = 0.5, bass = 0.5, mid = 0.5, treb = 0.5, master = 0.5, tgain = 1.0; int freq = 2; bool bright = false, ulo = false, uhi = false, pad = false, eq = false;
-  double geq[9] = {0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5}, level = 0.5; int load = 0; };
+  double geq[9] = {0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5}, level = 0.5; int load = 0; int midtp = 0; };   // midtp: Kennlinie MIDRANGE 0 linear, 1 „30 %“ in der Mitte (Stückliste, Bedeutung unklar)
 inline double loadOhm(const Setting &s) { return s.load == 1 ? 8.0 : 4.0; }
-struct Built { dk::Net net; std::vector<dk::Dev> dev; std::vector<int> grp; };
+struct Built { dk::Net net; std::vector<dk::Dev> dev; std::vector<int> grp; std::vector<int> mon; };   // mon: Tore Gitter–Kathode (Anzeige)
 inline void opamp(dk::Net &o, double A, const std::string &p, const std::string &m, const std::string &out) { o.r(out, "0", 1.0); o.vccs("0", out, p, m, A); }
 inline void pot(dk::Net &o, const std::string &a, const std::string &w, const std::string &b, double R, double x) { o.r(a, w, std::max(R * (1 - x), 1.0)); o.r(w, b, std::max(R * x, 1.0)); }   // x: Anteil zwischen b und Schleifer
 // ---------- Vorstufe bis FX SEND ----------
@@ -118,7 +120,7 @@ inline Built buildPre(const Parts &v, const Setting &s, const std::vector<std::s
   tri("g2b", "p2b", "k2"); o.r("g2b", "k2b", v.r39); o.r("k2", "k2b", v.r41); o.r("k2b", "0", v.r42); o.r("C", "p2b", v.r40); o.c("p2b", "g3a", v.c19); o.r("g3a", "0", v.r43);
   tri("g3a", "p3a", "k3a"); o.r("k3a", "0", v.r45); o.r("C", "p3a", v.r44); tri("p3a", "C", "tp8");
   o.r("tp8", "k2", v.r46); o.r("tp8", "o", v.r50); o.r("o", "0", v.r51); o.c("tp8", "c22", v.c22); o.r("c22", "pk4", v.r54); o.r("pk4", "0", v.r55); o.c("k2", "o", v.c21);
-  o.c("k2", "m20", v.c20); o.r("m20", "mcw", v.r47); pot(o, "mcw", "mw", "m", v.mid, taper(s.mid, v.mid50)); o.r("m", "0", v.r48); o.r("m", "m49", v.r49); o.c("m49", "o", v.c23);
+  o.c("k2", "m20", v.c20); o.r("m20", "mcw", v.r47); pot(o, "mcw", "mw", "m", v.mid, taper(s.mid, s.midtp ? 0.30 : v.mid50)); o.r("m", "0", v.r48); o.r("m", "m49", v.r49); o.c("m49", "o", v.c23);
   { double n3 = std::sqrt(v.l1a), n2 = std::sqrt(v.l1b), n1 = std::sqrt(v.l1c), n[3] = {n3, n2 - n3, n1 - n2}; dk::Mat L(3, 3);
     for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) L(i, j) = (i == j ? 1 : v.l1_k) * n[i] * n[j];
     const double rpn = v.l1_rdc / n1;   // Ohm je Windungsanteil
@@ -131,21 +133,33 @@ inline Built buildPre(const Parts &v, const Setting &s, const std::vector<std::s
     o.r("L1", "0", f == 0 ? 0.1 : v.rsw); }
   o.c("o", "tp9", v.c24); o.r("tp9", "0", v.r52);
   G = 2; mark();
-  // EQ aus: TP9 → R53 → Summierpunkt IC2B; EQ ein: Grafik-EQ → R105 → Summierpunkt. Der abgeschaltete Zweig hängt offen bzw. über R104 an Masse.
-  o.c("tp9", "n0", 1e-15); o.r("tp9", "e0", v.r64); o.c("e0", "e1", v.c26); o.c("e1", "e2", v.c27); o.r("e2", "0", v.r66); o.r("e1", "a2o", v.r65); opamp(o, v.oa_a, "e2", "a2o", "a2o");
+  // Eingang des Grafik-EQ (immer an TP9): R64, C26, C27, R66, R65 und Puffer IC2A; ab dessen Ausgang rechnet buildGeq (nur bei EQ ein).
+  // EQ aus: TP9 → R53 → Summierpunkt IC2B (virtuelle Masse, hier R53 gegen Masse; Strom nach buildSum). EQ ein: Q3 sperrt, R53 hängt offen.
+  o.r("tp9", "e0", v.r64); o.c("e0", "e1", v.c26); o.c("e1", "e2", v.c27); o.r("e2", "0", v.r66); o.r("e1", "a2o", v.r65); opamp(o, v.oa_a, "e2", "a2o", "a2o");
+  if (!s.eq) o.r("tp9", "0", v.r53);
+  o.out("tp9"); o.out("a2o");
+  if (dbg) for (auto &n : *dbg) o.out(n);
+  B.mon = mon; return B; }
+// ---------- Grafik-EQ ab IC2A bis TP11 (R105 an der virtuellen Masse von IC2B) ----------
+// Eingang u[0] = Ausgang IC2A. Ausgang 0 = TP11.
+inline Built buildGeq(const Parts &v, const Setting &s) {
+  Built B; dk::Net &o = B.net;
+  o.src("a2o", 0.1, 0);
   o.r("a2o", "tp10", v.r67); o.c("tp10", "0", v.c28); o.r("o3c", "m3c", v.r97); o.c("o3c", "m3c", v.c65); opamp(o, v.oa_a, "tp10", "m3c", "o3c");
   for (int i = 0; i < 9; i++) { std::string I = std::to_string(i); double x = std::max(1e-4, std::min(1 - 1e-4, s.geq[i]));   // 1 = ganz oben (Ende „UP“ am Minus-Eingang)
     o.r("tp10", "gw" + I, v.slider * x); o.r("gw" + I, "m3c", v.slider * (1 - x));
     o.c("gw" + I, "ga" + I, v.gcs[i]); o.c("ga" + I, "gp" + I, v.gcg[i]); o.r("gp" + I, "0", v.grg[i]); o.r("ga" + I, "go" + I, v.grs[i]); opamp(o, v.oa_a, "gp" + I, "go" + I, "go" + I); }
   o.r("o3c", "p3b", v.r98); o.r("p3b", "0", v.r99); o.r("o3b", "m3b", v.r101); o.c("o3b", "m3b", v.c67); o.r("m3b", "m100", v.r100); o.c("m100", "j13", v.c66); opamp(o, v.oa_a, "p3b", "m3b", "o3b");
   { double x = std::max(1e-4, std::min(1 - 1e-4, s.level)); o.r("j13", "0", v.level * (1 - x)); o.r("j14", "0", v.level * x); }   // LEVEL: Schleifer an Masse; oben = kleiner Widerstand im Gegenkopplungszweig
-  o.r("o3b", "c68", v.r102); o.c("c68", "n2", v.c68); o.r("n2", "j14", v.r103); o.c("n2", "tp11", v.c69); o.r("tp11", "e", v.r105);
-  if (s.eq) { o.r("e", "sum", 1.0); o.r("tp9", "d53", v.r53); o.r("d53", "0", 1e9); }
-  else { o.r("tp9", "d53", v.r53); o.r("d53", "sum", 1.0); o.r("e", "0", v.r104); }
+  o.r("o3b", "c68", v.r102); o.c("c68", "n2", v.c68); o.r("n2", "j14", v.r103); o.c("n2", "tp11", v.c69); o.r("tp11", "0", v.r105);   // R105 an der virtuellen Masse (Q4 leitet)
+  o.out("tp11"); return B; }
+// ---------- Summierverstärker IC2B: u[0] = TP9 über R53 (EQ aus), u[1] = TP11 über R105 (EQ ein); Ausgang FX SEND ----------
+inline Built buildSum(const Parts &v, const Setting &s) {
+  Built B; dk::Net &o = B.net;
+  o.src("d", 0.1, 0); o.src("t11", 0.1, 1);
+  if (s.eq) { o.r("t11", "sum", v.r105); o.r("d", "0", 1e6); } else { o.r("d", "sum", v.r53); o.r("t11", "0", 1e6); o.r("t11", "e", v.r105); o.r("e", "0", v.r104); }
   o.r("fx", "sum", v.r63); o.c("fx", "sum", v.c47); opamp(o, v.oa_a, "0", "sum", "fx");
-  o.out("fx"); o.out("tp9");
-  if (dbg) for (auto &n : *dbg) o.out(n);
-  (void)mon; return B; }
+  o.out("fx"); return B; }
 // ---------- Endstufe ab FX RETURN ----------
 // Eingänge: u[0] FX RETURN (V), u[1] A (310 V), u[2] +Schiene, u[3] −Schiene, u[4] 1 (Festwerte). Ausgänge: 0 Lautsprecher, 1 Röhren-B+ (TP7), 2 TP4, 3 Gate+, 4 Gate−, 5 PREAMP OUT
 inline Built buildPa(const Parts &v, const Setting &s, const std::vector<std::string> *dbg = nullptr) {
@@ -154,7 +168,7 @@ inline Built buildPa(const Parts &v, const Setting &s, const std::vector<std::st
   o.src("ret", 0.1, 0); o.r("ret", "r61", v.r61); opamp(o, v.oa_a, "r61", "c2d", "c2d");   // R61 → IC2D (Puffer; Eingang hochohmig)
   o.c("c2d", "mt", v.c75); pot(o, "mt", "mw", "0", v.master, taper(s.master, v.log15)); o.c("mw", "c2p", v.c74); o.r("c2p", "0", v.r71); opamp(o, v.oa_a, "c2p", "pout", "pout");
   o.r("pout", "g1", v.r107 + v.r1); o.r("g1", "0", v.r2);
-  tri(K_AX7, "g1", "a1", "k1"); o.r("k1", "0", v.r3p); o.c("k1", "0", v.c3p); o.r("BP", "a1", v.r4);
+  B.mon.push_back(tri(K_AX7, "g1", "a1", "k1")); o.r("k1", "0", v.r3p); o.c("k1", "0", v.c3p); o.r("BP", "a1", v.r4);
   tri(K_AX7, "a1", "BP", "k1b"); o.r("k1b", "0", v.r5);
   tri(K_AU7, "k1b", "a2u", "tp4"); o.r("BP", "a2u", v.r8p);
   tri(K_AU7, "g2l", "tp4", "k2l"); o.c("a2u", "g2l", v.c4p); o.r("g2l", "0", v.r6p); o.r("k2l", "0", v.r7p);
@@ -165,6 +179,8 @@ inline Built buildPa(const Parts &v, const Setting &s, const std::vector<std::st
   o.r("BP", "0", 10e6);
   // Treiber und MOSFETs
   o.c("tp4", "gp", v.c6p); o.c("tp4", "gn", v.c7p); o.isrc("0", "gp", 4, v.i_q3); o.isrc("gn", "0", 4, v.i_q3);
+  // IC1: Integrator (R13 2,2 M vom Ausgang, C27 .047) hält den Ausgang gleichspannungsfrei; über R12/R18 220 k an den Emittern von Q3/Q4 ändert er beide Ströme gleichsinnig
+  o.r("out", "sm", v.r13p); o.c("srv", "sm", v.c27p); opamp(o, v.oa_a, "0", "sm", "srv"); o.vccs("0", "gp", "srv", "0", 1 / v.r12p); o.vccs("0", "gn", "srv", "0", 1 / v.r12p);
   o.vccs("gp", "gn", "gp", "gn", 1 / v.r_bias); o.isrc("gn", "gp", 4, v.v_bias / v.r_bias);
   o.r("gp", "out", v.r16p); o.r("gn", "out", v.r17p);
   o.r("gp", "gpi", v.rgate); o.r("gn", "gni", v.rgate);
@@ -172,7 +188,7 @@ inline Built buildPa(const Parts &v, const Setting &s, const std::vector<std::st
   { int p = o.port("sp", "gni"); o.port("sp", "Vn"); B.dev.push_back({K_MP, p, 2, nullptr}); o.r("sp", "out", v.rsrcm); }
   o.src("Vp", v.r_rail, 2); o.c("Vp", "0", v.c_rail); o.src("Vn", v.r_rail, 3); o.c("Vn", "0", v.c_rail);
   o.r("out", "0", v.r15p); o.r("out", "0", loadOhm(s));
-  while (B.grp.size() < B.dev.size()) B.grp.push_back(0);
+  while (B.grp.size() < B.dev.size()) B.grp.push_back(0);   // eine Gruppe: getrennt (V1, V2, MOSFETs) rechnete das Hin und Her etwa 20-mal so lange
   o.out("out"); o.out("BP"); o.out("tp4"); o.out("gp"); o.out("gn"); o.out("pout");
   if (dbg) for (auto &n : *dbg) o.out(n);
   return B; }
@@ -188,6 +204,7 @@ struct Net1 {   // ein Netz mit Löser
   std::complex<double> response(double f, const std::string &out) { std::vector<std::vector<double>> J; std::vector<std::pair<int,int>> dp;
     for (auto &d : run.dev) { std::vector<double> b((size_t)d.np * d.np); for (int a = 0; a < d.np; a++) for (int c = 0; c < d.np; c++) b[a * d.np + c] = run.Jd[(size_t)(d.p0 + a) * 16 + c]; J.push_back(b); dp.push_back({d.p0, d.np}); }
     return dk::acResponse(net, J, dp, f, 0, net.idx.at(out), 0); }
+  std::complex<double> responseIn(double f, int in, const std::string &out) { return dk::acResponse(net, {}, {}, f, in, net.idx.at(out), 0); }   // lineares Netz, Eingang in
 };
 // Startwerte (Ruhespannungen etwa wie Testpunkt-Tabellen und ngspice-Gegenrechnung)
 inline std::map<std::string, double> preGuess() { return {{"C", 300}, {"p1a", 203}, {"k1a", 0.65}, {"p1b", 157}, {"k1b", 1.4}, {"p2a", 204}, {"k2a", 5.9}, {"k2t", 4.6}, {"g2a", 4.6},
@@ -196,15 +213,70 @@ inline std::map<std::string, double> paGuess() { return {{"A", 310}, {"qb", 294}
   {"Vp", 70}, {"Vn", -70}, {"gp", 3.5}, {"gpi", 3.5}, {"gn", -3.1}, {"gni", -3.1}, {"out", 0}, {"sn", 0}, {"sp", 0}}; }
 
 struct Core {
-  double fs = 48000; Parts v; Setting cur; Net1 pre, pa;
+  double fs = 48000; Parts v; Setting cur; Net1 pre, geq, sum, pa; double y1[16] = {}, y2[16] = {}, yg[4] = {}, ys[4] = {}, fxv = 0;
+  bool spkAc = false; spkv::Filter spkF;   // Anzeige: Lautsprecher als Filter im Frequenzgang
   double clipFx(double x) const { const double L = v.fx_clip; return L * std::tanh(x / L); }   // Ausgang IC2B: weiche Grenze bei ±14 V (Annahme)
-  void apply(const Setting &s) { cur = s; pre.apply(buildPre(v, s)); pa.apply(buildPa(v, s)); }
-  void init(double fs_, const Parts &pv, const Setting &s) { fs = fs_; v = pv; pre.start(fs); pa.start(fs); apply(s); pre.seedV(preGuess()); pa.seedV(paGuess()); }
-  double y1[16], y2[16];
-  double step(double x) { double u1[2] = {x, v.b_pre}; pre.run.step(u1, y1); double u2[5] = {clipFx(y1[0]), v.v_a, v.v_rail, -v.v_rail, 1.0}; pa.run.step(u2, y2); return y2[0]; }
+  void apply(const Setting &s) { cur = s; pre.apply(buildPre(v, s)); geq.apply(buildGeq(v, s)); sum.apply(buildSum(v, s)); pa.apply(buildPa(v, s)); }
+  void init(double fs_, const Parts &pv, const Setting &s) { fs = fs_; v = pv; pre.start(fs); geq.start(fs); sum.start(fs); pa.start(fs); apply(s); pre.seedV(preGuess()); pa.seedV(paGuess()); }
+  std::vector<double> uPre(double x) const { return {x, v.b_pre}; }
+  std::vector<double> uPa(double x) const { return {x, v.v_a, v.v_rail, -v.v_rail, 1.0}; }
+  double step(double x) { double u1[2] = {x, v.b_pre}; pre.run.step(u1, y1);   // y1: TP9, IC2A
+    double t11 = 0; if (cur.eq) { double ug[1] = {y1[1]}; geq.run.step(ug, yg); t11 = yg[0]; }   // Grafik-EQ nur, wenn eingeschaltet
+    double us[2] = {y1[0], t11}; sum.run.step(us, ys); fxv = ys[0];
+    double u2[5] = {clipFx(fxv), v.v_a, v.v_rail, -v.v_rail, 1.0}; pa.run.step(u2, y2); return y2[0]; }
   void settle(double seconds, const std::atomic<bool> *cancel = nullptr) { long n = (long)(seconds * fs); for (long i = 0; i < n; i++) { if (cancel && (i & 2047) == 0 && cancel->load()) return; step(0); } }
+  // Startwerte aus einem anderen Kern (gleiche Netze, andere Abtastrate): Knotenspannungen übernehmen
+  void seedFrom(Core &o) { pre.seedFrom(o.pre, dk::nodeVoltages(o.pre.net, o.pre.fs, o.pre.run.h, o.uPre(0), o.pre.run.ip));
+    sum.seedFrom(o.sum, dk::nodeVoltages(o.sum.net, o.sum.fs, o.sum.run.h, {0, 0}, o.sum.run.ip)); geq.seedFrom(o.geq, dk::nodeVoltages(o.geq.net, o.geq.fs, o.geq.run.h, {0}, o.geq.run.ip)); pa.seedFrom(o.pa, dk::nodeVoltages(o.pa.net, o.pa.fs, o.pa.run.h, o.uPa(0), o.pa.run.ip)); }
+  // Einschwingen: Zeitkonstanten bis 2,6 s (TUBE GAIN, R9·C5): erst bei 4 kHz 12 s, dann mit diesen Werten bei voller Rate 0,3 s
+  void settleFast(const std::atomic<bool> *cancel = nullptr) { Core t; t.init(4000, v, cur); t.seedFrom(*this); t.settle(12, cancel); if (cancel && cancel->load()) return; seedFrom(t); settle(0.3, cancel); }
   // Kleinsignal: Instrument → FX SEND, FX RETURN → Lautsprecher (Röhren/MOSFETs im Arbeitspunkt)
-  std::complex<double> respPre(double f) { return pre.response(f, "fx"); }
+  std::complex<double> respPre(double f) { if (cur.eq) return pre.response(f, "a2o") * geq.response(f, "tp11") * sum.responseIn(f, 1, "fx"); return pre.response(f, "tp9") * sum.responseIn(f, 0, "fx"); }
   std::complex<double> respPa(double f, const std::string &out = "out") { return pa.response(f, out); }
+  std::complex<double> response(double f) { std::complex<double> h = respPre(f) * respPa(f); if (spkAc) h *= spkF.response(f); return h; }
+};
+// Lautsprecher (geschätzt, wie im AmpFett SVT-CL): 8 × 10" in geschlossener Box; der SVT-3PRO ist ein Topteil, die Box wählt der Spieler.
+inline spkv::Params spkParams() { spkv::Params p; p.re = 6.0; p.le = 0.1e-3; p.r2 = 20; p.fs = 49.8; p.qms = 4; p.qes = 0.896; p.vas = 40; p.vb = 32; p.fc = 7000; p.qc = 0.7; return p; }
+// Verstärker mit Reglerglättung, Schaltern, Anzeigen. Ausgabe: Spannung an der Last, 1,0 = VFS Volt (70 V Spitze = Schienenspannung in Ruhe)
+constexpr double VFS = 70;
+struct Amp {
+  double fsB = 48000; int os = 1, cfg = 1; Core c, c0; Parts v; Setting tgt; bool ready = false; int cnt = 0; double vin = 0.1; bool power = true; double pwr = 1;
+  bool spk = false; double spkMix = 0; spkv::Filter spkF; int bad = 0;
+  // Anzeige: 0 V1A Eingang, 1 V1B (GAIN), 2 V2B (MIDRANGE), 3 FX SEND (1 = ±14 V), 4 Endstufe V1A, 5 Leistung an der Last
+  double vgk0[7] = {}; double peak[6] = {}, outPk = 0;
+  Core &act() { return c; } const Core &act() const { return c; }
+  double vfs() const { return VFS; }
+  void readBias() { const auto &m = c.pre.bl.mon; for (int i = 0; i < 6 && i < (int)m.size(); i++) vgk0[i] = c.pre.run.vp[m[i]]; if (!c.pa.bl.mon.empty()) vgk0[6] = c.pa.run.vp[c.pa.bl.mon[0]]; }
+  void init(double fs, int os_, const Parts &pv, const Setting &s, const std::atomic<bool> *cancel = nullptr) { fsB = fs; os = std::max(1, os_); v = pv; tgt = s;
+    c.init(fsB, v, s); c.settleFast(cancel); c0 = c; spkF.design(spkParams(), fsB); c.spkF = spkF; spkMix = spk ? 1 : 0; pwr = power ? 1 : 0; readBias(); ready = true; }
+  int latency() const { return 0; }
+  static bool sameSw(const Setting &a, const Setting &b) { return a.freq == b.freq && a.bright == b.bright && a.ulo == b.ulo && a.uhi == b.uhi && a.pad == b.pad && a.eq == b.eq && a.load == b.load && a.midtp == b.midtp; }
+  static bool sameAll(const Setting &a, const Setting &b) { if (!sameSw(a, b) || a.gain != b.gain || a.bass != b.bass || a.mid != b.mid || a.treb != b.treb || a.master != b.master || a.tgain != b.tgain || a.level != b.level) return false;
+    for (int i = 0; i < 9; i++) if (a.geq[i] != b.geq[i]) return false; return true; }
+  // Schalter sofort (Netz neu, Zustände bleiben), Regler gleiten (15 ms)
+  void setTarget(const Setting &s) { tgt = s; if (!sameSw(s, c.cur)) { Setting n = c.cur; n.freq = s.freq; n.bright = s.bright; n.ulo = s.ulo; n.uhi = s.uhi; n.pad = s.pad; n.eq = s.eq; n.load = s.load; n.midtp = s.midtp; c.apply(n); readBias(); } }
+  void snap() { spkMix = spk ? 1 : 0; c.apply(tgt); readBias(); pwr = power ? 1 : 0; cnt = 0; }
+  void resettle(double, const std::atomic<bool> *cancel = nullptr) { snap(); c.settleFast(cancel); c0 = c; readBias(); }
+  static double &field(Setting &s, int i) { double *f[16] = {&s.gain, &s.bass, &s.mid, &s.treb, &s.master, &s.tgain, &s.level, &s.geq[0], &s.geq[1], &s.geq[2], &s.geq[3], &s.geq[4], &s.geq[5], &s.geq[6], &s.geq[7], &s.geq[8]}; return *f[i]; }
+  void tick() { if (++cnt < 64) return; cnt = 0; double a = 1 - std::exp(-64 / (0.015 * fsB)); Setting n = c.cur; bool moved = false;
+    for (int i = 0; i < 16; i++) { double &x = field(n, i), d = field(tgt, i) - x; if (d == 0) continue; moved = true; if (std::fabs(d) > 1e-4) x += d * a; else x = field(tgt, i); }
+    if (moved) c.apply(n); }
+  double run1(double x) { const double st = 1.0 / (0.02 * c.fs);
+    double tS = spk ? 1 : 0; if (spkMix < tS) spkMix = std::min(tS, spkMix + st); else if (spkMix > tS) spkMix = std::max(tS, spkMix - st);
+    double tP = power ? 1 : 0; if (pwr < tP) pwr = std::min(tP, pwr + st); else if (pwr > tP) pwr = std::max(tP, pwr - st);
+    double el = c.step(x);
+    { const auto &m = c.pre.bl.mon; for (int i = 0; i < 3; i++) { int k = i == 0 ? 0 : i == 1 ? 1 : 3; if (k < (int)m.size()) { double d = std::fabs(c.pre.run.vp[m[k]] - vgk0[k]); if (d > peak[i]) peak[i] = d; } }   // V1A, V1B, V2B
+      double fx = std::fabs(c.fxv); if (fx > peak[3]) peak[3] = fx;
+      if (!c.pa.bl.mon.empty()) { double d = std::fabs(c.pa.run.vp[c.pa.bl.mon[0]] - vgk0[6]); if (d > peak[4]) peak[4] = d; } }
+    if (std::fabs(el) > outPk) outPk = std::fabs(el);
+    double ac = spkF.step(el); return (el + spkMix * (ac - el)) * pwr / VFS; }
+  void process(float *buf, int n) { if (!ready) { for (int i = 0; i < n; i++) buf[i] = 0; return; }
+    for (int i = 0; i < n; i++) { double x = std::isfinite(buf[i]) ? std::max(-20.0, std::min(20.0, buf[i] * vin)) : 0; tick(); double y = run1(x);
+      if (!(std::fabs(y) < 10)) { y = 0; if (bad <= 0) { Setting s = c.cur; c = c0; c.apply(s); readBias(); spkF.reset(); bad = (int)(0.1 * fsB); } }   // entgleist: eingeschwungenen Zustand zurückholen
+      if (bad > 0) bad--; buf[i] = (float)y; } }
+  // Aussteuerung seit der letzten Abfrage: Röhren Gitterhub bezogen auf die Gittervorspannung (1 = Gitter erreicht 0 V), FX SEND bezogen auf 14 V
+  void takePeaks(double *out) { const int k[3] = {0, 1, 3}; for (int i = 0; i < 3; i++) out[i] = peak[i] / std::max(0.1, std::fabs(vgk0[k[i]]));
+    out[3] = peak[3] / v.fx_clip; out[4] = peak[4] / std::max(0.1, std::fabs(vgk0[6])); out[5] = 0; for (int i = 0; i < 6; i++) peak[i] = 0; }
+  double takeOut() { double p = outPk; outPk = 0; return p; }   // Spitzenspannung an der Last (V)
 };
 } // namespace svt3
