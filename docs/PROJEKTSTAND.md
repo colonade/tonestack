@@ -49,7 +49,8 @@ Scans und PDFs Dritter bleiben außerhalb des Repos. Abschrift mit allen Werten,
   L1 = 100/300/800 mH wie im SVT-CL (fünf Resonanzen 216…2837 Hz passen zu 220…3000 Hz).
 - ngspice-Gegenrechnung (`docs/svt3pro/spice/`): Bass, Treble, Bright, Ultra Hi/Lo, alle EQ-Bänder und LEVEL innerhalb ±2 dB der Werkswerte.
   Abweichend: MIDRANGE +11/−20 dB statt ±15 (Gesamthub stimmt), Gesamtverstärkung 31,8 statt 26 ± 2 dB, EQ-Mittelstellung −2,8 statt 0 ± 2 dB (mit Koren-Röhren; mit dem Kernmodell nachprüfen).
-- Offen: Wicklungswiderstand/Kopplung L1, Innenwiderstand Netztrafo, „SEE SWEEP“-Kurven fehlen; Rechenkern, Plugin und Webseite noch nicht gebaut.
+- L1 gemessen an einer Original-Ampeg-Spule (Nachbauer-Bericht): 102/290/760 mH, 1,7 Ω gesamt; ändert die Mitten-Asymmetrie kaum.
+- Offen: Kernverluste L1, Kennlinie Mitten-Poti, Innenwiderstand Netztrafo, „SEE SWEEP“-Kurven fehlen; Rechenkern, Plugin und Webseite noch nicht gebaut.
 
 ## Blech 1.9: schnelleres Aktivieren; Flathub verworfen (2026-11-29, DEB 1.17243-1, Web 2026-11-29-1)
 Nutzer: „Flathub machen wir nicht. Einschaltzeit bitte umsetzen. Schlüssel machen wir später“.

@@ -34,13 +34,13 @@ def net(s):
     # MIDRANGE
     x += "C20 k2 m20 0.68u\nR47 m20 mcw 2.7k\n" + pot('P3', 'mcw', 'mw', 'm', 50e3, g('mid', 0.5))
     x += "R48 m 0 220k\nR49 m m49 1k\nC23 m49 o 0.68u\n"
-    rw = g('l1r', 190.0)  # Wicklungswiderstand: Ohm je Windungsanteil sqrt(L/1 H), wie im SVT-CL geschätzt (nicht im Plan)
-    # L1 als drei gekoppelte Abschnitte 4-3, 3-2, 2-1; Windungszahl ~ sqrt(L): 100/300/800 mH ab Anschluss 4; Kopplung 0,995 geschätzt
+    rw = g('l1r', 1.9)  # Wicklungswiderstand: Ohm je Windungsanteil sqrt(L/1 H); 1,9 · sqrt(0,8) = 1,7 Ohm gesamt, gemessen an einer Original-Ampeg-Spule (Nachbauer-Bericht)
+    # L1 als drei gekoppelte Abschnitte 4-3, 3-2, 2-1; Windungszahl ~ sqrt(L): 100/300/800 mH ab Anschluss 4; Kopplung 0,999 geschätzt (Ferritringkern)
     n3, n2, n1 = math.sqrt(0.1), math.sqrt(0.3), math.sqrt(0.8)
     secs = [("4", "3", n3), ("3", "2", n2-n3), ("2", "1", n1-n2)]
     for i, (a, b, n) in enumerate(secs):
         x += f"LS{i} L{a} R{i} {n*n}\nRW{i} R{i} L{b} {rw*n}\n"
-    k = g('l1k', 0.995)
+    k = g('l1k', 0.999)
     x += f"K01 LS0 LS1 {k}\nK02 LS0 LS2 {k}\nK12 LS1 LS2 {k}\n"
     x += "RL4 mw L4 1m\n"
     fr = g('freq', 2)  # 0..4 = 220/450/800/1.6k/3k

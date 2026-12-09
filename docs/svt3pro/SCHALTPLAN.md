@@ -85,7 +85,9 @@ Mit den Anzapfungen 100 / 300 / 800 mH ab Anschluss 4 (wie die Spule im SVT-CL) 
 | 4 | C33 .15 | 300 mH | 829 Hz | 800 Hz |
 | 5 | C34 .22 | 800 mH | 436 Hz | 450 Hz |
 | 6 | keiner (nur .68) | 800 mH | 216 Hz | 220 Hz |
-Wicklungswiderstand und Kopplung der Spule stehen nirgends.
+Messung an einer originalen Ampeg-Ersatzspule (Teil 320821-1 / SLM 902-62-32, Leiterplattenausführung wie 94-602-32; Bericht eines Nachbauers
+„Bass guitar preamplifier in the Ampeg SVT tradition“, vom Nutzer bereitgestellt): 102 / 290 / 760 mH an den Anzapfungen, Gleichstromwiderstand 1,7 Ω gesamt,
+Draht #26, Ferritringkern etwa FT-87A Material J (aus den Maßen erschlossen), Windungen 129 / 223 / 364. Kernverluste nicht gemessen.
 
 ## Vorverstärker, Blatt 2 (EQ-Umschaltung, Effektweg, MASTER, Ausgänge)
 - D (TP9) → R53 68K → Q3 J112 → Summierpunkt IC2B (−, Pin 6). E (Ausgang Grafik-EQ, TP11) → Q4 J176 → derselbe Punkt; R104 10K von E gegen Masse.
@@ -168,7 +170,7 @@ Endstufe (07-426-01): Verstärkung 33 ± 2 dB; 8 Ω: 230 W bei 5 % (43 V) und 27
 
 ## Gegenrechnung der Abschrift (ngspice, 2026-12-09)
 Skripte `docs/svt3pro/spice/svt3pro_pre.py`, `svt3pro_chk.py`, `svt3pro_geq.py` (außerhalb von engine/, damit kein Plugin-Bau ausgelöst wird). Röhren als 12AX7 nach Koren (nicht das Modell des Kerns),
-Operationsverstärker ideal, Potis „5“ = 15 % (log) bzw. 50 % (linear), L1 mit 190 Ω je √H und Kopplung 0,995 (geschätzt wie SVT-CL).
+Operationsverstärker ideal, Potis „5“ = 15 % (log) bzw. 50 % (linear), L1 100/300/800 mH mit 1,7 Ω gesamt (gemessen, anteilig nach Windungen), Kopplung 0,999.
 | Größe | gerechnet | Sollwert |
 |---|---|---|
 | Anoden V1B / V2A / V2B, Kathode V3B | 157 / 204 / 133 / 137 V | 140 / 200 / 120 / 120 V (TP5–TP8) |
@@ -177,17 +179,17 @@ Operationsverstärker ideal, Potis „5“ = 15 % (log) bzw. 50 % (linear), L1 m
 | BRIGHT bei 2 kHz | +7,0 dB | +6 dB |
 | ULTRA HI bei 5 kHz | +6,7 dB | +6 dB |
 | ULTRA LOW bei 50 / 560 / 5000 Hz | +2,5 / −11,4 / +1,7 dB | +2,5 / −12 / +1,5 dB |
-| MIDRANGE 10 / 0 (alle fünf Frequenzen) | +11,0…+11,7 / −19,0…−20,4 dB | ±15 dB (Prüfanleitung: 30 dB Hub) |
+| MIDRANGE 10 / 0 (alle fünf Frequenzen) | +11,1…+12,0 / −19,4…−21,3 dB | ±15 dB (Prüfanleitung: 30 dB Hub) |
 | Grafik-EQ, Hub je Band | ±15,1 / ±8,5 / ±7,6 / ±7,9 / ±8,5 / ±8,9 / ±7,8 / ±8,0 / ±10,0 dB | ±15 / ±8 ×6 / ±9 / ±10 dB |
 | LEVEL | +10,8 / −10,2 dB | ±10 dB |
 | Grafik-EQ in Mittelstellung gegen EQ aus | −2,8 dB | 0 ± 2 dB |
 | Verstärkung J1 → PREAMP OUT, 1 kHz | 31,8 dB (J1 → TP9 26,9 dB, IC2B +4,9 dB) | 26 ± 2 dB |
-Befund: Bass, Treble, Bright, Ultra Hi/Lo und alle EQ-Bänder stimmen. MIDRANGE: Gesamthub 31 dB stimmt, liegt aber unsymmetrisch um die Mitte
-(mit 30 % statt 50 % Widerstand in Stellung 5 wären es bei 220 Hz +14,0 / −17,4 dB; die Stückliste nennt das Poti „50K-30% LINEAR“, Bedeutung unklar).
+Befund: Bass, Treble, Bright, Ultra Hi/Lo und alle EQ-Bänder stimmen. MIDRANGE: Gesamthub 31…33 dB (Prüfanleitung 30 dB), liegt aber unsymmetrisch um die Mitte;
+der Spulenwiderstand ändert daran wenig (mit geschätzten 170 Ω: +11,6 / −19,9 dB bei 220 Hz). Mit 30 % statt 50 % Widerstand in Stellung 5 wären es bei 220 Hz +14,5 / −18,7 dB; die Stückliste nennt das Poti „50K-30% LINEAR“, Bedeutung unklar).
 Gesamtverstärkung 5,8 dB über dem Sollwert und EQ-Mittelstellung 0,8 dB außerhalb: mit dem Röhrenmodell des Kerns erneut prüfen.
 
 ## Abweichungen und Offenes
 - Stückliste 2006 (07-426-01) enthält Teile, die im Plan Rev. 15 der Endstufe nicht vorkommen oder anders heißen (TIP-31C/TIP-32C, LM35DZ, 1N4754 39 V,
   1N5819, 47,5 Ω 1 % ×2, Lüfter 24 V Gleichstrom). Betrifft Lüfter und Schutzschaltung (Blatt 2), nicht den Signalweg; nicht weiter geprüft.
-- Spule L1: Wicklungswiderstand, Kopplung. Netztrafo: Innenwiderstand (aus den Leistungsangaben eichen).
+- Spule L1: Kernverluste (Güte) unbekannt. Netztrafo: Innenwiderstand (aus den Leistungsangaben eichen). Mitten-Poti 70-133-01: Kennlinie unbekannt.
 - Die Frequenzgang-Kurven („SEE SWEEP“) der Prüfvorgaben fehlen.
