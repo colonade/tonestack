@@ -185,7 +185,7 @@ Operationsverstärker ideal, Potis „5“ = 15 % (log) bzw. 50 % (linear), L1 1
 | Grafik-EQ in Mittelstellung gegen EQ aus | −2,8 dB | 0 ± 2 dB |
 | Verstärkung J1 → PREAMP OUT, 1 kHz | 31,8 dB (J1 → TP9 26,9 dB, IC2B +4,9 dB) | 26 ± 2 dB |
 Befund: Bass, Treble, Bright, Ultra Hi/Lo und alle EQ-Bänder stimmen. MIDRANGE: Gesamthub 31…33 dB (Prüfanleitung 30 dB), liegt aber unsymmetrisch um die Mitte;
-der Spulenwiderstand ändert daran wenig (mit geschätzten 170 Ω: +11,6 / −19,9 dB bei 220 Hz). Mit 30 % statt 50 % Widerstand in Stellung 5 wären es bei 220 Hz +14,5 / −18,7 dB; die Stückliste nennt das Poti „50K-30% LINEAR“, Bedeutung unklar).
+der Spulenwiderstand ändert daran wenig (mit geschätzten 170 Ω: +11,6 / −19,9 dB bei 220 Hz). Mit 30 % statt 50 % Widerstand in Stellung 5 wären es bei 220 Hz +14,5 / −18,7 dB; die Stückliste nennt das Poti „50K-30% LINEAR“, Bedeutung unklar.
 Gesamtverstärkung 5,8 dB über dem Sollwert und EQ-Mittelstellung 0,8 dB außerhalb: mit dem Röhrenmodell des Kerns erneut prüfen.
 
 ## Abweichungen und Offenes
