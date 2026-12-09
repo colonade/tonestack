@@ -46,7 +46,7 @@ int main(int argc, char **argv) {
   clap_window_t cw{}; cw.api = CLAP_WINDOW_API_X11; cw.x11 = par; gui->set_parent(p, &cw); gui->show(p);
   for (int i = 0; i < 5; i++) { audio(4); tim->on_timer(p, 1); usleep(30000); }
   Window r, pr; Window *ch; unsigned nch; XQueryTree(d, par, &r, &pr, &ch, &nch); Window win = nch ? ch[0] : 0; printf("Kindfenster: %lu\n", (unsigned long)win);
-  auto send = [&](int type, int x, int y, int button) { XEvent e{}; e.type = type; e.xbutton.window = win; e.xbutton.display = d; e.xbutton.x = x; e.xbutton.y = y; e.xbutton.button = button; e.xbutton.time = 1000; e.xbutton.same_screen = True; if (type == MotionNotify) { e.xmotion.x = x; e.xmotion.y = y; e.xmotion.window = win; } XSendEvent(d, win, True, type == MotionNotify ? PointerMotionMask : (type == ButtonPress ? ButtonPressMask : ButtonReleaseMask), &e); XFlush(d); };
+  auto send = [&](int type, int x, int y, int button) { XEvent e{}; e.type = type; e.xbutton.window = win; e.xbutton.display = d; e.xbutton.x = x; e.xbutton.y = y; e.xbutton.button = button; e.xbutton.time = 1000; e.xbutton.same_screen = True; if (type == MotionNotify) { e.xmotion.x = x; e.xmotion.y = y; e.xmotion.window = win; } XSendEvent(d, win, True, type == MotionNotify ? PointerMotionMask : (type == ButtonPress ? ButtonPressMask : ButtonReleaseMask), &e); XSync(d, False); };   // XSync: Ereignis ist beim Server, bevor der Test weiterliest
   auto tick = [&]() { audio(2); tim->on_timer(p, 1); };
   double s = w / 1760.0; auto kx = [&](double v) { return (int)(v * s); };
   double uu = w / 1200.0; auto ux = [&](double v) { return (int)(v * uu); }; auto uy = [&](double v) { return (int)(280 * s + v * uu); };
@@ -63,8 +63,10 @@ int main(int argc, char **argv) {
   audio(40); printf("Ausgang hörbar: %d (erwartet 1)\n", outPk > 1e-3 ? 1 : 0); if (!(outPk > 1e-3)) bad++;
   click(ux(50), uy(100)); chk("Last", pv(22), 1); click(ux(150), uy(100)); chk("Lautsprecher", pv(26), 1); click(ux(250), uy(100)); chk("Mitten-Poti", pv(27), 1);
   { double m = 0; for (int i = 0; i < 40; i++) { audio(4); m = std::max(m, outPk); } printf("Ausgang hörbar nach Umschalten: %d (erwartet 1)\n", m > 1e-3 && std::isfinite(m) ? 1 : 0); if (!(m > 1e-3 && std::isfinite(m))) bad++; }
-  send(ButtonPress, kx(910), kx(162), 4); tick(); printf("Master nach 1 Rad: %g\n", pv(5)); send(ButtonPress, kx(910), kx(162), 4); tick(); chk("Master Mausrad", pv(5), 5.4);
-  send(ButtonPress, kx(1250), kx(162), 4); tick(); chk("EQ 80 Hz Mausrad aus der Raste", pv(13), 5.2);   // Rastung nur beim Ziehen
+  // Mausrad: das Ereignis erreicht die eigene X-Verbindung des Plugins nicht immer innerhalb eines tick() – bis 0,5 s auf die Wirkung warten
+  auto waitP = [&](int id, double want) { for (int k = 0; k < 100 && std::fabs(pv(id) - want) > 1e-6; k++) { usleep(5000); tick(); } };
+  send(ButtonPress, kx(910), kx(162), 4); tick(); waitP(5, 5.2); printf("Master nach 1 Rad: %g\n", pv(5)); send(ButtonPress, kx(910), kx(162), 4); tick(); waitP(5, 5.4); chk("Master Mausrad", pv(5), 5.4);
+  send(ButtonPress, kx(1250), kx(162), 4); tick(); waitP(13, 5.2); chk("EQ 80 Hz Mausrad aus der Raste", pv(13), 5.2);   // Rastung nur beim Ziehen
   { const int pts[][2] = {{62, 160}, {140, 128}, {140, 196}, {350, 128}, {350, 196}, {1130, 162}, {252, 162}, {686, 162}, {1022, 162}, {1196, 162}, {1692, 162}, {1700, 40}};
     for (auto &q : pts) { send(MotionNotify, kx(q[0]), kx(q[1]), 0); tick(); tick(); } printf("Wertanzeigen über Buchse, Tasten, Knöpfen, Schiebern: ok\n"); }
   send(MotionNotify, kx(1022), kx(162), 0); tick(); usleep(200000); for (int i = 0; i < 6; i++) tick();

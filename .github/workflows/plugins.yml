@@ -402,7 +402,7 @@ jobs:
           set -euo pipefail
           (cd rel && sha256sum -c SHA256SUMS-linux.txt) && (cd arm-art && sha256sum -c SHA256SUMS-linux-arm64.txt) && (cd mac-art && sha256sum -c SHA256SUMS.txt) && (cd win-art && sha256sum -c SHA256SUMS-windows.txt && sha256sum -c SHA256SUMS-sources.txt)
           cp arm-art/* rel/
-          n=$(ls win-bilder/win-*.png | wc -l); [ "$n" = 15 ] || { echo "::error::15 Windows-Prüfbilder erwartet, gefunden: $n"; exit 1; }
+          n=$(ls win-bilder/win-*.png | wc -l); w=$(grep -c "^[^#]" scripts/plugins.txt); [ "$n" = "$w" ] || { echo "::error::$w Windows-Prüfbilder erwartet (scripts/plugins.txt), gefunden: $n"; exit 1; }
           cp win-art/* win-bilder/win-*.png rel/
           n=$(ls mac-art/tonestack-Plugins-Mac*.pkg | wc -l); [ "$n" = 1 ] || { echo "::error::genau ein Installerpaket erwartet, gefunden: $n"; exit 1; }
           cp mac-art/*.pkg rel/; cp mac-art/laney.png rel/mac-laney.png; cp mac-art/b100ii.png rel/mac-b100ii.png; cp mac-art/b15nf.png rel/mac-b15nf.png; cp mac-art/gk.png rel/mac-gk.png; cp mac-art/g100.png rel/mac-g100.png; cp mac-art/b3.png rel/mac-b100iii.png; cp mac-art/svt.png rel/mac-svtcl.png; cp mac-art/weq.png rel/mac-wieneq.png; cp mac-art/u76.png rel/mac-ampfett76.png; cp mac-art/slo.png rel/mac-loldano.png; cp mac-art/kaiserin.png rel/mac-kaiserin.png; cp mac-art/blech.png rel/mac-blech140.png; cp mac-art/wisent.png rel/mac-wisent.png; cp mac-art/viereck.png rel/mac-viereck.png; cp mac-art/cultec.png rel/mac-cultec.png; cp mac-art/svt3pro.png rel/mac-svt3pro.png

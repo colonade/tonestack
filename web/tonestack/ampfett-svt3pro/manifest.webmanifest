@@ -1,0 +1,16 @@
+{
+  "name": "AmpFett SVT-3PRO Simulator",
+  "short_name": "SVT-3PRO",
+  "description": "AmpFett SVT-3PRO: Nachbau des Hybrid-Bassverstärkers Ampeg SVT-3PRO (450 W) nach den Werksplänen: Röhrenvorstufe mit BRIGHT, ULTRA HI/LO, Klangregelung, Grafik-EQ, Röhren-Spannungsverstärker mit TUBE GAIN, MOSFET-Endstufe; mit Anhören eigener Audiodateien.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#EEF1EC",
+  "theme_color": "#EEF1EC",
+  "icons": [
+    { "src": "../assets/icons/ampfett-svt3pro-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "../assets/icons/ampfett-svt3pro-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "../assets/icons/ampfett-svt3pro-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

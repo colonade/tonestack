@@ -37,7 +37,7 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
-## SVT-3PRO: Schaltung abgeschrieben und gegengerechnet, Modell begonnen (2026-12-09)
+## AmpFett SVT-3PRO 1.0: neues Plugin und neue Seite (2026-12-09, DEB 1.18243-1, Web 2026-12-09-1)
 Nutzer: „Können wir den ampeg SVT-3pro nachbauen?“ (Recherchebericht), danach „Bitte anfangen und links ausgeben zu Dateien die fehlen“; Unterlagen hochgeladen.
 Scans und PDFs Dritter bleiben außerhalb des Repos. Abschrift mit allen Werten, Quellen und Prüfung: `docs/svt3pro/SCHALTPLAN.md`.
 - Unterlagen: Vorstufe 07S534-XX Rev. B (8/10/99, 3 Blätter), Endstufe 07S426-01 Rev. 15 (6/25/98, 3 Blätter), Stückliste SVT3PROc (2006),
@@ -53,9 +53,25 @@ Scans und PDFs Dritter bleiben außerhalb des Repos. Abschrift mit allen Werten,
 - Nutzer: „Bitte bauen und /deep-research Zu den fehlenden infos“. Recherche `docs/svt3pro/RECHERCHE_Bauteildaten.md`: „15 % @ 50 %“ = Audio-Kennlinie (belegt);
   „50K-30% LINEAR“ ungeklärt; Netztrafo: Ringkern, keine Daten, Schienen-Innenwiderstand zurückgerechnet 0,7–1,5 Ω; Spule: FT-87A-J (AL 6040) passt, Güte geschätzt 110–220;
   keine Werkskurven, keine veröffentlichten Messungen; Fernost-Fertigung ab 2006/2007 ohne dokumentierte Schaltungsänderung.
-- Rechenkern `engine/src/svt3_core.hpp` mit Prüfprogrammen `engine/tests/svt3test.cpp`, `svt3pwr.cpp` auf Zweig `svt3pro` (nicht main: ein Push von engine/ löst den Plugin-Bau aus).
-  Ergebnisse in `docs/svt3pro/SCHALTPLAN.md` (Arbeitspunkte, Klangregler, Leistung ≥ Werks-Mindestwerte, TUBE GAIN 99/228/282 V). Plugin, Oberfläche, Webseite fehlen noch.
-- Offen: Kernverluste L1, Kennlinie Mitten-Poti, Innenwiderstand Netztrafo, „SEE SWEEP“-Kurven fehlen; Rechenkern, Plugin und Webseite noch nicht gebaut.
+- Nutzer: „Gut bitte weiter“ (Plugin für alle Systeme und Seite bauen). Rechenkern `engine/src/svt3_core.hpp`: vier Netze (Vorstufe bis TP9 mit IC2A, Grafik-EQ, Summierverstärker IC2B,
+  Endstufe ab FX RETURN); Grafik-EQ nur bei gedrückter Taste gerechnet; ein Netz mit allen Röhren und MOSFETs der Endstufe (getrennte Gruppen waren etwa 20-mal langsamer).
+  Prüfprogramme `engine/tests/svt3test.cpp`, `svt3pwr.cpp`, `svt3amp.cpp` (Einschwingen 0,35 s, Ruhe, Zeitbereich gegen Kleinsignal, Schalterstress, Rechenzeit ≈ 19 % bei 48 kHz).
+  Ergebnisse in `docs/svt3pro/SCHALTPLAN.md`; Ruhestrom je MOSFET etwa 22 mA (Forum 21–32 mA nach Abgleich).
+- Plugin `AmpFett_SVT3PRO` (CLAP/VST3/AU, ID de.tonestack.ampfett-svt3pro, AU-Subtyp AFS3), 28 Parameter (Knöpfe, Tasten, neun Schieber und LEVEL, Last 4/8 Ω, INPUT, OUTPUT,
+  Eingangsbezug, Lautsprecher 8×10 wie beim SVT-CL, Kennlinie Mitten-Poti linear / „30 % in der Mitte“), keine Latenz, keine Überabtastung. Frontplatte selbst gezeichnet
+  (`engine/tools/svt3_panel.py`, 1760 × 280, Schriftzug Damion), Oberfläche `engine/clap/svt3gui.hpp` (Tasten mit Leuchtpunkt, Schieber rasten beim Ziehen in der Mitte;
+  Mausrad ohne Rastung, sonst käme es aus der Mitte nicht heraus), README `reaper-clap/README-SVT3PRO.txt`. GUI-Test `engine/tests/svt3guitest.cpp` unter Xvfb.
+- Die früher unerklärte einmalige Abweichung im GUI-Test (Master-Mausrad 5,2 statt 5,4) war Zeitverhalten des Tests: das X-Ereignis erreichte die eigene Verbindung des Plugins
+  nicht immer innerhalb eines tick(). Test wartet jetzt bis 0,5 s auf die Wirkung (XSync statt XFlush); sechs Läufe ohne Fehler.
+- Rechenlast (rtcheck, dieser Rechner): Grundstellung 19 %, Stereo verschieden 38 %, 96 kHz 37 %, 192 kHz 82 % (einzelne Blöcke über 100 %); etwa zwei Drittel des SVT-CL.
+- Seite `web/tonestack/ampfett-svt3pro/` (aus der SVT-CL-Seite erzeugt; Erzeuger im Arbeitsordner, nicht im Repo): WASM `engine/wasm/svt3_wasm.cpp` (s3_*), Frontplatte mit
+  Knöpfen, Tasten und Schiebern (schmale Fenster: drei Ausschnitte), Modell-Leiste INPUT/LOAD/MID POT/SPEAKER/DRIVE, Frequenzgang (Kern schwingt nach TUBE-GAIN-Änderung neu ein).
+  Geprüft mit Chrome (Playwright): keine Fehler bei 1500/1100/420 px, Tasten, Schieber, Rendern über den Rechen-Thread.
+- Eingetragen in: plugins.txt, versions.sh (Tag-Endung `_svt3pro-1.0`), build.sh (CLAP, WASM, Tests), vst3/CMakeLists.txt, Workflow (Namen, ASan, auval, aucheck, Mac-Bild),
+  mac/ (Paket, Willkommen, LIESMICH), linux-tests.sh, update-/install-tonestack.sh, embed_wasm.py, verify.sh, sw.js, Übersichtsseiten.
+  Feste Anzahlen ersetzt: Windows-Bau zählt die Plugin-Dateien jetzt aus plugins.txt (war 30), Workflow die Windows-Prüfbilder ebenso (war 15).
+- Offen: MIDRANGE +11/−19 dB statt ±15 (auch in ngspice; Bedeutung „50K-30% LINEAR“ ungeklärt), Vorstufe 29,8 statt 26 ± 2 dB, Kernverluste L1, Innenwiderstand Netztrafo,
+  „SEE SWEEP“-Kurven fehlen.
 
 ## Blech 1.9: schnelleres Aktivieren; Flathub verworfen (2026-11-29, DEB 1.17243-1, Web 2026-11-29-1)
 Nutzer: „Flathub machen wir nicht. Einschaltzeit bitte umsetzen. Schlüssel machen wir später“.

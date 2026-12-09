@@ -1,5 +1,5 @@
 // Offline-Zwischenspeicher. Nach Änderungen an den Seiten VERSION erhöhen.
-const VERSION = "2026-11-29-1";
+const VERSION = "2026-12-09-1";
 // Eigener Speichername je Version und Installationsort (ab 2026-11-15-8): beim Aktualisieren werden nur die eigenen alten Speicher gelöscht,
 // nicht die anderer Web-Apps auf derselben Domain (bis 2026-11-15-7 wurden alle Speicher der Domain außer dem aktuellen gelöscht).
 const CACHE = "tonestack-" + VERSION + "@" + self.registration.scope;
@@ -67,6 +67,13 @@ const FILES = [
   "ampfett-svtcl/svtcl-render.js",
   "assets/icons/ampfett-svtcl-192.png",
   "assets/icons/ampfett-svtcl-512.png",
+  "ampfett-svt3pro/",
+  "ampfett-svt3pro/index.html",
+  "ampfett-svt3pro/manifest.webmanifest",
+  "ampfett-svt3pro/svt3pro-worklet.js",
+  "ampfett-svt3pro/svt3pro-render.js",
+  "assets/icons/ampfett-svt3pro-192.png",
+  "assets/icons/ampfett-svt3pro-512.png",
   "wien-eq/",
   "wien-eq/index.html",
   "wien-eq/manifest.webmanifest",
