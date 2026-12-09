@@ -188,6 +188,28 @@ Befund: Bass, Treble, Bright, Ultra Hi/Lo und alle EQ-Bänder stimmen. MIDRANGE:
 der Spulenwiderstand ändert daran wenig (mit geschätzten 170 Ω: +11,6 / −19,9 dB bei 220 Hz). Mit 30 % statt 50 % Widerstand in Stellung 5 wären es bei 220 Hz +14,5 / −18,7 dB; die Stückliste nennt das Poti „50K-30% LINEAR“, Bedeutung unklar.
 Gesamtverstärkung 5,8 dB über dem Sollwert und EQ-Mittelstellung 0,8 dB außerhalb: mit dem Röhrenmodell des Kerns erneut prüfen.
 
+## Rechenkern (engine/src/svt3_core.hpp, Stand 2026-12-09, noch nicht im Plugin)
+Zwei Netze (Vorstufe bis FX SEND mit Grafik-EQ und IC2B; Endstufe ab FX RETURN), Operationsverstärker ideal im Netz, FX SEND weich begrenzt auf ±14 V (Annahme).
+Röhren wie im SVT-CL (12AX7 Dempwolf-Form, 12AU7 Koren mit Messparametern). Q1 TIP-50 als Emitterfolger (Vbe 0,65 V, β 30 so, dass TP7 280 V; geschätzt).
+MOSFETs quadratisch mit Triodenbereich; IRFP240/IRFP9240: Schwelle 3 V (Mitte des Datenblattbereichs 2…4 V), K aus der Datenblatt-Steilheit; Q2 als Spannungsquelle,
+eingestellt auf etwa 28 mA Ruhestrom je MOSFET (Forum: 10–15 mV an 0,47 Ω nach Abgleich ≈ 21–32 mA). Schienen ±70 V hinter 1,2 Ω (geschätzt, Recherche 0,7–1,5 Ω), 11,2 mF.
+Prüfprogramme `engine/tests/svt3test.cpp` (Arbeitspunkte, Klangregler, Verstärkung) und `svt3pwr.cpp` (Leistung, Klirr, TUBE GAIN).
+| Größe | Kern | Soll |
+|---|---|---|
+| TP5 / TP6 / TP7 / TP8 Vorstufe | 139 / 198 / 109 / 116 V | 140 / 200 / 120 / 120 V |
+| TP2 / TP3 / TP4 / TP7 Endstufe | 159 / 159 / 163 / 282 V | 160 / 160 / 165 / 280 V |
+| J1 → PREAMP OUT, 1 kHz (GAIN, MASTER 10, Klang 5) | 29,8 dB | 26 ± 2 dB |
+| Endstufe, 1 kHz | 34,6 dB | 33 ± 2 dB |
+| BASS / TREBLE / BRIGHT / ULTRA HI / ULTRA LOW | +12,5/−11,6; +14,4/−20,5; +6,7; +6,6; +2,6/−11,5/+1,5 dB | ±12; +14/−19; +6; +6; +2,5/−12/+1,5 dB |
+| MIDRANGE (fünf Frequenzen) | +10,9…+11,7 / −18,2…−19,8 dB | ±15 dB |
+| EQ ein (Raste) gegen aus / Bänder / LEVEL | −1,7 dB / wie ngspice / +10,8/−10,2 dB | 0 ± 2 / Tabelle / ±10 dB |
+| 4 Ω: Ausgang bei 5 % / 8 % Klirr | etwa 44 / 47 V eff | ≥ 41 / ≥ 43 V eff („MINIMUM“) |
+| 8 Ω: Ausgang bei 5 % / 8 % Klirr | etwa 45 / 50 V eff | ≥ 43 / ≥ 47 V eff („MINIMUM“) |
+| Röhren-B+ bei TUBE GAIN 0 / 5 / 10 | 99 / 228 / 282 V | Forum (defektes Gerät): 100–250 V |
+Offen: MIDRANGE unsymmetrisch (wie in ngspice; Poti „30 % linear“ ungeklärt), Gesamtverstärkung 1,8 dB über der Toleranz, Kernverluste L1 (Recherche: Güte etwa 110–220,
+vernachlässigbar gegen die Widerstände im Mittenkreis), Rechenzeit (Grafik-EQ immer mitgerechnet).
+Recherche zu den fehlenden Angaben: `docs/svt3pro/RECHERCHE_Bauteildaten.md`.
+
 ## Abweichungen und Offenes
 - Stückliste 2006 (07-426-01) enthält Teile, die im Plan Rev. 15 der Endstufe nicht vorkommen oder anders heißen (TIP-31C/TIP-32C, LM35DZ, 1N4754 39 V,
   1N5819, 47,5 Ω 1 % ×2, Lüfter 24 V Gleichstrom). Betrifft Lüfter und Schutzschaltung (Blatt 2), nicht den Signalweg; nicht weiter geprüft.

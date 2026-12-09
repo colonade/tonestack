@@ -50,6 +50,11 @@ Scans und PDFs Dritter bleiben außerhalb des Repos. Abschrift mit allen Werten,
 - ngspice-Gegenrechnung (`docs/svt3pro/spice/`): Bass, Treble, Bright, Ultra Hi/Lo, alle EQ-Bänder und LEVEL innerhalb ±2 dB der Werkswerte.
   Abweichend: MIDRANGE +11/−20 dB statt ±15 (Gesamthub stimmt), Gesamtverstärkung 31,8 statt 26 ± 2 dB, EQ-Mittelstellung −2,8 statt 0 ± 2 dB (mit Koren-Röhren; mit dem Kernmodell nachprüfen).
 - L1 gemessen an einer Original-Ampeg-Spule (Nachbauer-Bericht): 102/290/760 mH, 1,7 Ω gesamt; ändert die Mitten-Asymmetrie kaum.
+- Nutzer: „Bitte bauen und /deep-research Zu den fehlenden infos“. Recherche `docs/svt3pro/RECHERCHE_Bauteildaten.md`: „15 % @ 50 %“ = Audio-Kennlinie (belegt);
+  „50K-30% LINEAR“ ungeklärt; Netztrafo: Ringkern, keine Daten, Schienen-Innenwiderstand zurückgerechnet 0,7–1,5 Ω; Spule: FT-87A-J (AL 6040) passt, Güte geschätzt 110–220;
+  keine Werkskurven, keine veröffentlichten Messungen; Fernost-Fertigung ab 2006/2007 ohne dokumentierte Schaltungsänderung.
+- Rechenkern `engine/src/svt3_core.hpp` mit Prüfprogrammen `engine/tests/svt3test.cpp`, `svt3pwr.cpp` auf Zweig `svt3pro` (nicht main: ein Push von engine/ löst den Plugin-Bau aus).
+  Ergebnisse in `docs/svt3pro/SCHALTPLAN.md` (Arbeitspunkte, Klangregler, Leistung ≥ Werks-Mindestwerte, TUBE GAIN 99/228/282 V). Plugin, Oberfläche, Webseite fehlen noch.
 - Offen: Kernverluste L1, Kennlinie Mitten-Poti, Innenwiderstand Netztrafo, „SEE SWEEP“-Kurven fehlen; Rechenkern, Plugin und Webseite noch nicht gebaut.
 
 ## Blech 1.9: schnelleres Aktivieren; Flathub verworfen (2026-11-29, DEB 1.17243-1, Web 2026-11-29-1)
