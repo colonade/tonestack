@@ -37,12 +37,19 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
-## SVT-3PRO: Unterlagen beisammen, noch kein Modell (2026-12-09)
-Nutzer fragte „Können wir den ampeg SVT-3pro nachbauen?“ (Recherchebericht geliefert) und lud danach die Unterlagen hoch. Scans und PDFs Dritter bleiben außerhalb des Repos.
-- Vorstufe: Schaltplan 07S534-XX Rev. B (8/10/99, „SVT3PROa“, 3 Blätter: Signalweg, Line Out/Netzteil-Anschluss/Testpunkte, Grafik-EQ), Bestückungsplan 07-534-02, Prüfvorgaben 07-534-03 (2006/2007) und Prüfanleitung des Werks. Hinweis im Bestückungsplan: C76, D7, D23, D24 gezeichnet, aber nicht bestückt.
-- Endstufe: Schaltplan 07S426-01 Rev. 15 (6/25/98, 3 Blätter: 12AX7/12AU7 + IRFP240/IRFP9240, Schutz/Einschaltverzögerung/Lüfter, Netzteil) und Prüfvorgaben 07-426-01 (1993). Die Vorstufe verweist selbst auf „POWER AMP BRD (07-426-01)“, beide Revisionen passen zum Owner's Guide 07/99, der dieselben sechs Blätter enthält.
-- Alle Schaltpläne sind Vektor-PDFs, jeder Wert lesbar.
-- Lücken: Anzapfungen und Güte der Spule L1 (800 mH, Mittenwahl) fehlen, aus den fünf Mittenfrequenzen und C31…C34 rückzurechnen; Kennlinie von Bass P2, Treble P4 und Plate Voltage P6 (je 1 MΩ, ohne Buchstaben) fehlt, keine Stückliste; Netztrafo ohne Spannungen und Innenwiderstand (Einbruch der ±65-V-Schiene aus den Leistungsangaben 8 Ω/4 Ω eichen); die in 07-534-03 genannten Frequenzgang-Kurven („SEE SWEEP“) fehlen.
+## SVT-3PRO: Schaltung abgeschrieben und gegengerechnet, Modell begonnen (2026-12-09)
+Nutzer: „Können wir den ampeg SVT-3pro nachbauen?“ (Recherchebericht), danach „Bitte anfangen und links ausgeben zu Dateien die fehlen“; Unterlagen hochgeladen.
+Scans und PDFs Dritter bleiben außerhalb des Repos. Abschrift mit allen Werten, Quellen und Prüfung: `docs/svt3pro/SCHALTPLAN.md`.
+- Unterlagen: Vorstufe 07S534-XX Rev. B (8/10/99, 3 Blätter), Endstufe 07S426-01 Rev. 15 (6/25/98, 3 Blätter), Stückliste SVT3PROc (2006),
+  Bestückungspläne, Prüfvorgaben 07-534-03 und 07-426-01, Prüfanleitung, Owner's Guides 1999/2001. Revisionen passen zueinander.
+- Aufbau: Vorstufe 3× 12AX7 (V1 zwei Stufen, V2A mit Ultra Hi, passive Bass/Treble, V2B–V3A–V3B mit Gegenkopplung R46 und Mittenkreis L1),
+  Grafik-EQ mit neun Gyratoren, Effektweg, MASTER; Endstufe 12AX7 + 12AU7 (Spannungsverstärkung, keine Gegenkopplung) vor 4+4 MOSFETs als Sourcefolger an ±65 V;
+  TUBE GAIN = PLATE VOLTAGE P6 stellt über Q1 TIP-50 die Anodenspannung der Endstufenröhren (280 V auf 10).
+- Geklärt: Potikennlinien aus der Stückliste (Bass/Treble/Plate 1 M log 15 %, Gain/Master 50 k log, Mid 50 k „30 % linear“, Schieber 100 k linear);
+  L1 = 100/300/800 mH wie im SVT-CL (fünf Resonanzen 216…2837 Hz passen zu 220…3000 Hz).
+- ngspice-Gegenrechnung (`docs/svt3pro/spice/`): Bass, Treble, Bright, Ultra Hi/Lo, alle EQ-Bänder und LEVEL innerhalb ±2 dB der Werkswerte.
+  Abweichend: MIDRANGE +11/−20 dB statt ±15 (Gesamthub stimmt), Gesamtverstärkung 31,8 statt 26 ± 2 dB, EQ-Mittelstellung −2,8 statt 0 ± 2 dB (mit Koren-Röhren; mit dem Kernmodell nachprüfen).
+- Offen: Wicklungswiderstand/Kopplung L1, Innenwiderstand Netztrafo, „SEE SWEEP“-Kurven fehlen; Rechenkern, Plugin und Webseite noch nicht gebaut.
 
 ## Blech 1.9: schnelleres Aktivieren; Flathub verworfen (2026-11-29, DEB 1.17243-1, Web 2026-11-29-1)
 Nutzer: „Flathub machen wir nicht. Einschaltzeit bitte umsetzen. Schlüssel machen wir später“.
