@@ -87,6 +87,8 @@ struct Parts {   // Ω, F, V; Plan, wenn nicht anders vermerkt
   double v_bias = 6.31, r_bias = 20;                    // Q2 (Vbe-Vervielfacher): Spannung so, dass je MOSFET etwa 22 mA Ruhestrom fließen (Forum: 10–15 mV an 0,47 Ω ≈ 21–32 mA); Innenwiderstand geschätzt
   double v_rail = 70, r_rail = 1.2, c_rail = 11.2e-3; // ±70 V Ruhe (TP9/TP10); Innenwiderstand geschätzt, aus der Leistung bei 4 Ω zu eichen
   double r15p = 4.7e3;
+  // PEAK-LED (Vorstufe Blatt 1): Spannung am höchsten Abgriff, ab der die LED sichtbar glimmt bzw. voll leuchtet (geschätzt, Herleitung bei Amp::ledOf)
+  double led_on = 1.45, led_full = 1.75;
 };
 // Stellungen: freq 0…4 = 220/450/800/1600/3000 Hz; load 0 = 4 Ω, 1 = 8 Ω; geq[i] 0…1 (0,5 = Raste), level 0…1
 struct Setting { double gain = 0.5, bass = 0.5, mid = 0.5, treb = 0.5, master = 0.5, tgain = 1.0; int freq = 2; bool bright = false, ulo = false, uhi = false, pad = false, eq = false;
@@ -96,7 +98,8 @@ struct Built { dk::Net net; std::vector<dk::Dev> dev; std::vector<int> grp; std:
 inline void opamp(dk::Net &o, double A, const std::string &p, const std::string &m, const std::string &out) { o.r(out, "0", 1.0); o.vccs("0", out, p, m, A); }
 inline void pot(dk::Net &o, const std::string &a, const std::string &w, const std::string &b, double R, double x) { o.r(a, w, std::max(R * (1 - x), 1.0)); o.r(w, b, std::max(R * x, 1.0)); }   // x: Anteil zwischen b und Schleifer
 // ---------- Vorstufe bis FX SEND ----------
-// Eingänge: u[0] Instrument (V), u[1] Anodenspannung. Ausgänge: 0 FX SEND, 1 TP9, dann Gitter–Kathode V1A, V1B, V2A, V2B, V3A, V3B (für die Anzeige)
+// Eingänge: u[0] Instrument (V), u[1] Anodenspannung. Ausgänge: 0 TP9, 1 Ausgang IC2A, 2–5 Abgriffe der PEAK-LED (V1A, V1B, V2A, TP8), dann dbg.
+// B.mon: Tore Gitter–Kathode V1A, V1B, V2A, V2B, V3A, V3B (für die Anzeige)
 inline Built buildPre(const Parts &v, const Setting &s, const std::vector<std::string> *dbg = nullptr) {
   Built B; dk::Net &o = B.net; int G = 0; auto mark = [&]() { while (B.grp.size() < B.dev.size()) B.grp.push_back(G); };
   std::vector<int> mon;
@@ -140,7 +143,7 @@ inline Built buildPre(const Parts &v, const Setting &s, const std::vector<std::s
   // EQ aus: TP9 → R53 → Summierpunkt IC2B (virtuelle Masse, hier R53 gegen Masse; Strom nach buildSum). EQ ein: Q3 sperrt, R53 hängt offen.
   o.r("tp9", "e0", v.r64); o.c("e0", "e1", v.c26); o.c("e1", "e2", v.c27); o.r("e2", "0", v.r66); o.r("e1", "a2o", v.r65); opamp(o, v.oa_a, "e2", "a2o", "a2o");
   if (!s.eq) o.r("tp9", "0", v.r53);
-  o.out("tp9"); o.out("a2o");
+  o.out("tp9"); o.out("a2o"); o.out("pk1"); o.out("pk2"); o.out("pk3"); o.out("pk4");
   if (dbg) for (auto &n : *dbg) o.out(n);
   B.mon = mon; return B; }
 // ---------- Grafik-EQ ab IC2A bis TP11 (R105 an der virtuellen Masse von IC2B) ----------
@@ -245,7 +248,7 @@ struct Core {
   void init(double fs_, const Parts &pv, const Setting &s) { fs = fs_; v = pv; pre.start(fs); geq.start(fs); sum.start(fs); pa.start(fs); apply(s); pre.seedV(preGuess()); pa.seedV(paGuess()); }
   std::vector<double> uPre(double x) const { return {x, v.b_pre}; }
   std::vector<double> uPa(double x) const { return {x, v.v_a, v.v_rail, -v.v_rail, 1.0}; }
-  double step(double x) { double u1[2] = {x, v.b_pre}; pre.run.step(u1, y1);   // y1: TP9, IC2A
+  double step(double x) { double u1[2] = {x, v.b_pre}; pre.run.step(u1, y1);   // y1: TP9, IC2A, Abgriffe PEAK-LED
     double t11 = 0; if (cur.eq) { double ug[1] = {y1[1]}; geq.run.step(ug, yg); t11 = yg[0]; }   // Grafik-EQ nur, wenn eingeschaltet
     double us[2] = {y1[0], t11}; sum.run.step(us, ys); fxv = ys[0];
     double u2[5] = {clipFx(fxv), v.v_a, v.v_rail, -v.v_rail, 1.0}; pa.run.step(u2, y2); return y2[0]; }
@@ -267,11 +270,24 @@ constexpr double VFS = 70;
 struct Amp {
   double fsB = 48000; int os = 1, cfg = 1; Core c, c0; Parts v; Setting tgt; bool ready = false; int cnt = 0; double vin = 0.1; bool power = true; double pwr = 1;
   bool spk = false; double spkMix = 0; spkv::Filter spkF; int bad = 0;
-  // Anzeige: 0 V1A Eingang, 1 V1B (GAIN), 2 V2B (MIDRANGE), 3 FX SEND (1 = ±14 V), 4 Endstufe V1A, 5 Leistung an der Last
-  double vgk0[7] = {}; double peak[6] = {}, outPk = 0;
+  // Anzeige: 0 V1A Eingang, 1 V1B (GAIN), 2 V2B (MIDRANGE), 3 FX SEND (1 = ±14 V), 4 Endstufe V1A, 5 PEAK-LED (mittlere Helligkeit 0…1)
+  double vgk0[7] = {}; double peak[6] = {}, outPk = 0, ledSum = 0; long ledN = 0;
+  // Ruhevorspannung von V1A der Endstufe: TUBE GAIN verschiebt die Röhren-B+ (TP7) und damit den Arbeitspunkt; aus der geglätteten B+ alle 64 Proben neu
+  // (Gitter über 1 MΩ an 0 V, Kathode 820 Ω, Anode 100 kΩ an TP7; Kathodenstrom = Anodenstrom). Vorher wurde er nur beim Start und bei Schaltern gelesen,
+  // nach einer TUBE-GAIN-Änderung zeigte die Anzeige dann für dasselbe Signal je nach Vorgeschichte verschiedene Werte (z. B. 292 % statt 818 %).
+  double bpLp = 0;
+  static double paBias(const Parts &v, double bp) { double lo = 0, hi = std::max(0.0, bp) / (v.r4 + v.r3p);
+    for (int i = 0; i < 60; i++) { double m = 0.5 * (lo + hi), o[3]; b15::dempwolf(T12AX7, -m * v.r3p, bp - m * (v.r4 + v.r3p), o); if (o[0] > m) lo = m; else hi = m; }
+    return -0.5 * (lo + hi) * v.r3p; }
+  // PEAK-LED: vier Abgriffe (Spannungsteiler 1 MΩ/68 kΩ hinter V1A, V1B, V2A; TP8 über 0,022 µF und 470 kΩ/68 kΩ) je über eine 1N914 auf die Basis der Darlington Q5 (MPSA13,
+  // R56 1 MΩ gegen Masse), die die LED über 1,5 kΩ an +16 V schaltet (etwa 9 mA). Sichtbar ab etwa 1,45 V am Abgriff: zwei Basis-Emitter-Strecken bei kleinem Strom
+  // 1,0–1,1 V, Diode bei etwa 1 µA 0,3–0,4 V, dazu der Spannungsabfall am Innenwiderstand des Abgriffs (64 kΩ); voller Strom (Basis etwa 2 µA bei β ≥ 5000, R56 1,2 µA)
+  // etwa 0,3 V höher. Dazwischen linear. Über die Abfrage gemittelt: das Auge mittelt kurze Blitze (bis etwa 0,1 s) ähnlich.
+  // Nicht nachgebildet: Q7/Q8 (MUTE schaltet die LED ebenfalls ein).
+  double ledOf(double t) const { return std::max(0.0, std::min(1.0, (t - v.led_on) / (v.led_full - v.led_on))); }
   Core &act() { return c; } const Core &act() const { return c; }
   double vfs() const { return VFS; }
-  void readBias() { const auto &m = c.pre.bl.mon; for (int i = 0; i < 6 && i < (int)m.size(); i++) vgk0[i] = c.pre.run.vp[m[i]]; if (!c.pa.bl.mon.empty()) vgk0[6] = c.pa.run.vp[c.pa.bl.mon[0]]; }
+  void readBias() { const auto &m = c.pre.bl.mon; for (int i = 0; i < 6 && i < (int)m.size(); i++) vgk0[i] = c.pre.run.vp[m[i]]; bpLp = c.y2[1]; vgk0[6] = paBias(v, bpLp); }
   void init(double fs, int os_, const Parts &pv, const Setting &s, const std::atomic<bool> *cancel = nullptr) { fsB = fs; os = std::max(1, os_); v = pv; tgt = s;
     c.init(fsB, v, s); c.settleFast(cancel); c0 = c; spkF.design(spkParams(), fsB); c.spkF = spkF; spkMix = spk ? 1 : 0; pwr = power ? 1 : 0; readBias(); ready = true; }
   int latency() const { return 0; }
@@ -283,13 +299,15 @@ struct Amp {
   void snap() { spkMix = spk ? 1 : 0; c.apply(tgt); readBias(); pwr = power ? 1 : 0; cnt = 0; }
   void resettle(double, const std::atomic<bool> *cancel = nullptr) { snap(); c.settleFast(cancel); c0 = c; readBias(); }
   static double &field(Setting &s, int i) { double *f[16] = {&s.gain, &s.bass, &s.mid, &s.treb, &s.master, &s.tgain, &s.level, &s.geq[0], &s.geq[1], &s.geq[2], &s.geq[3], &s.geq[4], &s.geq[5], &s.geq[6], &s.geq[7], &s.geq[8]}; return *f[i]; }
-  void tick() { if (++cnt < 64) return; cnt = 0; double a = 1 - std::exp(-64 / (0.015 * fsB)); Setting n = c.cur; bool moved = false;
+  void tick() { if (++cnt < 64) return; cnt = 0; vgk0[6] = paBias(v, bpLp); double a = 1 - std::exp(-64 / (0.015 * fsB)); Setting n = c.cur; bool moved = false;
     for (int i = 0; i < 16; i++) { double &x = field(n, i), d = field(tgt, i) - x; if (d == 0) continue; moved = true; if (std::fabs(d) > 1e-4) x += d * a; else x = field(tgt, i); }
     if (moved) c.update(n); }   // nur betroffene Netze (Core::update)
   double run1(double x) { const double st = 1.0 / (0.02 * c.fs);
     double tS = spk ? 1 : 0; if (spkMix < tS) spkMix = std::min(tS, spkMix + st); else if (spkMix > tS) spkMix = std::max(tS, spkMix - st);
     double tP = power ? 1 : 0; if (pwr < tP) pwr = std::min(tP, pwr + st); else if (pwr > tP) pwr = std::max(tP, pwr - st);
     double el = c.step(x);
+    bpLp += (c.y2[1] - bpLp) * (1.0 / (0.3 * c.fs));   // Röhren-B+ geglättet (0,3 s; sie selbst folgt TUBE GAIN mit 2,6 s)
+    { const double *y = c.y1; ledSum += ledOf(std::max(std::max(y[2], y[3]), std::max(y[4], y[5]))); ledN++; }
     { const auto &m = c.pre.bl.mon; for (int i = 0; i < 3; i++) { int k = i == 0 ? 0 : i == 1 ? 1 : 3; if (k < (int)m.size()) { double d = std::fabs(c.pre.run.vp[m[k]] - vgk0[k]); if (d > peak[i]) peak[i] = d; } }   // V1A, V1B, V2B
       double fx = std::fabs(c.fxv); if (fx > peak[3]) peak[3] = fx;
       if (!c.pa.bl.mon.empty()) { double d = std::fabs(c.pa.run.vp[c.pa.bl.mon[0]] - vgk0[6]); if (d > peak[4]) peak[4] = d; } }
@@ -299,9 +317,10 @@ struct Amp {
     for (int i = 0; i < n; i++) { double x = std::isfinite(buf[i]) ? std::max(-20.0, std::min(20.0, buf[i] * vin)) : 0; tick(); double y = run1(x);
       if (!(std::fabs(y) < 10)) { y = 0; if (bad <= 0) { Setting s = c.cur; c = c0; c.apply(s); readBias(); spkF.reset(); bad = (int)(0.1 * fsB); } }   // entgleist: eingeschwungenen Zustand zurückholen
       if (bad > 0) bad--; buf[i] = (float)y; } }
-  // Aussteuerung seit der letzten Abfrage: Röhren Gitterhub bezogen auf die Gittervorspannung (1 = Gitter erreicht 0 V), FX SEND bezogen auf 14 V
+  // Aussteuerung seit der letzten Abfrage: Röhren Gitterhub bezogen auf die Gittervorspannung (1 = Gitter erreicht 0 V), FX SEND bezogen auf 14 V;
+  // out[5] PEAK-LED: mittlere Helligkeit seit der letzten Abfrage (0 … 1)
   void takePeaks(double *out) { const int k[3] = {0, 1, 3}; for (int i = 0; i < 3; i++) out[i] = peak[i] / std::max(0.1, std::fabs(vgk0[k[i]]));
-    out[3] = peak[3] / v.fx_clip; out[4] = peak[4] / std::max(0.1, std::fabs(vgk0[6])); out[5] = 0; for (int i = 0; i < 6; i++) peak[i] = 0; }
+    out[3] = peak[3] / v.fx_clip; out[4] = peak[4] / std::max(0.1, std::fabs(vgk0[6])); out[5] = ledN ? ledSum / ledN : 0; ledSum = 0; ledN = 0; for (int i = 0; i < 6; i++) peak[i] = 0; }
   double takeOut() { double p = outPk; outPk = 0; return p; }   // Spitzenspannung an der Last (V)
 };
 } // namespace svt3

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Zeichnet die Frontplatte des AmpFett SVT-3PRO (Bedienelemente in der Reihenfolge der Ampeg-Bedienungsanleitung: INPUT, BRIGHT, −15 dB, GAIN, ULTRA HI,
-# ULTRA LO, BASS, MIDRANGE, FREQUENCY (fünf Stellungen), TREBLE, MASTER, TUBE GAIN, GRAPHIC EQ, neun Schieberegler und LEVEL; ohne MUTE und POWER;
+# ULTRA LO, BASS, MIDRANGE, FREQUENCY (fünf Stellungen), TREBLE, MASTER, TUBE GAIN, GRAPHIC EQ, neun Schieberegler und LEVEL; PEAK-LED unter GAIN; ohne MUTE und POWER;
 # kein Foto, kein Logo; Schriftzug „AmpFett“ in Damion wie beim SVT-CL, „SVT-3PRO“ in normaler Schrift; eigene Farben: dunkle Platte, helles Feld für den EQ) und schreibt
-#   engine/gen/svt3panel.jpg   Bild 1760 × 280 (Knöpfe ohne Zeiger, Tasten ungedrückt, Schieber ohne Knopf; das zeichnen Seite und Plugin)
+#   engine/gen/svt3panel.jpg   Bild 1760 × 280 (Knöpfe ohne Zeiger, Tasten ungedrückt, Schieber ohne Knopf, PEAK-LED dunkel; das zeichnen Seite und Plugin)
 #   engine/gen/svt3geo.json    Lage der Bedienelemente in Bildpunkten
 #   engine/gen/svt3panel_jpg.h, engine/gen/svt3geo_gen.h   für das Plugin
 #   web/tonestack/assets/icons/ampfett-svt3pro-{180,192,512,maskable-512}.png   Ausschnitt um TUBE GAIN als Seitensymbol
@@ -24,6 +24,8 @@ JX, JY, JR = 62, 160, 22
 # Tasten (Schlüssel, x, y, Beschriftung): gedrückt zeichnen Seite/Plugin
 BTN = [('bright', 140, 128, 'BRT'), ('pad', 140, 196, '−15dB'), ('uhi', 350, 128, 'HI'), ('ulo', 350, 196, 'LO'), ('eq', 1130, 162, 'EQ')]
 BW, BH = 34, 22
+# PEAK-LED (rot): Mitte und Radius der Linse; leuchtend zeichnen Seite und Plugin
+LX, LY, LR = 252, 222, 5
 # Schieber: x, oberes und unteres Ende des Wegs
 SLX = [1196 + 54 * i for i in range(9)] + [1692]
 SLT, SLB = 92, 232
@@ -79,6 +81,11 @@ def main():
         ctext(x, y - BH / 2 - 20, lab, 12, col=dark if k == 'eq' else ink)
         d.rounded_rectangle([(x - BW / 2 - 4) * S, (y - BH / 2 - 4) * S, (x + BW / 2 + 4) * S, (y + BH / 2 + 4) * S], radius=4 * S, fill=(10, 10, 12))
         d.rounded_rectangle([(x - BW / 2) * S, (y - BH / 2) * S, (x + BW / 2) * S, (y + BH / 2) * S], radius=3 * S, fill=(58, 60, 64))
+    # PEAK-LED: Fassung, dunkle rote Linse, Beschriftung
+    d.ellipse([(LX - LR - 3) * S, (LY - LR - 3) * S, (LX + LR + 3) * S, (LY + LR + 3) * S], fill=(12, 12, 14))
+    d.ellipse([(LX - LR) * S, (LY - LR) * S, (LX + LR) * S, (LY + LR) * S], fill=(78, 18, 16))
+    d.ellipse([(LX - LR * 0.55 - 1) * S, (LY - LR * 0.55 - 1) * S, (LX - LR * 0.55 + 1.5) * S, (LY - LR * 0.55 + 1.5) * S], fill=(140, 70, 66))
+    ctext(LX, LY + LR + 6, 'PEAK', 11)
     ctext(350, 72, 'ULTRA', 13)
     ctext(1130, 108, 'GRAPHIC', 11, col=dark)
     # Schieber: Schlitz, Skala, Beschriftung
@@ -100,7 +107,7 @@ def write():
     os.makedirs(GEN, exist_ok=True); jp = os.path.join(GEN, 'svt3panel.jpg'); im.save(jp, quality=90)
     geo = {'w': W, 'h': H, 'knobs': {k: {'x': x, 'y': KY, 'r': KR, 'label': lab, 'scale': sc} for k, x, lab, sc in KNOBS},
            'fpos': [a for a, _ in FPOS], 'jack': {'x': JX, 'y': JY, 'r': JR}, 'buttons': {k: {'x': x, 'y': y, 'w': BW, 'h': BH} for k, x, y, _ in BTN},
-           'sliders': {'x': SLX, 'top': SLT, 'bottom': SLB, 'names': SLN}}
+           'sliders': {'x': SLX, 'top': SLT, 'bottom': SLB, 'names': SLN}, 'led': {'x': LX, 'y': LY, 'r': LR}}
     json.dump(geo, open(os.path.join(GEN, 'svt3geo.json'), 'w'))
     data = open(jp, 'rb').read()
     with open(os.path.join(GEN, 'svt3panel_jpg.h'), 'w') as f:
@@ -116,6 +123,7 @@ def write():
         f.write('static const double SV3BTN[%d][4] = {%s};   // BRIGHT, -15 dB, ULTRA HI, ULTRA LO, GRAPHIC EQ (Mitte x, y, Breite, Höhe)\n' % (len(BTN), ', '.join('{%d, %d, %d, %d}' % (x, y, BW, BH) for _, x, y, _ in BTN)))
         f.write('static const double SV3SLX[10] = {%s};   // Schieber 33 Hz … 9 kHz, LEVEL\n' % ', '.join(str(x) for x in SLX))
         f.write('static const double SV3SLT = %d, SV3SLB = %d;   // Weg des Schiebers: oben (+), unten (−)\n' % (SLT, SLB))
+        f.write('static const double SV3LED[3] = {%d, %d, %d};   // PEAK-LED: Mitte x, y, Radius der Linse\n' % (LX, LY, LR))
     print('svt3panel.jpg', len(data), 'Bytes')
     S4 = 4; big = main_big(S4); x0 = KNOBS[6][1] - 95; crop = big.crop((x0 * S4, 66 * S4, (x0 + 190) * S4, 256 * S4))
     ICO = os.path.join(R, 'web', 'tonestack', 'assets', 'icons'); os.makedirs(ICO, exist_ok=True)

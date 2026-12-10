@@ -15,7 +15,7 @@ void s3_init(double fs) { delete A; A = new Amp(); A->vin = 0.1; A->power = true
 int s3_latency() { return A ? A->latency() : 0; }
 void s3_set_target() { if (!A) return; A->setTarget(fromT()); double vin = tgtS[24]; A->vin = std::isfinite(vin) && vin > 0 ? vin : 0.1; A->spk = tgtS[25] > 0.5; }
 void s3_process(int n) { if (n < 0) return; if (n > 8192) n = 8192; if (A) A->process(bufS, n); else for (int i = 0; i < n; i++) bufS[i] = 0; }
-// peakS: 0 V1A, 1 V1B, 2 V2B (Gitterhub, 1 = Gitter erreicht 0 V), 3 FX SEND (1 = ±14 V), 4 Endstufe V1A, 5 (frei), 6 Spitzenspannung an der Last (V), 7 Volt bei 0 dBFS
+// peakS: 0 V1A, 1 V1B, 2 V2B (Gitterhub, 1 = Gitter erreicht 0 V), 3 FX SEND (1 = ±14 V), 4 Endstufe V1A, 5 PEAK-LED (mittlere Helligkeit 0 … 1), 6 Spitzenspannung an der Last (V), 7 Volt bei 0 dBFS
 void s3_take_peaks() { if (!A) return; A->takePeaks(peakS); peakS[6] = A->takeOut(); peakS[7] = A->vfs(); }
 // Frequenzgang (Kleinsignal im Arbeitspunkt der Einstellung beim Aufruf): eigene Instanz, einmal eingeschwungen
 void s3_plot_init(double fs) { delete P; P = nullptr; Amp *a = new Amp(); a->init(fs, 1, Parts(), fromT()); P = new Core(a->c); delete a; }

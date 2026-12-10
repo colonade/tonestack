@@ -73,7 +73,9 @@ rep(line_starting('  <p class="note">Die Datei wird nur in deinem Browser verarb
 rep(line_starting('  <p class="note">Buchsen: 0 dB geht über'),
     '  <p class="note">−15 dB: die Taste legt 15 kΩ hinter den 68-kΩ-Eingangswiderstand gegen Masse (Teiler 15/83, −14,9 dB), für aktive Bässe und starke Tonabnehmer. '
     'BRIGHT überbrückt die Kathode von V1B mit 0,1 µF und legt 220 pF + 47 kΩ hinter die Stufe gegen Masse (etwa +6,7 dB bei 2 kHz). '
-    'TUBE GAIN stellt die Anodenspannung der Röhren in der Endstufe ein (etwa 100 V bei 0, 228 V bei 5, 282 V bei 10): weniger Spannung heißt weniger Verstärkung und früheres, weicheres Begrenzen.</p>')
+    'TUBE GAIN stellt die Anodenspannung der Röhren in der Endstufe ein (etwa 100 V bei 0, 228 V bei 5, 282 V bei 10): weniger Spannung heißt weniger Verstärkung und früheres, weicheres Begrenzen. '
+    'PEAK (rote LED unter GAIN, beim Abspielen): wie am Gerät aus vier Abgriffen der Vorstufe (hinter V1A, V1B, V2A und am Ausgang TP8); sie flackert, bevor die Vorstufe hörbar verzerrt '
+    '(bei GAIN 10 und 1 kHz ab etwa 57 mV Spitze am Eingang). Die Bedienungsanleitung empfiehlt, GAIN so einzustellen, dass sie bei kräftigem Anschlag flackert.</p>')
 rep(line_starting('  <p class="note">ULTRA LO: Bassanhebung'),
     '  <p class="note">ULTRA LO: überbrücktes T-Glied vor V2A, Bässe und Höhen bleiben, die Mitten sinken (etwa +2,6 dB bei 50 Hz, −11,5 dB bei 560 Hz). ULTRA HI: 0,015 µF mit 1,5 kΩ an der Kathode von V2A (etwa +6,6 dB bei 5 kHz). '
     'MIDRANGE hebt (rechts) oder senkt (links) um die mit FREQUENCY gewählte Frequenz: 220, 450, 800 Hz, 1,6 oder 3 kHz (Spule mit Anzapfungen 100 / 300 / 800 mH). '
@@ -102,11 +104,15 @@ rows = [('Ruhespannungen Vorstufe TP5 / TP6 / TP7 / TP8', '140 / 200 / 120 / 120
         ('Grafik-EQ LEVEL Maximum / Minimum', '±10 dB', '+10,8 / −10,2 dB'),
         ('Ausgang an 4 Ω bei 5 % / 8 % Klirr', 'mindestens 41 / 43 V eff', 'etwa 44 / 47 V eff'),
         ('Ausgang an 8 Ω bei 5 % / 8 % Klirr', 'mindestens 43 / 47 V eff', 'etwa 45 / 50 V eff'),
-        ('Ruhestrom je MOSFET', 'nach Abgleich etwa 21–32 mA (Forum)', 'etwa 22 mA')]
+        ('Ruhestrom je MOSFET', 'nach Abgleich etwa 21–32 mA (Forum)', 'etwa 22 mA'),
+        ('Wechselspannung TP4 / TP5 / TP6 / TP7 / TP8 / TP9 bei 0,2 Vss, 1 kHz (GAIN 10, Klang 5)', '4,5 / 150 (wohl 15) / 22 / 0,7 / 30 / 2,5 Vss', '4,7 / 17,8 / 26,5 / 0,85 / 41,7 / 3,5 Vss (Abweichung)')]
 body = '  <tbody>\n' + ''.join(f'    <tr><td>{x}</td><td>{y}</td><td>{z}</td></tr>\n' for x, y, z in rows) + '  </tbody>\n</table>\n'
 body += ('<p class="note">Geprüft in engine/tests/svt3test.cpp (Arbeitspunkte, Klangregelung, Verstärkung) und svt3pwr.cpp (Leistung, Klirr, TUBE GAIN); die Abschrift der Pläne '
          'wurde zusätzlich mit ngspice gegengerechnet (docs/svt3pro/). Herstellerangaben aus den Prüfvorgaben des Werks (Vorstufe 07-534-03, Endstufe 07-426-01) und dem Owner\'s Guide; '
-         'die Leistungswerte sind dort als Mindestwerte angegeben. <b>Abweichungen</b>: Die Vorstufe verstärkt 29,8 statt 26 ± 2 dB. MIDRANGE hebt um etwa +11 dB an und senkt um etwa −19 dB statt ±15 dB; '
+         'die Leistungswerte sind dort als Mindestwerte angegeben. <b>Abweichungen</b>: Die Vorstufe verstärkt 29,8 statt 26 ± 2 dB; die Testpunkt-Tabelle des Werks zeigt dasselbe Bild: '
+         'die Röhrenstufen verstärken je etwa 1 dB mehr als dort (bis TP8 zusammen +2,9 dB), die Abschnitte ohne Röhre stimmen. Das 12AX7-Modell trifft die Datenblattwerte '
+         '(Verstärkung im Mittel etwas darunter, Klirr etwas darüber); die Röhren im Werk waren offenbar etwas schwächer. TP5 steht dort mit 150 Vss, was zu den übrigen Werten '
+         'und dem „sauberen Sinus“ nicht passt (V1B begrenzt im Modell ab etwa 140 Vss); gemeint sind wohl 15 Vss. MIDRANGE hebt um etwa +11 dB an und senkt um etwa −19 dB statt ±15 dB; '
          'ngspice ergibt mit den Planwerten dasselbe. Die Stückliste nennt das MIDRANGE-Poti „50K-30% LINEAR“, der Plan „50KL“; was die 30 % bedeuten, ist ungeklärt '
          '(Schalter MID POT: linear oder 30 % in der Mitte; das ändert die Verteilung über den Drehweg, nicht die Endwerte).</p>\n')
 body += '<details class="exp"><summary>Schaltung im Einzelnen</summary>\n'
@@ -127,9 +133,10 @@ body += ('<p class="note"><b>Endstufe</b>: V1A (12AX7, Anode 100 kΩ, Kathode 82
          'der Integrator IC1 hält den Ausgang gleichspannungsfrei.</p>\n')
 body += ('<p class="note"><b>Geschätzt</b> (in keinem Plan): Innenwiderstand von Netztrafo und Schienen (1,2 Ω je Schiene), Kernverluste der Spule L1 (Wicklungswiderstand 1,7 Ω aus der Messung '
          'an einer originalen Spule), Stromverstärkung von Q1, das MOSFET-Modell (Schwelle 3 V, Mitte des Datenblattbereichs; Steilheit aus dem Datenblatt), die weiche Grenze von FX SEND, '
-         'die Kennlinie der Log-Potis (15 % in der Mitte, laut Stückliste), die 12AX7/12AU7-Modelle (wie im AmpFett SVT-CL). Lautsprecher (SPEAKER): dieselbe 8×10-Box wie beim AmpFett SVT-CL '
+         'die Kennlinie der Log-Potis (15 % in der Mitte, laut Stückliste), die 12AX7/12AU7-Modelle (wie im AmpFett SVT-CL), die Schwelle der PEAK-LED (etwa 1,45 V am Abgriff aus den '
+         'Durchlassspannungen der Darlington Q5 MPSA13 und der Diode 1N914 bei kleinem Strom). Lautsprecher (SPEAKER): dieselbe 8×10-Box wie beim AmpFett SVT-CL '
          '(−3 dB bei 58 Hz und 5 kHz, −10 dB bei 40 Hz), als Filter auf die Spannung an der Buchse; die Last im Netz bleibt ohmsch. Nicht gerechnet: MUTE, TUNER OUT, LINE OUT (eigene Platine mit Übertrager), '
-         'die Strombegrenzung Q5/Q6 (wirkt nur bei Kurzschluss), Schutzrelais und Lüfter.</p>\n')
+         'die Strombegrenzung Q5/Q6 (wirkt nur bei Kurzschluss), Schutzrelais und Lüfter; MUTE schaltet am Gerät auch die PEAK-LED ein.</p>\n')
 body += ('<p class="note"><b>Quellen</b>: Werkspläne Vorverstärker 07S534-XX Rev. B (drei Blätter) und Endstufe 07S426-01 Rev. 15 (Endstufe, Schutz, Netzteil), Stückliste SVT3PROc (2006), '
          'Prüfvorgaben 07-534-03 und 07-426-01, Owner\'s Guide. Abschrift, Prüfungen und Recherche: docs/svt3pro/SCHALTPLAN.md und docs/svt3pro/RECHERCHE_Bauteildaten.md. '
          'Rechenweg: nichtlineare Zustandsraum-Methode (Trapezregel, Newton) in vier Netzen: Vorstufe, Grafik-EQ, Summierverstärker, Endstufe.</p>\n')
@@ -152,9 +159,9 @@ main = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'svt3_web_m
 out = out[:a] + main + out[b:]
 # ---- Wiedergabe ----
 rep("// pk: 0 V1B, 1 V1A, 2 V2B, 3 Endstufe V1A, 4/5 6550 Seite A/B (1 = Gitter erreicht 0 V), 6 Spitzenspannung am Abgriff (V)",
-    "// pk: 0 V1A, 1 V1B, 2 V2B (Gitterhub, 1 = Gitter erreicht 0 V), 3 FX SEND (1 = ±14 V), 4 Endstufe V1A, 6 Spitzenspannung an der Last (V)")
+    "// pk: 0 V1A, 1 V1B, 2 V2B (Gitterhub, 1 = Gitter erreicht 0 V), 3 FX SEND (1 = ±14 V), 4 Endstufe V1A, 5 PEAK-LED (0 … 1), 6 Spitzenspannung an der Last (V)")
 rep("const rows = document.querySelectorAll('#drive .stg'); const on = pk && A.playing, ohm = window.SVT.current().tap === 1 ? 2 : 4;",
-    "const rows = document.querySelectorAll('#drive .stg'); const on = pk && A.playing, ohm = window.SVT.current().load === 1 ? 8 : 4;")
+    "const rows = document.querySelectorAll('#drive .stg'); const on = pk && A.playing, ohm = window.SVT.current().load === 1 ? 8 : 4; if (window.SVT.led) window.SVT.led(on ? pk[5] : null);")
 rep("    if (!on || (i >= 3 && window.SVT.current().pre)) { bar.style.width = '0%'; bar.classList.remove('over'); v.classList.remove('over'); v.textContent = '–'; return; }   // PREAMP: Endstufe nicht gerechnet\n",
     "    if (!on) { bar.style.width = '0%'; bar.classList.remove('over'); v.classList.remove('over'); v.textContent = '–'; return; }\n")
 rep("if (i < 5) { const x = i < 4 ? pk[i] : Math.max(pk[4], pk[5]);", "if (i < 5) { const x = pk[i];")

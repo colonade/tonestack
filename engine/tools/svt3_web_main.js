@@ -149,12 +149,16 @@ const el2 = (tag, cls, parent) => { const n = document.createElement(tag); if (c
 const fval = k => k === 'freq' ? fmtHz(FHZ[S.knobs.freq]) : S.knobs[k].toFixed(1).replace('.', ',');
 const fextra = k => k === 'freq' ? `Stellung ${S.knobs.freq + 1} von 5, Mitte der MIDRANGE-Wirkung` : k === 'mid' ? `Poti ${Math.round((S.midtp ? potTaper(S.knobs.mid / 10, 0.3) : S.knobs.mid / 10) * 100)} %; links absenken, rechts anheben` :
   `Poti ${Math.round(potTaper(S.knobs[k] / 10, 0.15) * 100)} % (log 15 %)`;
-const FVIEWS = [], FPTR = {}; KEYS.forEach(k => FPTR[k] = []); const FBTN = {}; BTN.forEach(b => FBTN[b] = []); const FSL = Array.from({length: 10}, () => []);
+const FVIEWS = [], FPTR = {}; KEYS.forEach(k => FPTR[k] = []); const FBTN = {}; BTN.forEach(b => FBTN[b] = []); const FSL = Array.from({length: 10}, () => []), FLED = [];
 const IMGSRC = document.querySelector('#frontbox img').src;
 function makeView(box, svgV, tipV, keys, btns, slds, jack) {
   const view = {box, svg: svgV, tip: tipV}; FVIEWS.push(view);
   if (jack) { const J = GEO.jack, jg = el('g', {'pointer-events':'none', 'aria-hidden':'true'}, svgV);   // Stecker steckt immer (eine Eingangsbuchse)
     el('circle', {cx:J.x, cy:J.y, r:J.r + 4, fill:'none', stroke:'#E0382A', 'stroke-width':3}, jg); el('circle', {cx:J.x, cy:J.y, r:J.r * 0.42, fill:'#202020', stroke:'#8a8a8a', 'stroke-width':1.5}, jg); }
+  if (keys.includes('gain')) { const Lg = GEO.led, id = 'ledglow' + FVIEWS.length, lg = el('g', {'pointer-events':'none', 'aria-hidden':'true', opacity:'0', class:'fled'}, svgV);   // PEAK-LED (leuchtend; dunkel auf dem Bild)
+    const gr = el('radialGradient', {id}, el('defs', {}, svgV)); el('stop', {offset:'0', 'stop-color':'#ff402e', 'stop-opacity':'0.55'}, gr); el('stop', {offset:'1', 'stop-color':'#ff1a0d', 'stop-opacity':'0'}, gr);
+    el('circle', {cx:Lg.x, cy:Lg.y, r:Lg.r * 3.2, fill:`url(#${id})`}, lg); el('circle', {cx:Lg.x, cy:Lg.y, r:Lg.r, fill:'#ff3b2a'}, lg);
+    el('circle', {cx:Lg.x - Lg.r * 0.3, cy:Lg.y - Lg.r * 0.3, r:Lg.r * 0.35, fill:'#ffd0c8', opacity:'0.8'}, lg); FLED.push(lg); }
   for (const k of keys) {
     const g = FRONT[k], grp = el('g', {class:'fk', 'data-k':k, tabindex:'0', role:'slider', 'aria-label':FNAME[k], 'aria-valuemin':'0', 'aria-valuemax':String(kmax(k))}, svgV);
     el('circle', {class:'fhit', cx:g.x, cy:g.y, r:g.r * 1.5, fill:'transparent'}, grp);
@@ -222,6 +226,10 @@ function showTip(k, view) {
   const g = FRONT[k], vb = view.svg.viewBox.baseVal, box = view.box.getBoundingClientRect(), sc = box.width / vb.width;
   view.tip.textContent = `${FNAME[k]} ${fval(k)} (${fextra(k)})`;
   view.tip.style.left = ((g.x - vb.x) * sc) + 'px'; view.tip.style.top = Math.max(16, (g.y - vb.y - g.r * 1.45) * sc) + 'px'; view.tip.hidden = false; }
+// PEAK-LED: x = mittlere Helligkeit der letzten 0,1 s aus dem Kern (0 … 1), null = aus; angezeigt mit der Wurzel, kurz nachleuchtend (wie im Plugin)
+let ledV = 0;
+window.SVT.led = x => { ledV = x === null || !Number.isFinite(x) ? 0 : Math.max(Math.min(1, Math.max(0, x)), ledV * 0.3); const a = Math.sqrt(ledV);
+  for (const g of FLED) g.setAttribute('opacity', a > 0.02 ? a.toFixed(3) : '0'); };
 const ALLSL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 makeView($('frontbox'), $('frontsvg'), $('ftip'), KEYS, BTN, ALLSL, true);
 // schmale Fenster: drei Ausschnitte untereinander

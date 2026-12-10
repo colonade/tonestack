@@ -1,5 +1,5 @@
 AmpFett SVT-3PRO Bass Amp - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.1
+Version 1.2
 
 Two formats, one engine
   AmpFett_SVT3PRO.clap and AmpFett_SVT3PRO.vst3 contain the same code and
@@ -115,7 +115,8 @@ User interface
   -15 dB and BRIGHT buttons, GAIN, ULTRA HI and ULTRA LO buttons, BASS,
   MIDRANGE, FREQUENCY (five detented positions), TREBLE, MASTER, TUBE
   GAIN, GRAPHIC EQ button and the nine sliders with LEVEL (a pressed
-  button lights its LED). Knobs: drag vertically, mouse wheel,
+  button lights its LED), and the red PEAK LED below GAIN (see "PEAK LED").
+  Knobs: drag vertically, mouse wheel,
   double-click = default. Sliders: drag (snaps to the detent near the middle)
   or mouse wheel; double-click = detent. Below the panel the model
   strip: LOAD (4 / 8 ohm, resistive), SPEAKER (ON / OFF), MID POT (LINEAR
@@ -150,6 +151,18 @@ Input level (INPUT)
   track instead. INPUT goes up to 5000 mV; the value is also shown in dBu
   (rms of a sine with this peak).
 
+PEAK LED
+  As on the amp: four taps in the preamp (voltage dividers after V1A, V1B
+  and V2A, and after the output TP8) feed a Darlington transistor through
+  one diode each; the LED lights when one tap reaches about 1.45 V and is
+  fully on about 0.3 V higher (estimated from the forward voltages of the
+  MPSA13 and the 1N914 at small currents; not in the documents). Shown is
+  the average brightness over 0.1 s, so short peaks flicker. At GAIN 10 a
+  1 kHz tone lights it from about 57 mV peak at the input; the preamp is
+  still clean there. The owner's manual says to set GAIN so that the LED
+  flickers on strong notes. Not modelled: the MUTE switch also lights the
+  LED on the amp (there is no MUTE here).
+
 Oversampling and latency
   The amp runs at the host rate (no oversampling, no latency).
 
@@ -163,6 +176,14 @@ CPU
   only the part of the circuit it belongs to (preamp, graphic EQ or power
   amp): while a knob glides, the load rises by about 2-3 % of one core
   (1.0: 6-7 %); an EQ slider with the EQ switched off costs nothing.
+
+1.2
+  - PEAK LED as on the amp (see "PEAK LED").
+  - The DRIVE meter "amp V1A" now follows TUBE GAIN: its reference (the
+    idle grid bias of V1A, which moves with the tube supply) is computed
+    continuously. Before, it was read only at start and on button changes,
+    so after a TUBE GAIN change the same signal could show e.g. 60 %
+    instead of 8 %. The sound is unchanged (bit-identical output).
 
 1.1
   - No click when the graphic EQ is switched on: while it was off, its

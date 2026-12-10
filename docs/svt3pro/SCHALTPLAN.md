@@ -75,6 +75,8 @@ Heizung V1–V3 in Reihe an −65 V über R59 220 Ω 10 W (C25 330 µ), TP16 −
 - FREQUENCY S3 (gemeinsamer Kontakt 1 an Masse; jeder Rückleiter über 470K gegen Masse: R76, R77, R119, R62, R78):
   Kontakt 2: C31 .033 → L1-3. Kontakt 3: C32 .033 → L1-2. Kontakt 4: C33 .15 → L1-2. Kontakt 5: C34 .22 → L1-1. Kontakt 6 (CW): L1-1 direkt.
 - O → C24 .22 → TP9 (R52 1M gegen Masse) → „D“ (Blatt 2 und 3).
+- PEAK-LED: die vier Abgriffe (TP4-Teiler, N1-Teiler, T-Teiler, TP8-Teiler) je über eine 1N914 auf Knoten P; P: R56 1M gegen Masse, Basis der Darlington Q5 MPSA13,
+  C70 .001 zwischen Kollektor und Basis; LED D21 (rot) über R57 1.5K von +16 V an den Kollektor. Q7/Q8 (von Knoten Y auf Blatt 2, MUTE) schalten die LED über D26 ebenfalls ein.
 
 ### Prüfung der Spule (Rechnung, keine Annahme über den Plan hinaus)
 Mit den Anzapfungen 100 / 300 / 800 mH ab Anschluss 4 (wie die Spule im SVT-CL) und C20 bzw. C23 (.68) in Reihe zum Schalterkondensator:
@@ -206,6 +208,26 @@ Prüfprogramme `engine/tests/svt3test.cpp` (Arbeitspunkte, Klangregler, Verstär
 | 4 Ω: Ausgang bei 5 % / 8 % Klirr | etwa 44 / 47 V eff | ≥ 41 / ≥ 43 V eff („MINIMUM“) |
 | 8 Ω: Ausgang bei 5 % / 8 % Klirr | etwa 45 / 50 V eff | ≥ 43 / ≥ 47 V eff („MINIMUM“) |
 | Röhren-B+ bei TUBE GAIN 0 / 5 / 10 | 99 / 228 / 282 V | Forum (defektes Gerät): 100–250 V |
+### Testpunkt-Wechselspannungen und Röhrenmodell (2026-12-10, Anlass: „Vorstufe zu sauber?“)
+Eingang 0,2 Vss 1 kHz, GAIN 10, Klang 5, Tasten aus, EQ aus (Bedingungen der Tabelle auf Blatt 2: „Ausgang sauberer Sinus“; Reglerstellungen dort nicht genannt, GAIN 10 passt zu TP6).
+| TP | Knoten | Tabelle | Modell (Klirr) |
+|---|---|---|---|
+| TP4 | V1A hinter C2 | 4,5 Vss | 4,70 Vss (0,12 %) |
+| TP5 | Anode V1B | 150 Vss | 17,8 Vss (0,56 %) |
+| TP6 | Anode V2A | 22 Vss | 26,5 Vss (0,20 %) |
+| TP7 | Anode V2B | 0,7 Vss | 0,85 Vss |
+| TP8 | Kathode V3B | 30 Vss | 41,7 Vss (0,20 %) |
+| TP9 | hinter C24 | 2,5 Vss („2,.5V“) | 3,49 Vss |
+| TP12 | vor MASTER | 4,5 Vss | 6,2 Vss (TP9 × R63/R53) |
+Verhältnisse: TP4/Eingang +0,4 dB, TP6/TP4 +1,2 dB, TP7/TP6 +0,1 dB, TP8/TP7 +1,1 dB, TP9/TP8 0,0 dB, TP12/TP9 = Tabelle. Die Röhrenstufen liegen je etwa 1 dB über der Tabelle,
+die Abschnitte ohne Röhre (Klangregler, Teiler, IC2B) stimmen; zusammen bis TP9 +2,9 dB, passend zu 29,8 statt 26 ± 2 dB (07-534-03). TP5 = 150 Vss widerspricht TP6
+(zwischen N1 und V2A liegt das ULTRA-LOW-Netz mit −16 dB) und dem sauberen Sinus (V1B begrenzt im Modell ab etwa 140 Vss, bei 150 Vss 22 % Klirr); gemeint sind wohl 15 Vss
+(Modell 17,8, also +1,5 dB wie die übrigen Röhrenstufen). Mit MID POT „30 %“ sinkt TP9 auf 2,73 Vss, TP8/TP9 wird dann aber 14,3 statt 12 (Tabelle) – die Tabelle spricht für linear.
+12AX7 (Dempwolf, alle Kerne gleich) gegen das Amperex-Datenblatt (engine/tests/ecc83ds.cpp, 15 Arbeitspunkte): Strom +0…+8 %, Verstärkung −10…+4 %, Klirr bei Eo im Mittel +17 %.
+Das Modell ist also weder zu verstärkungsstark noch zu sauber; die Werksröhren waren etwa 1 dB je Stufe schwächer (Streuung, Herstellerwahl). Nicht geändert.
+Klirr je Stufe über dem Eingangspegel (GAIN 10, Klang 5, 1 kHz, Spitze): 0,1 V: TP9 0,2 %; 0,2 V: V1B 1,2 %, TP9 0,45 %; 0,4 V: V1B 2,7 %, TP9 1,4 %; 0,7 V: V1B 7,5 %, TP9 18 %;
+1 V: V1B 15 %, TP9 26 %. Die PEAK-LED (Schwelle geschätzt 1,45 V am Abgriff) leuchtet ab etwa 57 mV, also deutlich bevor die Vorstufe verzerrt (wie in der Bedienungsanleitung beschrieben).
+
 Offen: MIDRANGE unsymmetrisch (wie in ngspice; Poti „30 % linear“ ungeklärt), Gesamtverstärkung 1,8 dB über der Toleranz, Kernverluste L1 (Recherche: Güte etwa 110–220,
 vernachlässigbar gegen die Widerstände im Mittenkreis). Der Grafik-EQ wird nur bei gedrückter Taste gerechnet (eigenes Netz).
 Recherche zu den fehlenden Angaben: `docs/svt3pro/RECHERCHE_Bauteildaten.md`.

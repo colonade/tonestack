@@ -1,5 +1,5 @@
 // Oberfläche des AmpFett-SVT-3PRO-Plugins, gezeichnet mit Cairo (drawTo): unter Linux im X11-Fenster (im Host eingebettet), auf dem Mac/Windows über die eigene Ansicht.
-// Oben die gezeichnete Frontplatte (engine/tools/svt3_panel.py, kein Foto, kein Logo) mit Zeigern, gedrückten Tasten und Schieberknöpfen,
+// Oben die gezeichnete Frontplatte (engine/tools/svt3_panel.py, kein Foto, kein Logo) mit Zeigern, gedrückten Tasten, Schieberknöpfen und PEAK-LED,
 // darunter der Modellstreifen (Last 4/8 Ω, Lautsprecher, Kennlinie des Mitten-Potis, Aussteuerung, Instrument/Ausgang) und der Frequenzgang.
 #pragma once
 #ifndef TS_VERSION
@@ -68,6 +68,7 @@ struct Gui {
   std::function<double(int)> getP; std::function<void(int,double)> setP; std::function<std::string()> diag; std::function<void(int,bool)> gesture;
   double inPk = -999; std::function<void()> resetPeak;
   double meter[6] = {0, 0, 0, 0, 0, 0}; bool meterOn = false;   // Aussteuerung V1A, V1B, V2B, FX SEND (1 = ±14 V), Endstufen-V1A, Leistung (W an der Last)
+  double led = 0;   // PEAK-LED: mittlere Helligkeit 0 … 1 (Kern), angezeigt mit der Wurzel (kurze Blitze sollen sichtbar bleiben)
   int osActive = 0;
   std::function<void(std::vector<double>&, std::vector<double>&)> computeCurves;
   std::vector<double> curve, refCurve; std::string curveKey; double curveTime = 0; bool curveStale = false;
@@ -145,6 +146,11 @@ struct Gui {
     for (int k = 0; k < NB; k++) { const double *b = SV3BTN[k]; const bool on = v[BPARAM[k]] > 0.5; double x = b[0] - b[2] / 2, y = b[1] - b[3] / 2;
       if (on) { setrgb(c, 0xc9ccd2); cairo_rectangle(c, x + 2, y + 2, b[2] - 4, b[3] - 4); cairo_fill(c); setrgb(c, k == 4 ? 0x3ec25a : 0xffb02e); cairo_new_path(c); cairo_arc(c, b[0], b[1], 3.2, 0, 2 * PI); cairo_fill(c); }
       if (hover == 20 + k) { setrgb(c, 0xffd34d); cairo_set_line_width(c, 2.5); cairo_rectangle(c, x - 6, y - 6, b[2] + 12, b[3] + 12); cairo_stroke(c); } }
+    // PEAK-LED (Vorstufe): rote Linse, Helligkeit aus dem Kern, mit Schein
+    { const double a = meterOn ? std::min(1.0, std::sqrt(std::max(0.0, led))) : 0.0;
+      if (a > 0.02) { const double *L = SV3LED; cairo_pattern_t *g = cairo_pattern_create_radial(L[0], L[1], 0, L[0], L[1], L[2] * 3.2);
+        cairo_pattern_add_color_stop_rgba(g, 0, 1, 0.25, 0.18, 0.55 * a); cairo_pattern_add_color_stop_rgba(g, 1, 1, 0.1, 0.05, 0); cairo_set_source(c, g); cairo_new_path(c); cairo_arc(c, L[0], L[1], L[2] * 3.2, 0, 2 * PI); cairo_fill(c); cairo_pattern_destroy(g);
+        setrgb(c, 0xff3b2a, a); cairo_new_path(c); cairo_arc(c, L[0], L[1], L[2], 0, 2 * PI); cairo_fill(c); setrgb(c, 0xffd0c8, a * 0.8); cairo_new_path(c); cairo_arc(c, L[0] - L[2] * 0.3, L[1] - L[2] * 0.3, L[2] * 0.35, 0, 2 * PI); cairo_fill(c); } }
     // Schieberknöpfe
     for (int k = 0; k < NS; k++) { double x = SV3SLX[k], y = slY(v[P_G0 + k]);
       setrgb(c, 0x000000, 0.35); cairo_rectangle(c, x - 12, y - 6, 26, 14); cairo_fill(c);
@@ -241,6 +247,7 @@ struct Gui {
   std::string lastSig;
   std::string signature() const { char b[600]; int n = 0; for (int i = 0; i < P_COUNT; i++) sapp(b, sizeof b, n, "%.4g|", getP(i)); sapp(b, sizeof b, n, "%.1f|", inPk);
     for (int i = 0; i < 6; i++) sapp(b, sizeof b, n, "%d|", (int)std::lround(std::log10(1 + std::min(std::max(meter[i], 0.0), 999.0)) * 60));
+    sapp(b, sizeof b, n, "%d|", (int)std::lround(std::sqrt(std::min(std::max(led, 0.0), 1.0)) * 40));
     sapp(b, sizeof b, n, "%d|%d|%d|%d|%d|%d", meterOn ? 1 : 0, drag, hover, showTip ? 1 : 0, W, curveStale ? (int)(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() * 10) : 0); std::string s(b, n); if (diag) s += diag(); return s; }
 #ifndef TS_OWNVIEW
   void gone() { if (xs) { cairo_surface_destroy(xs); xs = nullptr; } win = 0; }

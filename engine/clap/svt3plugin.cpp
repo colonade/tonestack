@@ -1,7 +1,7 @@
 // AmpFett SVT-3PRO, Nachbau des Ampeg SVT-3PRO (Vorstufe 07S534 Rev. B, Endstufe 07S426-01 Rev. 15; Röhren, Grafik-EQ und MOSFET-Endstufe gerechnet) als CLAP-Plugin
 // (Linux; auf dem Mac über clap-wrapper als VST3/Audio Unit, unter Windows als VST3/CLAP)
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.1"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.2"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "svt3_core.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -72,7 +72,7 @@ struct Plugin {
   std::array<double, P_COUNT> circuitVals() const { std::array<double, P_COUNT> v{}; for (int i = 0; i < P_COUNT; i++) v[i] = (i == P_OUT || i == P_VIN || i == P_INREF) ? 0 : val[i].load(); return v; }   // Kernwechsel: Papierkorb (Hauptfaden löscht), wartender neuer Kern, Aus-/Einblenden (swapfade.hpp)
   PortCfg ports;   // Kanalzahl Eingang/Ausgang (mono oder stereo)
   clap_plugin_t plug; const clap_host_t *host; double fs = 48000; Amp *eng = nullptr, *eng2 = nullptr; std::atomic<double> val[P_COUNT]; std::atomic<bool> dirty{true};
-  std::atomic<double> load{0}; std::atomic<double> pk[6] = {}; int pkCnt = 0; std::vector<float> mono, mono2; double outg = 1, outCur = -1; bool monoOK = true, eng2Stale = true;
+  std::atomic<double> load{0}; std::atomic<double> pk[7] = {}; int pkCnt = 0; std::vector<float> mono, mono2; double outg = 1, outCur = -1; bool monoOK = true, eng2Stale = true;
   long quiet = 0; std::atomic<bool> sleeping{false};
   // Neuer Kern (anderer Aufbau oder neuer Ruhezustand) entsteht in einem Hilfsfaden (Einschwingen dauert), der Audio-Faden übernimmt ihn fertig
   std::atomic<int> cfgAct{1}; std::atomic<Pend*> pending{nullptr}; std::thread worker; std::mutex wm; std::atomic<bool> building{false}, cbAsked{false}; std::atomic<bool> active{false};
@@ -229,7 +229,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   for (uint32_t c = 0; c < out.channel_count; c++) { const float *src = (c == 1 && stereo) ? m2 : m; if (out.data32) for (uint32_t i = 0; i < n; i++) out.data32[c][i] = src[i]; else if (out.data64) for (uint32_t i = 0; i < n; i++) out.data64[c][i] = src[i]; }
   if ((pl->pkCnt += n) >= pl->fs / 10) { pl->pkCnt = 0; double q[6], q2[6]; pl->eng->takePeaks(q); double o = pl->eng->takeOut();
     if (dual) { pl->eng2->takePeaks(q2); o = std::max(o, pl->eng2->takeOut()); for (int i = 0; i < 6; i++) q[i] = std::max(q[i], q2[i]); }
-    for (int i = 0; i < 5; i++) pl->pk[i] = q[i]; pl->pk[5] = o * o / 2 / loadOhm(pl->eng->act().cur); }   // Leistung an der gewählten Last (Sinus-Ersatz aus der Spitze)
+    for (int i = 0; i < 5; i++) pl->pk[i] = q[i]; pl->pk[5] = o * o / 2 / loadOhm(pl->eng->act().cur); pl->pk[6] = q[5]; }   // Leistung an der gewählten Last (Sinus-Ersatz aus der Spitze); PEAK-LED
   // Schlafen: Eingang still (< −120 dBFS) und Ausgang fast still (< −70 dBFS) für 2 s; der Kern wird dann angehalten
   // Ab Laney 3.38 / Yamaha 1.17 / AmpFett 1.17 / GK 1.2 / G100 1.5 / B100-III 1.2 / SVT-CL 1.2 nur noch intern: Rückgabe CONTINUE statt SLEEP. REAPER rief das Plugin nach SLEEP
   // bei Live-Eingang (Spur scharf, Transport steht) erst nach einem Druck auf Play wieder auf; der Schlaf kostet so nur die Prüfung des Eingangs.
@@ -311,7 +311,8 @@ static void upd_diag(Plugin *pl) { char b[160]; std::snprintf(b, sizeof b, "CPU 
     if (++pl->diagCnt < 15 && mode == pl->diagMode && !pl->diagTxt.empty()) return; pl->diagCnt = 0; pl->diagMode = mode; pl->diagTxt = b; } }
 static void gui_tick(Plugin *pl) { std::unique_lock<std::recursive_mutex> glk(pl->gm, std::try_to_lock); if (!glk.owns_lock() || !pl->gui) return; pl->gui->inPk = tsin::pkDb(pl->ain.pk.load()); if (pl->plotRedo.exchange(false)) pl->gui->curveKey.clear(); upd_diag(pl);
   pl->gui->meterOn = pl->active && !pl->sleeping;
-  for (int i = 0; i < 6; i++) pl->gui->meter[i] = std::max(pl->pk[i].load(), pl->gui->meter[i] * 0.85); }
+  for (int i = 0; i < 6; i++) pl->gui->meter[i] = std::max(pl->pk[i].load(), pl->gui->meter[i] * 0.85);
+  pl->gui->led = std::max(pl->pk[6].load(), pl->gui->led * 0.6); }   // PEAK-LED: mittlere Helligkeit der letzten 0,1 s, kurz nachleuchtend
 #ifdef _WIN32   // bei 150 % Anzeigeskalierung startet die Oberfläche 1,5-mal so groß (CLAP: Größen unter Windows in Gerätepixeln)
 static bool g_set_scale(const clap_plugin_t *p, double s) { Plugin *pl = P(p); if (!(s >= 0.5 && s <= 4)) return false; double k = s / pl->guiScale; if (k == 1) return true; pl->guiScale = s; pl->guiW *= k; pl->guiH *= k;
   // Fenster schon offen (z. B. auf einen Monitor mit anderer Skalierung gezogen): neue Größe beim Host anfordern, er antwortet mit set_size

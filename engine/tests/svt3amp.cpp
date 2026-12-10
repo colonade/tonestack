@@ -1,5 +1,6 @@
 // SVT-3PRO Verstärker-Hülle (svt3_core.hpp, Amp): Einschwingzeit, Ruhe nach dem Start, Zeitbereich gegen Kleinsignal, −15 dB, Schalter/Regler ohne Entgleisen,
-// Stille beim Zuschalten des Grafik-EQ, Neuaufbau nur der betroffenen Netze, Rechenzeit (ruhend und mit gleitenden Reglern)
+// Stille beim Zuschalten des Grafik-EQ, Neuaufbau nur der betroffenen Netze, PEAK-LED (Schwelle), Anzeige Endstufen-V1A nach TUBE-GAIN-Änderung,
+// Rechenzeit (ruhend und mit gleitenden Reglern)
 #include "svt3_core.hpp"
 #include <chrono>
 #include <cstdio>
@@ -41,6 +42,18 @@ int main(int argc, char **argv) { if (argc > 2 && std::string(argv[1]) == "wav")
     const int wPre[4] = {1, 0, 0, 0}, wNone[4] = {0, 0, 0, 0}, wGeq[4] = {0, 1, 0, 0}, wPa[4] = {0, 0, 0, 1}, wEq[4] = {1, 1, 1, 0};
     run("BASS", [&] { q.bass = 0.8; }, wPre); run("EQ-Schieber aus", [&] { q.geq[3] = 0.9; }, wNone); run("MASTER", [&] { q.master = 0.7; }, wPa);
     run("TUBE GAIN", [&] { q.tgain = 0.4; }, wPa); run("EQ ein", [&] { q.eq = true; }, wEq); run("EQ-Schieber ein", [&] { q.geq[5] = 0.2; }, wGeq); run("LEVEL", [&] { q.level = 0.7; }, wGeq); }
+  // Ton (V Spitze) über zwei Abfragen zu je 0,5 s; Anzeige der zweiten
+  auto tone = [](Amp &b, double v, double f, double *q) { b.vin = 1; std::vector<float> x(48000); for (int i = 0; i < 48000; i++) x[i] = (float)(v * std::sin(2 * PI * f * i / 48000.0));
+    b.process(x.data(), 24000); b.takePeaks(q); b.process(x.data() + 24000, 24000); b.takePeaks(q); };
+  { Setting q = s; q.gain = 1; Amp b = a; b.setTarget(q); std::vector<float> z(24000); b.process(z.data(), 24000); b.takePeaks(std::vector<double>(6).data());   // PEAK-LED, GAIN 10, 1 kHz
+    double r[4][6]; const double mv[4] = {0.04, 0.05, 0.07, 0.2}; for (int i = 0; i < 4; i++) { Amp c = b; tone(c, mv[i], 1000, r[i]); }
+    const bool ok = r[0][5] == 0 && r[1][5] == 0 && r[2][5] > 0.05 && r[3][5] > r[2][5];
+    printf("PEAK-LED GAIN 10, 1 kHz, 40/50/70/200 mV Spitze: %.3f / %.3f / %.3f / %.3f (erwartet aus, aus, an, heller; Schwelle etwa 57 mV) %s\n", r[0][5], r[1][5], r[2][5], r[3][5], ok ? "" : "FALSCH"); if (!ok) bad++; }
+  { double e = 0; for (double tg : {0.0, 0.5, 1.0}) { Setting q = s; q.tgain = tg; Amp b; b.vin = 0.01; b.init(48000, 1, p, q); double net = b.c.pa.run.vp[b.c.pa.bl.mon[0]]; e = std::max(e, std::fabs(b.vgk0[6] / net - 1)); }
+    Setting q = s; q.tgain = 0; Amp b = a; b.setTarget(q); std::vector<float> z(48000); for (int k = 0; k < 15; k++) b.process(z.data(), 48000);   // TUBE GAIN 10 → 0, 15 s Ruhe
+    Amp c; c.vin = 0.01; c.init(48000, 1, p, q); double qb[6], qc[6]; tone(b, 0.05, 200, qb); tone(c, 0.05, 200, qc); const double d = std::fabs(qb[4] / qc[4] - 1);
+    const bool ok = e < 0.005 && d < 0.02;
+    printf("Endstufen-V1A: Ruhevorspannung gerechnet gegen Netz höchstens %.2f %% ab; nach TUBE GAIN 10 → 0 Anzeige %.0f %% gegen frisch eingeschwungen %.0f %% %s\n", e * 100, qb[4] * 100, qc[4] * 100, ok ? "" : "FALSCH"); if (!ok) bad++; }
   { Amp b = a; b.vin = 0.3; std::vector<float> buf(2400); double t = 0, mx = 0, jump = 0, last = 0; bool fin = true;
     for (int k = 0; k < 60; k++) { Setting q = s; q.freq = k % 5; q.bright = k % 2; q.ulo = (k / 2) % 2; q.uhi = (k / 3) % 2; q.pad = (k / 7) % 2; q.eq = (k / 4) % 2; q.load = (k / 11) % 2; q.gain = (k % 10) / 9.0; q.tgain = ((k * 7) % 10) / 9.0;
       q.mid = (k % 3) / 2.0; q.geq[k % 9] = (k % 4) / 3.0; q.level = (k % 5) / 4.0; b.spk = (k / 6) % 2; b.setTarget(q);
