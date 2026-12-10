@@ -37,6 +37,17 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
+## Akai MFC42: Schaltplan gesichtet, Filterzelle abgeschrieben, Messplan (2026-12-10)
+- Schaltplan (3 Seiten: Audio-/Filterplatine, Bedienplatine, Blockschaltbild) und Service Manual (Stückliste ohne R/C,
+  Testmodus) liegen als Scans vor; sie bleiben außerhalb des Repositorys. Recherche vorher: kein schaltungsgenaues Modell, keine Messdaten veröffentlicht.
+- Abschrift docs/mfc42/SCHALTPLAN.md: Netzteil ±9 V/+5 V; vier gleiche Zustandsvariablen-Zellen (2 Summierer NJM4558, 2 SSM2164 + Integratoren NJM2082 mit
+  180 pF, Resonanz-VCA in der Bandpass-Rückführung), alle Werte von VCF1 mit Verbindungen, VCF2–4 gegengeprüft; 30K/33K im Scan nicht unterscheidbar.
+  Steuerspannungen: DAC7513 (12 Bit) → 0 … 2,5 V → Halteglieder 0,1 µF → SSM2164 (−33 mV/dB) ohne Teiler; f0 = g · 29,5 kHz, Q = 1/((47/30)·gQ).
+  Auto-Tuning über Komparator IC13A. Rein analog: INPUT, MAIN VOL, EQ, PHONES (Testmodus 2-2). Phaser NJM13700 (4 Stufen je Kanal), Distortion mit SSM2164.
+- docs/mfc42/MESSPLAN.md: 11 Messungen per MIDI-CC (Cutoff-/Resonanz-/Pegel-Kennlinien, Filtertypen und Polzahlen, Distortion, Phaser, LFO, Hüllkurve,
+  Stufen/Takt der Steuerspannung, Rauschen/EQ, MIDI OUT), optional Steuerspannungen am Halteglied.
+- Offen: Phaser, Distortion, Pegel/PAN, Ein-/Ausgang, EQ, Polzahl-Umschaltung abschreiben; Testsignale, MIDI-Abläufe, Auswerteskript; dann Modell.
+
 ## AmpFett SVT-3PRO 1.2: PEAK-LED, Anzeige Endstufen-V1A, Vorstufe gegen die Testpunkte geprüft (2026-12-10, DEB 1.18245-1, Web 2026-12-10-3)
 - Auftrag (nach Forumsstimmen zum Original): PEAK-LED nach dem Original bauen und die Vorstufe prüfen (12AX7-Modell, Verzerrung).
 - **PEAK-LED** (Plan Blatt 1, Abschrift in docs/svt3pro/SCHALTPLAN.md): die Vorstufe gibt die vier Abgriffe pk1…pk4 aus (Ausgänge 2–5 von buildPre);
