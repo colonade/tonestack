@@ -1,4 +1,4 @@
-# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-09)
+# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-10)
 
 Lies diese Datei zuerst, wenn das Projekt in einem neuen Gespräch weitergeht. Sie fasst alles zusammen, was aus dem bisherigen Verlauf wichtig ist.
 
@@ -37,7 +37,7 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
-## AmpFett SVT-3PRO 1.0: neues Plugin und neue Seite (2026-12-09, DEB 1.18243-1, Web 2026-12-09-1)
+## AmpFett SVT-3PRO 1.0: neues Plugin und neue Seite (2026-12-09/10, DEB 1.18243-1, Web 2026-12-10-1)
 Nutzer: „Können wir den ampeg SVT-3pro nachbauen?“ (Recherchebericht), danach „Bitte anfangen und links ausgeben zu Dateien die fehlen“; Unterlagen hochgeladen.
 Scans und PDFs Dritter bleiben außerhalb des Repos. Abschrift mit allen Werten, Quellen und Prüfung: `docs/svt3pro/SCHALTPLAN.md`.
 - Unterlagen: Vorstufe 07S534-XX Rev. B (8/10/99, 3 Blätter), Endstufe 07S426-01 Rev. 15 (6/25/98, 3 Blätter), Stückliste SVT3PROc (2006),
@@ -70,6 +70,12 @@ Scans und PDFs Dritter bleiben außerhalb des Repos. Abschrift mit allen Werten,
 - Eingetragen in: plugins.txt, versions.sh (Tag-Endung `_svt3pro-1.0`), build.sh (CLAP, WASM, Tests), vst3/CMakeLists.txt, Workflow (Namen, ASan, auval, aucheck, Mac-Bild),
   mac/ (Paket, Willkommen, LIESMICH), linux-tests.sh, update-/install-tonestack.sh, embed_wasm.py, verify.sh, sw.js, Übersichtsseiten.
   Feste Anzahlen ersetzt: Windows-Bau zählt die Plugin-Dateien jetzt aus plugins.txt (war 30), Workflow die Windows-Prüfbilder ebenso (war 15).
+- Commit 80504f2 auf main und wisent-1.0: Plugin-Lauf 48434802088 im ersten Versuch grün (linux, linux-arm64, windows, mac mit ASan, auval AFS3 und aucheck,
+  nachbau und validatoren auf beiden Architekturen, publish). Release …_cultec-1.5_svt3pro-1.0: 97 Dateien, Größen, Digests und SHA256SUMS-*.txt geprüft;
+  dist/ ersetzt (DEB/Archiv 1.17243-1 → 1.18243-1); engine/verify.sh 192 „identisch“ (176 Plugin-Dateien + 16 WebAssembly), alle bisherigen Plugins bytegleich.
+  Bilder mac-svt3pro.png und win-svt3pro.png angesehen.
+- Pages-Lauf 48447286105 nach dem Release scheiterte: plugins/index.html verlinkte noch DEB und Archive 1.17243-1. Links auf 1.18243-1, sw.js 2026-12-10-1.
+  **Merke:** Steigt DEBVER (jedes neue oder geänderte Plugin), die Paket-Links in plugins/index.html mitziehen und vor dem Push `LOCAL=1 SITE=/tmp/x bash scripts/pack-web.sh` laufen lassen.
 - Offen: MIDRANGE +11/−19 dB statt ±15 (auch in ngspice; Bedeutung „50K-30% LINEAR“ ungeklärt), Vorstufe 29,8 statt 26 ± 2 dB, Kernverluste L1, Innenwiderstand Netztrafo,
   „SEE SWEEP“-Kurven fehlen.
 
