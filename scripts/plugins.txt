@@ -17,3 +17,4 @@ Wisent_Echoreck|WISENT|README-Wisent.txt|wisent|Wisent Echoreck Drum Echo
 Viereck_34|VIERECK|README-Viereck34.txt|viereck|Viereck 34 Tilt EQ
 Cultec_EQ1A|CULTEC|README-Cultec.txt|cultec|Cultec EQ-1A Program EQ
 AmpFett_SVT3PRO|SVT3PRO|README-SVT3PRO.txt|svt3pro|AmpFett SVT-3PRO Bass Amp
+Kaskade_42|KASKADE|README-Kaskade42.txt|kaskade|Kaskade 42 Filter

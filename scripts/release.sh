@@ -1,5 +1,5 @@
 #!/bin/bash
-# Lädt die Plugin-Dateien eines Ordners in das GitHub-Release laney-<V>_b100ii-<V>_b15nf-<V>_gk800rb-<V>_g100-<V>_b100iii-<V>_svtcl-<V>_wieneq-<V>_ampfett76-<V>_loldano-<V>_kaiserin-<V>_blech140-<V>_wisent-<V>_viereck34-<V>_cultec-<V>_svt3pro-<V> (legt es an, ersetzt gleichnamige Dateien)
+# Lädt die Plugin-Dateien eines Ordners in das GitHub-Release laney-<V>_b100ii-<V>_b15nf-<V>_gk800rb-<V>_g100-<V>_b100iii-<V>_svtcl-<V>_wieneq-<V>_ampfett76-<V>_loldano-<V>_kaiserin-<V>_blech140-<V>_wisent-<V>_viereck34-<V>_cultec-<V>_svt3pro-<V>_kaskade42-<V> (legt es an, ersetzt gleichnamige Dateien)
 # und löscht alle älteren Releases samt Tags (Binärdateien lassen sich aus dem jeweiligen Commit neu bauen).
 # Läuft normalerweise im Bau auf GitHub (.github/workflows/plugins.yml); von Hand mit angemeldetem gh: bash scripts/release.sh dist
 set -euo pipefail
@@ -23,7 +23,7 @@ for f in "${FILES[@]}"; do case "$(basename "$f")" in   # nur Dateien der aktuel
   tonestack-plugins-*-linux-*.tar.gz) case "$(basename "$f")" in "tonestack-plugins-${DEBVER}-linux-x86_64.tar.gz"|"tonestack-plugins-${DEBVER}-linux-aarch64.tar.gz") ;; *) echo "Version passt nicht: $f" >&2; exit 1;; esac;;
   *.orig.tar.*|*.debian.tar.*|*.diff.gz|*.dsc) case "$(basename "$f")" in cairo_1.18.0*|pixman_0.42.2*) ;; *) echo "unerwartete Quelldatei: $f" >&2; exit 1;; esac;;
 esac; done
-NOTES="Laney AOR 50 Preamp $LANEY · Lametta B100-II Bass Amp $YAMAHA · AmpFett B-15NF Bass Amp $B15 · GK 800RB Bass Amp $GK · Lametta G100-212II Guitar Amp $G100 · Lametta B100-III Bass Amp $B100III · AmpFett SVT-CL Bass Amp $SVTCL · Wien EQ $WIENEQ · AmpFett 76 Limiting Amplifier $AMPFETT76 · Loldano SLO-100 Guitar Amp $LOLDANO · Kaiserin Reverb $KAISERIN · Blech 140 Plate Reverb $BLECH · Wisent Echoreck Drum Echo $WISENT · Viereck 34 Tilt EQ $VIERECK · Cultec EQ-1A Program EQ $CULTEC · AmpFett SVT-3PRO Bass Amp $SVT3PRO
+NOTES="Laney AOR 50 Preamp $LANEY · Lametta B100-II Bass Amp $YAMAHA · AmpFett B-15NF Bass Amp $B15 · GK 800RB Bass Amp $GK · Lametta G100-212II Guitar Amp $G100 · Lametta B100-III Bass Amp $B100III · AmpFett SVT-CL Bass Amp $SVTCL · Wien EQ $WIENEQ · AmpFett 76 Limiting Amplifier $AMPFETT76 · Loldano SLO-100 Guitar Amp $LOLDANO · Kaiserin Reverb $KAISERIN · Blech 140 Plate Reverb $BLECH · Wisent Echoreck Drum Echo $WISENT · Viereck 34 Tilt EQ $VIERECK · Cultec EQ-1A Program EQ $CULTEC · AmpFett SVT-3PRO Bass Amp $SVT3PRO · Kaskade 42 Filter $KASKADE
 
 - Linux (x86-64): je Plugin CLAP und VST3 als ZIP, mit Anleitung (README.txt); alle zusammen als Debian/Ubuntu-Paket tonestack-plugins_${DEBVER}_amd64.deb (glibc ≥ 2.38: Debian 13, Ubuntu 24.04 und neuer; installieren mit sudo apt install ./tonestack-plugins_${DEBVER}_amd64.deb).
 - Linux (ARM64): Debian/Ubuntu-Paket tonestack-plugins_${DEBVER}_arm64.deb.
@@ -53,8 +53,8 @@ rm -f "$DIR/.alt"; [ "$bad" = 0 ] || exit 1
 OLDDEB="$(gh api "repos/$REPO/releases" --paginate --jq '.[] | select(.tag_name | startswith("laney-")) | .assets[].name' | sed -n 's/^tonestack-plugins_\(.*\)_amd64\.deb$/\1/p')"
 for v in $OLDDEB; do [ "$v" = "$DEBVER" ] && continue
   dpkg --compare-versions "$DEBVER" gt "$v" || { echo "::error::Debian-Version $DEBVER ist nicht größer als $v eines vorhandenen Releases" >&2; exit 1; }; done
-if [ "$EXISTS" = 1 ]; then gh release edit "$TAG" --title "Laney $LANEY / B100-II $YAMAHA / AmpFett B-15NF $B15 / GK 800RB $GK / G100 $G100 / B100-III $B100III / AmpFett SVT-CL $SVTCL / Wien EQ $WIENEQ / AmpFett 76 $AMPFETT76 / Loldano $LOLDANO / Kaiserin Reverb $KAISERIN / Blech 140 $BLECH / Wisent Echoreck $WISENT / Viereck 34 $VIERECK / Cultec EQ-1A $CULTEC / AmpFett SVT-3PRO $SVT3PRO" --notes "$NOTES" --latest -R "$REPO" >/dev/null
-else gh release create "$TAG" --target "$SHA" --title "Laney $LANEY / B100-II $YAMAHA / AmpFett B-15NF $B15 / GK 800RB $GK / G100 $G100 / B100-III $B100III / AmpFett SVT-CL $SVTCL / Wien EQ $WIENEQ / AmpFett 76 $AMPFETT76 / Loldano $LOLDANO / Kaiserin Reverb $KAISERIN / Blech 140 $BLECH / Wisent Echoreck $WISENT / Viereck 34 $VIERECK / Cultec EQ-1A $CULTEC / AmpFett SVT-3PRO $SVT3PRO" --notes "$NOTES" --latest -R "$REPO"; fi
+if [ "$EXISTS" = 1 ]; then gh release edit "$TAG" --title "Laney $LANEY / B100-II $YAMAHA / AmpFett B-15NF $B15 / GK 800RB $GK / G100 $G100 / B100-III $B100III / AmpFett SVT-CL $SVTCL / Wien EQ $WIENEQ / AmpFett 76 $AMPFETT76 / Loldano $LOLDANO / Kaiserin Reverb $KAISERIN / Blech 140 $BLECH / Wisent Echoreck $WISENT / Viereck 34 $VIERECK / Cultec EQ-1A $CULTEC / AmpFett SVT-3PRO $SVT3PRO / Kaskade 42 $KASKADE" --notes "$NOTES" --latest -R "$REPO" >/dev/null
+else gh release create "$TAG" --target "$SHA" --title "Laney $LANEY / B100-II $YAMAHA / AmpFett B-15NF $B15 / GK 800RB $GK / G100 $G100 / B100-III $B100III / AmpFett SVT-CL $SVTCL / Wien EQ $WIENEQ / AmpFett 76 $AMPFETT76 / Loldano $LOLDANO / Kaiserin Reverb $KAISERIN / Blech 140 $BLECH / Wisent Echoreck $WISENT / Viereck 34 $VIERECK / Cultec EQ-1A $CULTEC / AmpFett SVT-3PRO $SVT3PRO / Kaskade 42 $KASKADE" --notes "$NOTES" --latest -R "$REPO"; fi
 gh release upload "$TAG" "${FILES[@]}" --clobber -R "$REPO"
 for old in $(gh api "repos/$REPO/releases" --paginate --jq '.[].tag_name'); do
   [ "$old" = "$TAG" ] && continue; [[ "$old" == laney-*_yamaha-* || "$old" == laney-*_b100ii-* ]] || continue   # nur eigene Releases

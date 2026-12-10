@@ -110,7 +110,54 @@ die CPU (Anzeige 000–127 im Testmodus) und setzt sie über DAC und Schalter um
 | Cinch PHONO | 1 kHz −50 dBs | −3,0 dBs ± 2 |
 (0 dBs = 0,775 V)
 
-## Noch abzuschreiben
-Phaser-Stufe (NJM13700 mit Darlington-Puffer: R412 27K, R414 27K, R3?3 1K, C299 3300P, R3?8 100K, R2?3 10K, gelesen in Stufe 1), Distortion, Pegel/PAN,
-Ein- und Ausgangsstufen, EQ, Umschaltung der Polzahl. Die Firmware-Kennlinien (Regler → Steuerspannung, LFO, Hüllkurve) stehen nicht im Plan;
-dafür MESSPLAN.md.
+## Pegel, PAN und Summen (Seite 1)
+- Mono: R326 30K (?) → IC34A (Steuerung LEVCON1) → IC13B als Strom-Spannungs-Wandler (R327 30K ∥ C282 47P).
+- Danach R328 30K → IC34B (LEVCON2) → IC14A, Summierer links (R330 30K ∥ C283 47P); R329 30K → IC34C (LEVCON3) → IC14B, Summierer rechts.
+  LEVCON2/3 sind die beiden Seiten von PAN; LEVCON1 ist LEVEL.
+- Stereo: IC35A/B (beide LEVCON4) → IC14A/B.
+- Vorzeichen: Mono zweimal invertiert (IC13B, IC14), Stereo einmal (IC14).
+
+## Phaser (Seite 1 unten, je Kanal)
+- IC16B invertierend: C297 0,033 µF und R389 22K in Reihe zur virtuellen Masse, Rückkopplung 22K ∥ 47P → Hochpass 219 Hz, Verstärkung −1.
+- IC16A etwa Verstärkung 1.
+- Vier Allpässe mit LM13700 (IC36–IC39): Eingang X → R412 27K → (−)-Eingang des OTA; R343 1K vom (−)-Eingang nach Masse; R414 27K vom Ausgang Y
+  (Darlington-Puffer) zurück, also V− = (X + Y)/29. C299 3300 pF zwischen X und dem OTA-Ausgang; R283 10K Last des Puffers.
+  Kleinsignal: Y/X = (sC − gm·k)/(sC + gm·k) mit k = 1/29; Allpass-Frequenz f = gm·k/(2πC), gm = Iabc/(2 VT).
+- Steuerstrom Iabc vom PHASER-LFO: Netz nicht sicher nachgezogen; im Modell aus der gewünschten Allpass-Frequenz gerechnet (geschätzt).
+- TR7 2SC3330 als Folger (R385/R386 100K, C174/C176 10 µF).
+- Mischung IC18A: trocken über R420 27K, Phaser über R392 47K, Rückkopplung R395 18K ∥ 47P → Ausgang −(0,667 · trocken + 0,383 · Phaser).
+  Kerbtiefe theoretisch 20·log10(0,667 − 0,383) − 20·log10(0,667 + 0,383) ≈ −11 dB unter dem Durchlass.
+
+## Distortion (Seite 1 oben rechts, je Kanal)
+- IC19A NJM4558: R351 4,7K Eingang, R342 100K (?) ∥ C297 (?) 47P Rückkopplung → Verstärkung −21,3 (die Nummer C297 steht auch am Phaser-Hochpass; eine der beiden Lesungen ist falsch).
+- C279 10 µF → R432 2,2K → Knoten mit D11/D13 1SS133 gegensinnig nach Masse und C307 0,015 µF.
+- R438 22K → IC35D (VCA, Steuerung LEV/DIS = DISTORTION OUTPUT) → IC20A Strom-Spannungs-Wandler (R399 22K ∥ C199 47P).
+- IC20A → R314 1K → Stummschalt-Transistoren TR3/TR4 (2SC3330, R341/R342 470) gegen Masse → zur Bedienplatine (EQ).
+
+## Eingänge (Seite 1 links)
+- MONO IN (J11): C171 10 µF → IC3A als Folger, R319 47K und C301 47P nach Masse.
+- STEREO L/R (J12/J13) und Cinch summiert: IC2A/B invertierend, R227/R229 47K, Rückkopplung R230 47K ∥ C189 47P. Phono-Vorstufe IC1A NJM2082 (nicht nachgebildet).
+- INPUT-Potis VR1A/B (Doppelpoti 20K log, Stereo) und VR2 (20K log, Mono), Kopplung C33/C34/C35 22 µF → Folger IC10/IC11 (R51–R53 10K) → C30/C40/C41 22 µF, R48–R50 100K.
+
+## Ausgang (Bedienplatine, PC OPERATION BLK)
+- Invertierender Baxandall IC1B (links) / IC1A (rechts), NJM4558M: C7 10 µF Eingang; R1 3,3k zum oberen Ende des BASS-Potis VR3 (10K B),
+  C1 0,1 µF oberes Ende ↔ Schleifer, C3 0,1 µF unteres Ende ↔ Schleifer, R3 3,3k vom unteren Ende zum Ausgang; Schleifer → R4 1,8k → (−).
+  TREBLE VR4 (10K B) mit den Enden an Eingang (hinter C7) und Ausgang, Schleifer → C21 8,2 nF → (−); (+) an AGND (mit den Gehäuseanschlüssen 7/8 der Potis).
+  Davor R314 1K (Hauptplatine): Grundverstärkung −3,3k/(3,3k + 1k) = −2,3 dB.
+- C9 22 µF → MAIN VOLUME VR5 (20K A) → IC2B nicht invertierend, 1 + R18 47K / R17 8,2K = 6,73 (+16,6 dB).
+- PHONES: VR6 → IC5 NJM4556, 1 + 56K/8,2K, R45 82 Ω (nicht nachgebildet).
+
+## Polzahl (Firmware, aus Anleitung und Zellenbelegung; Umschalter IC49/IC50 BU4052 nicht nachgezogen)
+- Mono 2 Pole = VCF1, 4 Pole = VCF1–VCF2, 8 Pole = VCF1–VCF4 (Stereokanal dann ohne Filter).
+- Stereo 2 Pole: links VCF3, rechts VCF4; 4 Pole: links VCF3–VCF1, rechts VCF4–VCF2 (Monokanal dann ohne Filter).
+- Filtertyp: Abgriff LP (IC11B), HP (IC9B), BP (IC11A) oder Kerbe (IC9A, invertiert); MIDI CC78: LP = 0, Notch = 1, HP = 2, BP = 3.
+
+## Nachbildung (engine/src/mfc42_core.hpp) und Schätzungen
+- Filterzelle als Zustandsmodell (BP, LP und die Ströme der drei VCAs), je Steuertakt exakt diskretisiert (Matrixexponential, Eingang linear zwischen den Abtastwerten);
+  geprüft gegen ein Netz aus den obigen Werten (engine/tests/mfc42test.cpp).
+- Geschätzt: Kennlinien der Firmware (CUTOFF 20 Hz … 20 kHz logarithmisch; RESONANCE bis −76 dB am Resonanz-VCA, quadratisch; LEVEL/PAN/DISTORTION OUTPUT
+  Verstärkung = Weg²; LFO 0,05 … 20 Hz; Hüllkurve 2 ms … 5 s; Phaser 0,05 … 10 Hz, 180 Hz mit bis zu 5 Oktaven Hub; Steuertakt 1 kHz),
+  Laufzeit der Operationsverstärker (Tiefpass 1 MHz je Integratorzweig; bestimmt die Schwelle der Selbstoszillation), Ausgangsgrenze ±7,5 V,
+  Dioden wie 1N4148 (Is 2,52 nA, n 1,752), MAIN-Kennlinie „A“ mit 15 % in der Mitte, 0 dBFS = +16 dBu an den Buchsen.
+- Aus dem Datenblatt: SSM2164 −33 mV/dB, Rauschen −94 dBu (20 kHz, 0 dB).
+- Messungen nach MESSPLAN.md ersetzen die Schätzungen.

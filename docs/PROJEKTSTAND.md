@@ -3,7 +3,7 @@
 Lies diese Datei zuerst, wenn das Projekt in einem neuen Gespräch weitergeht. Sie fasst alles zusammen, was aus dem bisherigen Verlauf wichtig ist.
 
 ## Was es ist
-Simulation von Bassverstärkern für den Nutzer: **Yamaha B100-115II** (Transistor-Combo 1979), **Laney AOR 50** (Röhrenverstärker 1985, Schaltplan DRG 1054), **AmpFett B-15NF** (Nachbau des Ampeg B-15NF Portaflex, Röhren, Werksschaltplan 1-66; ab 2026-11-01, siehe unten) und **GK 800RB** (Gallien-Krueger, Transistor, Service-Manual 1991; ab 2026-11-03, siehe unten). Dazu (ab 2026-11-11) der **Wien EQ**, ein Fünfband-Equalizer nach den veröffentlichten Angaben zum adt-audio TM205 (eigener Entwurf, kein Schaltplan; siehe unten), und der **AmpFett 76**, ein FET-Kompressor nach dem Schaltplan des UREI 1176LN mit Erweiterungen nach dem Vorbild des Origin Effects Cali76 (siehe unten). Drei Fassungen, die alle denselben C++-Rechenkern benutzen:
+Simulation von Bassverstärkern für den Nutzer: **Yamaha B100-115II** (Transistor-Combo 1979), **Laney AOR 50** (Röhrenverstärker 1985, Schaltplan DRG 1054), **AmpFett B-15NF** (Nachbau des Ampeg B-15NF Portaflex, Röhren, Werksschaltplan 1-66; ab 2026-11-01, siehe unten) und **GK 800RB** (Gallien-Krueger, Transistor, Service-Manual 1991; ab 2026-11-03, siehe unten). Dazu (ab 2026-11-11) der **Wien EQ**, ein Fünfband-Equalizer nach den veröffentlichten Angaben zum adt-audio TM205 (eigener Entwurf, kein Schaltplan; siehe unten), und der **AmpFett 76**, ein FET-Kompressor nach dem Schaltplan des UREI 1176LN mit Erweiterungen nach dem Vorbild des Origin Effects Cali76 (siehe unten); später weitere (Liste in scripts/plugins.txt), zuletzt die **Kaskade 42**, ein Filtermodul nach dem Schaltplan des Akai MFC42 (ab 2026-12-10, siehe unten). Drei Fassungen, die alle denselben C++-Rechenkern benutzen:
 - **Web** ab 2026-11-20 auf GitHub Pages unter https://tonestack.fluxstatus.de/ (Workflow `.github/workflows/pages.yml`, baut mit `SITE=_site bash scripts/pack-web.sh`; Nutzer schaltet Pages ein und trägt die Domain ein, DNS-Eintrag bei Joker). Vorher eigener Apache auf borg (wird abgeschaltet); `install-tonestack.sh`/`update-tonestack.sh --nur web` und die Web-Zip nur noch für einen eigenen Apache.
 - **CLAP-Plugins** für REAPER 7.81 unter Linux x86-64 (fertige Dateien im GitHub-Release, nicht im Repo): `Laney_AOR50.clap` (Stand 3.32; X11/Cairo-Oberfläche mit Foto der Frontplatte, Stereo, Aussteuerungsanzeige, Frequenzgang, Schlafzustand bei Stille, Röhrenwahl, Lautsprecher) und `Yamaha_B100II.clap` (Stand 1.10; Quellen `engine/clap/yplugin.cpp`, `ygui.hpp`; 15 Parameter: Buchse HIGH/LOW, Volume, Treble, Middle, Bass, EQ 60…1250 Hz −5…+5, Poti-Kennlinie, Endstufe, Instrumentenpegel 1…1000 mV, Lautsprecher, Ausgangspegel; Foto der Yamaha-Frontplatte mit drehbaren Kappen und anklickbaren Buchsen, Modellzeile POWER AMP/SPEAKER/TAPER, Endstufen-Spitzenanzeige, Frequenzgang mit Service-Manual-Referenz, Latenz 0, Schlafzustand; Bauteilwerte aus YPARTS_DEFAULTS (extract.js), Frontplatten-Geometrie aus ygeo.json/gen_geo.py; Ergebnis gleich dem WASM-Kern, geprüft mit hosttest gegen node). Installation: nach ~/.clap, REAPER neu scannen. Download-ZIPs beider Plugins auf der Übersichtsseite (`download/`, beim Packen aus dem Release gefüllt). Android-Apps und JSFX-Plugin wurden am 2026-11-01 entfernt (letzter Stand in der Git-Historie, Commit vor „Apps und JSFX entfernt“).
 - **Windows** (x86-64, Windows 10/11; VST3 und CLAP mit Frontplatte, ab 2026-11-21): unter Linux mit MinGW-w64 gebaut (`engine/win/`), Installer `tonestack-Plugins-Windows.exe` (NSIS) und je Plugin `<Name>_Windows-<V>.zip` im Release, geprüft auf einem Windows-Rechner von GitHub. **Debian/Ubuntu-Paket** `tonestack-plugins_<DEBVER>_amd64.deb` (alle Plugins, CLAP nach /usr/lib/clap, VST3 nach /usr/lib/vst3). Siehe Abschnitt „Windows-Fassung und DEB-Paket“.
@@ -37,6 +37,32 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
+## Kaskade 42 1.0: neues Plugin und neue Seite nach dem Akai MFC42 (2026-12-10, DEB 1.19245-1, Web 2026-12-10-4)
+- Name „Kaskade 42“ (vier Filterzellen in Kaskade; eigene Frontplatte, kein Akai-Logo). Plugin Kaskade_42 (CLAP/VST3/AU, Linux/Windows/Mac), AU-Kennung KS42,
+  Seite kaskade-42/, Version 1.0. Release-Name um _kaskade42-1.0 erweitert, DEB-Gesamtnummer 1.19245-1.
+- Rechenkern engine/src/mfc42_core.hpp (namespace mfc), Parameter engine/src/kaskade_params.hpp (gemeinsam für Plugin, Oberfläche, WebAssembly):
+  - Filterzelle als Zustandsmodell (BP, LP, Ströme der drei SSM2164 mit Nacheilung), je Steuertakt (1 kHz) exakt diskretisiert (Matrixexponential 7×7,
+    Eingang linear zwischen den Abtastwerten), weiche Grenze ±7,5 V an den Integratoren, Rauschen −94 dBu (SSM2164-Datenblatt) stößt die Selbstoszillation an.
+  - Phaser: Hochpass IC16B, vier OTA-Allpässe mit tanh (Trapez, Newton), Mischung IC18A. Distortion: IC19 (−21,3, Pol 34 kHz), Diodenknoten implizit, VCA.
+  - Pegel/PAN/Summen mit den Vorzeichen des Plans; Ausgangs-EQ als DK-Netz (Baxandall der Bedienplatine, R314 1K davor), MAIN (A-Kennlinie), IC2.
+  - Firmware nachgebildet: 12-Bit-DAC, Kennlinien geschätzt (CUTOFF 20 Hz … 20 kHz, RESONANCE bis −76 dB quadratisch, Pegel = Weg², LFO 0,05 … 20 Hz,
+    Hüllkurve 2 ms … 5 s, Phaser 0,05 … 10 Hz ab 180 Hz bis 5 Oktaven), LFO mit vier Wellenformen, Hüllkurve (zyklisch, TRIGGER), L-R PHASE, LINK/INVERT,
+    BEAT 2/1 … 1/16 mit Triole, Takt frei, nach BPM (TAP in der Oberfläche) oder nach Host-Tempo mit Songposition.
+  - Polzahl: Mono 1 / 1–2 / 1–4, Stereo L 3 / 3–1, R 4 / 4–2; Mono 8 und Stereo 4 schließen sich aus (die zuletzt gewählte Taste gilt).
+  - Zweifache Überabtastung (Kaiser-Polyphase wie Cultec), Laufzeit 64 Abtastwerte, bei 1x als Verzögerung.
+- Prüfungen engine/tests/mfc42test.cpp (in scripts/linux-tests.sh): Zelle gegen DK-Netz der Planwerte 6·10⁻⁵, gegen die SVF-Formel exakt, Diskretisierung
+  0,25 dB bei 5 kHz/96 kHz mit Fehler ∝ T² (Verhältnis 4,03), Polzahl-Belegung, EQ (−2,3 dB flach, ±9…11 dB), Phaser-Kerbe −10,1 dB, LFO-Takt und
+  Host-Position, Selbstoszillation (ab RES ≈ 0,8–0,9 je nach Eckfrequenz; tief unten baut sie sich langsam auf), Tonhöhe = Kennlinie (0,13 % bei 20 kHz),
+  300 Zufallseinstellungen endlich und begrenzt, Durchgang 0,47 dB (Grundstellung MAIN 6), Rechenzeit 8 % (1x) / 17 % (2x, alles an) eines Kerns.
+  WebAssembly gegen C++ (engine/tests/kaskadewasm.js, „mfc42test wav“): bitgleich. paramtext, rtcheck, clapstress, swrand und kaskadeguitest (3×) bestanden.
+- Seite kaskade-42/ (erzeugt mit engine/tools/kaskade_web.py aus der Viereck-Seite, Hauptskript engine/tools/kaskade_web_main.js): Stereo-Wiedergabe
+  (kaskade-worklet.js/kaskade-render.js, Blöcke L/R abwechselnd, trockenes Signal für den Bypass um die Laufzeit verzögert), Leuchten und Tempoanzeige
+  folgen der Wiedergabe, Download als Stereo-WAV; CLOCK ohne Host nur RATE/BPM. Playwright: keine Fehler, Wiedergabe, Download stereo, Handy-Ansicht.
+- Schaltplan-Abschrift ergänzt (Pegel/PAN, Phaser, Distortion, Eingänge, Ausgang/EQ, Polzahl, Schätzungen). Scans und Datenblätter nicht im Repository
+  (.gitignore docs/mfc42/* außer SCHALTPLAN.md und MESSPLAN.md).
+- Offen: Messungen am Gerät nach MESSPLAN.md (Kennlinien, Oszillationsschwelle, Phaser-Hub, Hüllkurvenzeiten) ersetzen die Schätzungen;
+  MIDI (Clock, Noten) nur als Host-Tempo bzw. Parameter Trigger.
+
 ## Akai MFC42: Schaltplan gesichtet, Filterzelle abgeschrieben, Messplan (2026-12-10)
 - Schaltplan (3 Seiten: Audio-/Filterplatine, Bedienplatine, Blockschaltbild) und Service Manual (Stückliste ohne R/C,
   Testmodus) liegen als Scans vor; sie bleiben außerhalb des Repositorys. Recherche vorher: kein schaltungsgenaues Modell, keine Messdaten veröffentlicht.
@@ -46,7 +72,7 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   Auto-Tuning über Komparator IC13A. Rein analog: INPUT, MAIN VOL, EQ, PHONES (Testmodus 2-2). Phaser NJM13700 (4 Stufen je Kanal), Distortion mit SSM2164.
 - docs/mfc42/MESSPLAN.md: 11 Messungen per MIDI-CC (Cutoff-/Resonanz-/Pegel-Kennlinien, Filtertypen und Polzahlen, Distortion, Phaser, LFO, Hüllkurve,
   Stufen/Takt der Steuerspannung, Rauschen/EQ, MIDI OUT), optional Steuerspannungen am Halteglied.
-- Offen: Phaser, Distortion, Pegel/PAN, Ein-/Ausgang, EQ, Polzahl-Umschaltung abschreiben; Testsignale, MIDI-Abläufe, Auswerteskript; dann Modell.
+- Damals offen: Phaser, Distortion, Pegel/PAN, Ein-/Ausgang, EQ, Polzahl abschreiben (erledigt mit Kaskade 42 1.0); Testsignale, MIDI-Abläufe, Auswerteskript für die Messungen.
 
 ## AmpFett SVT-3PRO 1.2: PEAK-LED, Anzeige Endstufen-V1A, Vorstufe gegen die Testpunkte geprüft (2026-12-10, DEB 1.18245-1, Web 2026-12-10-3)
 - Auftrag (nach Forumsstimmen zum Original): PEAK-LED nach dem Original bauen und die Vorstufe prüfen (12AX7-Modell, Verzerrung).

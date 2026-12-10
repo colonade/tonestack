@@ -1,0 +1,132 @@
+Kaskade 42 Filter (after Akai MFC42) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
+Version 1.0
+
+Two formats, one engine
+  Kaskade_42.clap and Kaskade_42.vst3 contain the same code and sound
+  identical. Use whichever your DAW prefers. CLAP is the native format, the
+  VST3 is built from it with clap-wrapper (free-audio, MIT) and the VST3 SDK
+  3.8 (Steinberg, MIT). A project saved with one format does not load its
+  settings into the other.
+  Third-party licenses: THIRD-PARTY-LICENSES.txt.
+
+Updating
+  Close REAPER first. Copying a new .clap over the file a running REAPER has
+  loaded makes REAPER crash (at once or a while later). scripts/update-
+  tonestack.sh refuses to run while REAPER is open and never overwrites a
+  plugin file in place.
+
+Installation (CLAP)
+  mkdir -p ~/.clap && cp Kaskade_42.clap ~/.clap/
+  In REAPER: Options > Preferences > Plug-ins > CLAP: add ~/.clap to the
+  path if it is not there and press "Re-scan". The plugin then appears in
+  the FX browser under CLAP as "Kaskade 42 Filter (after Akai MFC42)".
+
+Installation (VST3)
+  mkdir -p ~/.vst3 && cp -r Kaskade_42.vst3 ~/.vst3/
+  (Kaskade_42.vst3 is a folder - copy it as a whole.) Then "Re-scan".
+
+What it is
+  The analog filter module Akai MFC42 (1999), computed from the factory
+  schematic (PC FILTER/JACK/PHASER BLK, PC OPERATION BLK, block diagram):
+    - four identical state-variable filter cells: summing amps NJM4558 with
+      47k, integrators NJM2082 with 180 pF, SSM2164 VCAs with 30k in front of
+      the integrators and in the band-pass feedback (resonance). Cutoff
+      f0 = g x 29.5 kHz (g = gain of the SSM2164, -33 mV/dB at its control
+      pin), Q = 30k / (47k x resonance VCA gain).
+    - mono channel 2 / 4 / 8 poles (cells 1, 1-2, 1-4), stereo channel
+      2 / 4 poles (left cells 3 / 3-1, right 4 / 4-2); mono 8 poles and
+      stereo 4 poles use the same cells, so one of them is bypassed (as on
+      the unit). Low pass, high pass, band pass or notch per channel;
+      resonance up to self-oscillation.
+    - level and pan of the mono channel and level of the stereo channel
+      through further SSM2164, summing amps.
+    - phaser: high pass (0.033 uF / 22k), four all-pass stages with LM13700
+      (27k / 1k / 27k divider, 3300 pF, tanh transfer of the OTA), mix of dry
+      (27k) and phase-shifted signal (47k) into 18k.
+    - distortion: gain 21 (4.7k / 100k), two diodes 1SS133 to ground behind
+      2.2k with 0.015 uF, VCA for DISTORTION OUTPUT.
+    - output EQ of the operation board (Baxandall: 3.3k, 0.1 uF, 10k lin,
+      1.8k, 8.2 nF; 1k in front from the main board), MAIN VOLUME and the
+      output amplifier (1 + 47k / 8.2k).
+  Every filter cell is discretised exactly for each control tick of the
+  firmware (matrix exponential, input linear between samples), at twice
+  the sample rate (at most about 200 kHz inside). "Akai" is a trademark of
+  its owner; this plugin is independent. Details: docs/mfc42/SCHALTPLAN.md
+  in the repository.
+
+  Checked (engine/tests/mfc42test.cpp):
+    - cell model against a netlist of the schematic values (op-amps, VCAs
+      as controlled current sources): equal within 6e-5 (relative)
+    - cutoff and Q against the formula of the ideal state-variable filter:
+      exact
+    - time-domain cell against its small-signal response: within 0.25 dB up
+      to 5 kHz at 96 kHz; the error falls with the square of the sample time
+    - self-oscillation at high RESONANCE, pitch = cutoff (0.13 % off at
+      20 kHz)
+    - EQ: -2.3 dB flat in the middle (the 1k in front), LOW +9 / -11 dB at
+      30 Hz, HIGH +9 / -10 dB at 10 kHz
+    - phaser notch -10 dB at the all-pass frequency (theory -10.9 dB)
+    - 300 random settings with a 0 dBFS input: finite, output within the
+      op-amp limit
+
+  Estimated (the firmware sits in the mask ROM of the CPU and is not
+  available; to be replaced by measurements, docs/mfc42/MESSPLAN.md):
+    - CUTOFF 0 ... 127 -> 20 Hz ... 20 kHz (logarithmic); RESONANCE
+      0 ... 127 -> 0 ... -76 dB at the resonance VCA (the full range of the
+      12-bit DAC, 0 ... 2.5 V), quadratic over the travel; LEVEL, PAN
+      (constant power) and DISTORTION OUTPUT with gain = travel squared
+    - LFO rate 0.05 ... 20 Hz, envelope times 2 ms ... 5 s, phaser 0.05 ...
+      10 Hz with up to five octaves of sweep from 180 Hz; control tick 1 kHz
+    - lag of the op-amps (like a 1 MHz low pass per integrator); it decides
+      from which RESONANCE a cell oscillates on its own. At low cutoff
+      frequencies the oscillation builds up slowly.
+    - op-amp output limit +-7.5 V (supplies +-9 V), diodes like 1N4148,
+      noise of the SSM2164 from its data sheet (-94 dBu)
+
+  Differences from the unit:
+    - no MIDI: CLOCK "Host tempo" follows the tempo and song position of the
+      host instead of MIDI clock; the automatable parameter "Trigger"
+      replaces note-on as envelope trigger.
+    - no phono input stage.
+
+Parameters
+  Mono and stereo channel: Cutoff, Resonance, Level (0 ... 127 as on the
+  unit), Mono pan, Poles (Off / 2 / 4 / 8, stereo Off / 2 / 4), Filter type
+  (Low pass / High pass / Band pass / Notch), Link (stereo cutoff follows
+  the mono cutoff), Invert (with link: mirrored), Mono input and Stereo
+  input (0 ... 10, analog pots).
+  Groove modulator: Modulation (Off / LFO / Envelope), LFO wave (Triangle /
+  Square / Sawtooth / Random), Destination (Mono / Stereo channel),
+  Modulate cutoff, Modulate resonance, Depth (64 = none, below inverted),
+  Rate (free clock), L-R phase (0 ... 180 degrees between the stereo sides,
+  LFO only), Attack, Decay, Sustain, Release, Trigger, Clock (Rate (free) /
+  Tempo (BPM, tap) / Host tempo), Tempo (30 ... 300 BPM), Beat (2/1 ...
+  1/16), Triplet.
+  Effects and output: Phaser, Phaser speed, Phaser depth, Distortion,
+  Distortion output, EQ high, EQ low, Main volume (0 ... 10).
+  Model: Input routing (Stereo channel / Mono channel (L+R)/2 / Both
+  channels), Level: 0 dBFS = dBu at the inputs (0 ... 30, default +16),
+  Output level (-24 ... +24 dB).
+  With the filters, modulation and effects off, the EQ in the middle and
+  MAIN VOLUME at 6 the plugin passes the signal at about unity gain.
+
+User interface
+  Own panel design (no photo, no logo, not a copy of the Akai panel):
+  knobs, buttons with red lamps, a tempo display, the MOD lamp (modulation
+  value), TAP lamp (beat) and PEAK lamp (output limit). Pole buttons: press
+  again = channel off. WAVE and CLOCK step through their settings, TAP
+  measures the tempo from the last taps (and switches CLOCK to BPM),
+  TRIGGER fires the envelope while held. Knobs: drag vertically, mouse
+  wheel, double-click = default. Below the panel: drive of the filter cells
+  and of the output amplifier, the state as text, LEVEL and OUTPUT, and the
+  frequency response of the filter channel with the EQ (small signal,
+  without modulation). Window resizable. Needs libcairo2 and libX11.
+
+Latency and CPU
+  64 samples (oversampling filter), at all settings. About 3 % of one core
+  at 48 kHz with the default setting, about 15 % with all four cells, LFO,
+  phaser and distortion. After 2 s of silence at the input (and a silent
+  output) the plugin goes idle; any parameter change wakes it.
+
+Changes
+  1.0  First version.

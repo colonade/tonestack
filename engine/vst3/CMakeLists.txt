@@ -4,7 +4,7 @@
 #
 #   cmake -S engine/vst3 -B engine/build/vst3 -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   cmake --build engine/build/vst3
-#   → engine/build/vst3/Laney_AOR50.vst3, Lametta_B100II.vst3, AmpFett_B15NF.vst3, GK_800RB.vst3, Lametta_G100.vst3, Lametta_B100III.vst3, AmpFett_SVTCL.vst3, Wien_EQ.vst3, AmpFett_76.vst3, Loldano_SLO100.vst3, Kaiserin_Reverb.vst3, Blech_140.vst3, Wisent_Echoreck.vst3, Viereck_34.vst3, Cultec_EQ1A.vst3, AmpFett_SVT3PRO.vst3   (Ordner-Bundles, so nach ~/.vst3 kopieren)
+#   → engine/build/vst3/Laney_AOR50.vst3, Lametta_B100II.vst3, AmpFett_B15NF.vst3, GK_800RB.vst3, Lametta_G100.vst3, Lametta_B100III.vst3, AmpFett_SVTCL.vst3, Wien_EQ.vst3, AmpFett_76.vst3, Loldano_SLO100.vst3, Kaiserin_Reverb.vst3, Blech_140.vst3, Wisent_Echoreck.vst3, Viereck_34.vst3, Cultec_EQ1A.vst3, AmpFett_SVT3PRO.vst3, Kaskade_42.vst3   (Ordner-Bundles, so nach ~/.vst3 kopieren)
 # macOS (Xcode-Befehlszeilenwerkzeuge, cmake, ninja): dieselben Befehle; gebaut werden VST3 und Audio Unit (AUv2, .component)
 # für Apple Silicon und Intel, mit Frontplatte (NSView + CoreGraphics: clap/macview.mm, clap/cairo_cg.hpp).
 # Windows (x86-64, ab 2026-11-21): unter Linux mit MinGW-w64 übersetzt (engine/win/build.sh, Werkzeugkette engine/win/mingw64.cmake),
@@ -148,7 +148,8 @@ ts_version(wisentplugin.cpp WIV)
 ts_version(viereckplugin.cpp VRV)
 ts_version(cultecplugin.cpp CTV)
 ts_version(svt3plugin.cpp S3V)
-message(STATUS "tonestack: Laney ${LV}, Yamaha ${YV}, AmpFett ${BV}, GK ${GV}, G100 ${G1V}, B100-III ${B3V}, SVT-CL ${SVV}, Wien EQ ${WQV}, AmpFett 76 ${U76V}, Loldano ${LOV}, Kaiserin Reverb ${KAV}, Blech 140 ${BLV}, Wisent Echoreck ${WIV}, Viereck 34 ${VRV}, Cultec EQ-1A ${CTV}, SVT-3PRO ${S3V}")
+ts_version(kaskadeplugin.cpp KSV)
+message(STATUS "tonestack: Laney ${LV}, Yamaha ${YV}, AmpFett ${BV}, GK ${GV}, G100 ${G1V}, B100-III ${B3V}, SVT-CL ${SVV}, Wien EQ ${WQV}, AmpFett 76 ${U76V}, Loldano ${LOV}, Kaiserin Reverb ${KAV}, Blech 140 ${BLV}, Wisent Echoreck ${WIV}, Viereck 34 ${VRV}, Cultec EQ-1A ${CTV}, SVT-3PRO ${S3V}, Kaskade 42 ${KSV}")
 tonestack_plugin(laney  plugin.cpp  laney_entry.cpp  Laney_AOR50   de.tonestack.laney-aor50.vst3   ${LV} Lany)
 tonestack_plugin(yamaha yplugin.cpp yamaha_entry.cpp Lametta_B100II de.tonestack.lametta-b100ii.vst3 ${YV} B100)
 tonestack_plugin(b15    b15plugin.cpp b15_entry.cpp AmpFett_B15NF de.tonestack.ampfett-b15nf.vst3  ${BV} AFB1)
@@ -165,3 +166,4 @@ tonestack_plugin(wisent wisentplugin.cpp wisent_entry.cpp Wisent_Echoreck de.ton
 tonestack_plugin(viereck viereckplugin.cpp viereck_entry.cpp Viereck_34 de.tonestack.viereck-34.vst3 ${VRV} VR34)
 tonestack_plugin(cultec cultecplugin.cpp cultec_entry.cpp Cultec_EQ1A de.tonestack.cultec-eq1a.vst3 ${CTV} CEQ1)
 tonestack_plugin(svt3   svt3plugin.cpp svt3_entry.cpp AmpFett_SVT3PRO de.tonestack.ampfett-svt3pro.vst3 ${S3V} AFS3)
+tonestack_plugin(kaskade kaskadeplugin.cpp kaskade_entry.cpp Kaskade_42 de.tonestack.kaskade-42.vst3 ${KSV} KS42)

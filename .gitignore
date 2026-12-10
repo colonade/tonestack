@@ -52,5 +52,8 @@ docs/svt3pro/*
 !docs/svt3pro/SCHALTPLAN.md
 !docs/svt3pro/RECHERCHE_Bauteildaten.md
 !docs/svt3pro/spice/
+docs/mfc42/*
+!docs/mfc42/SCHALTPLAN.md
+!docs/mfc42/MESSPLAN.md
 /rt.log
 /rt-*.log
