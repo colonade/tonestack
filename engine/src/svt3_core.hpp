@@ -1,11 +1,14 @@
 // Ampeg SVT-3PRO: Nachbau nach den Werksunterlagen (Vorstufe 07S534-XX Rev. B, Endstufe 07S426-01 Rev. 15, Stückliste SVT3PROc).
-// Zwei Netze im Zeitbereich:
-//  - Vorstufe: Eingang, V1A/V1B (GAIN, BRIGHT, −15 dB), ULTRA LOW, V2A (ULTRA HI), passive BASS/TREBLE, V2B–V3A–V3B mit Gegenkopplung R46 und
-//    MIDRANGE (angezapfte Spule L1, FREQUENCY fünf Stellungen), Grafik-EQ (neun Gyratoren, LEVEL), Umschaltung EQ ein/aus, Summierverstärker IC2B bis FX SEND.
-//  - Endstufe: FX RETURN, Puffer IC2D, MASTER, Puffer IC2C, R107, V1A/V1B (12AX7), V2 (12AU7, beide Hälften), Röhren-Anodenspannung über Q1 TIP-50 mit
+// Vier Netze im Zeitbereich, nacheinander gerechnet:
+//  - Vorstufe (buildPre): Eingang, V1A/V1B (GAIN, BRIGHT, −15 dB), ULTRA LOW, V2A (ULTRA HI), passive BASS/TREBLE, V2B–V3A–V3B mit Gegenkopplung R46 und
+//    MIDRANGE (angezapfte Spule L1, FREQUENCY fünf Stellungen) bis TP9, dazu das Eingangsfilter IC2A des Grafik-EQ und R53 (EQ aus).
+//  - Grafik-EQ (buildGeq): neun Gyratoren, LEVEL; nur gerechnet, wenn er eingeschaltet ist.
+//  - Summierverstärker IC2B (buildSum) bis FX SEND.
+//  - Endstufe (buildPa): FX RETURN, Puffer IC2D, MASTER, Puffer IC2C, R107, V1A/V1B (12AX7), V2 (12AU7, beide Hälften), Röhren-Anodenspannung über Q1 TIP-50 mit
 //    PLATE VOLTAGE (TUBE GAIN), Kopplung C6/C7 auf die Gates, Stromquellen Q3/Q4, Vorspannung Q2, R16/R17, je vier IRFP240/IRFP9240 als Sourcefolger,
 //    Schienen ±70 V (Ruhe) hinter Innenwiderstand mit 2 × 5600 µF, R15, Last 4 oder 8 Ω.
-// Operationsverstärker: ideal (spannungsgesteuerte Quelle mit hoher Verstärkung im Netz); FX SEND begrenzt auf ±14 V (Speisung ±16 V).
+// Operationsverstärker: spannungsgesteuerte Quelle mit Verstärkung 10⁵ im Netz; FX SEND begrenzt auf ±14 V (Speisung ±16 V).
+// Reglerbewegungen bauen nur das Netz neu, das der Regler betrifft (Core::update): Vorstufe, Grafik-EQ, Summierer oder Endstufe.
 // Bauteilwerte und Knoten: docs/svt3pro/SCHALTPLAN.md. Geschätzt (nicht in den Unterlagen) sind in Parts markiert.
 #pragma once
 #define DK_BIGN 1
@@ -216,7 +219,29 @@ struct Core {
   double fs = 48000; Parts v; Setting cur; Net1 pre, geq, sum, pa; double y1[16] = {}, y2[16] = {}, yg[4] = {}, ys[4] = {}, fxv = 0;
   bool spkAc = false; spkv::Filter spkF;   // Anzeige: Lautsprecher als Filter im Frequenzgang
   double clipFx(double x) const { const double L = v.fx_clip; return L * std::tanh(x / L); }   // Ausgang IC2B: weiche Grenze bei ±14 V (Annahme)
-  void apply(const Setting &s) { cur = s; pre.apply(buildPre(v, s)); geq.apply(buildGeq(v, s)); sum.apply(buildSum(v, s)); pa.apply(buildPa(v, s)); }
+  // Welche Stellungen welches Netz bestimmen (buildPre, buildGeq, buildSum, buildPa)
+  static bool samePre(const Setting &a, const Setting &b) { return a.gain == b.gain && a.bass == b.bass && a.mid == b.mid && a.treb == b.treb && a.freq == b.freq && a.bright == b.bright
+    && a.ulo == b.ulo && a.uhi == b.uhi && a.pad == b.pad && a.eq == b.eq && a.midtp == b.midtp; }
+  static bool sameGeq(const Setting &a, const Setting &b) { if (a.level != b.level) return false; for (int i = 0; i < 9; i++) if (a.geq[i] != b.geq[i]) return false; return true; }
+  static bool samePa(const Setting &a, const Setting &b) { return a.master == b.master && a.tgain == b.tgain && a.load == b.load; }
+  Setting bPre, bGeq, bSum, bPa;   // Stellungen, mit denen das jeweilige Netz zuletzt aufgebaut wurde
+  long builds[4] = {};             // Zähler je Netz (Vorstufe, Grafik-EQ, Summierer, Endstufe), für die Prüfprogramme
+  void buildP() { pre.apply(buildPre(v, cur)); bPre = cur; builds[0]++; }
+  void buildG() { geq.apply(buildGeq(v, cur)); bGeq = cur; builds[1]++; }
+  void buildS() { sum.apply(buildSum(v, cur)); bSum = cur; builds[2]++; }
+  void buildA() { pa.apply(buildPa(v, cur)); bPa = cur; builds[3]++; }
+  // Grafik-EQ wird zugeschaltet: sein Netz stand still und hielte sonst die Kondensatorspannungen vom letzten Einschalten (Knacks bis −39 dBFS).
+  // Er enthält keine Gleichspannungsquellen; null ist sein Ruhezustand.
+  void geqRest() { for (auto &h : geq.run.h) h = 0; for (auto &y : yg) y = 0; }
+  // alles neu aufbauen (Start, Rücksprung nach Entgleisen, Diagramm)
+  void apply(const Setting &s) { cur = s; buildP(); buildG(); buildS(); buildA(); }
+  // nur die Netze neu aufbauen, deren Stellungen sich geändert haben; den Grafik-EQ nur, solange er eingeschaltet ist
+  void update(const Setting &s) { const bool eqOn = s.eq && !cur.eq; cur = s;
+    if (!samePre(s, bPre)) buildP();
+    if (s.eq && !sameGeq(s, bGeq)) buildG();
+    if (s.eq != bSum.eq) buildS();
+    if (!samePa(s, bPa)) buildA();
+    if (eqOn) geqRest(); }
   void init(double fs_, const Parts &pv, const Setting &s) { fs = fs_; v = pv; pre.start(fs); geq.start(fs); sum.start(fs); pa.start(fs); apply(s); pre.seedV(preGuess()); pa.seedV(paGuess()); }
   std::vector<double> uPre(double x) const { return {x, v.b_pre}; }
   std::vector<double> uPa(double x) const { return {x, v.v_a, v.v_rail, -v.v_rail, 1.0}; }
@@ -253,14 +278,14 @@ struct Amp {
   static bool sameSw(const Setting &a, const Setting &b) { return a.freq == b.freq && a.bright == b.bright && a.ulo == b.ulo && a.uhi == b.uhi && a.pad == b.pad && a.eq == b.eq && a.load == b.load && a.midtp == b.midtp; }
   static bool sameAll(const Setting &a, const Setting &b) { if (!sameSw(a, b) || a.gain != b.gain || a.bass != b.bass || a.mid != b.mid || a.treb != b.treb || a.master != b.master || a.tgain != b.tgain || a.level != b.level) return false;
     for (int i = 0; i < 9; i++) if (a.geq[i] != b.geq[i]) return false; return true; }
-  // Schalter sofort (Netz neu, Zustände bleiben), Regler gleiten (15 ms)
-  void setTarget(const Setting &s) { tgt = s; if (!sameSw(s, c.cur)) { Setting n = c.cur; n.freq = s.freq; n.bright = s.bright; n.ulo = s.ulo; n.uhi = s.uhi; n.pad = s.pad; n.eq = s.eq; n.load = s.load; n.midtp = s.midtp; c.apply(n); readBias(); } }
+  // Schalter sofort (betroffene Netze neu, Zustände bleiben), Regler gleiten (15 ms)
+  void setTarget(const Setting &s) { tgt = s; if (!sameSw(s, c.cur)) { Setting n = c.cur; n.freq = s.freq; n.bright = s.bright; n.ulo = s.ulo; n.uhi = s.uhi; n.pad = s.pad; n.eq = s.eq; n.load = s.load; n.midtp = s.midtp; c.update(n); readBias(); } }
   void snap() { spkMix = spk ? 1 : 0; c.apply(tgt); readBias(); pwr = power ? 1 : 0; cnt = 0; }
   void resettle(double, const std::atomic<bool> *cancel = nullptr) { snap(); c.settleFast(cancel); c0 = c; readBias(); }
   static double &field(Setting &s, int i) { double *f[16] = {&s.gain, &s.bass, &s.mid, &s.treb, &s.master, &s.tgain, &s.level, &s.geq[0], &s.geq[1], &s.geq[2], &s.geq[3], &s.geq[4], &s.geq[5], &s.geq[6], &s.geq[7], &s.geq[8]}; return *f[i]; }
   void tick() { if (++cnt < 64) return; cnt = 0; double a = 1 - std::exp(-64 / (0.015 * fsB)); Setting n = c.cur; bool moved = false;
     for (int i = 0; i < 16; i++) { double &x = field(n, i), d = field(tgt, i) - x; if (d == 0) continue; moved = true; if (std::fabs(d) > 1e-4) x += d * a; else x = field(tgt, i); }
-    if (moved) c.apply(n); }
+    if (moved) c.update(n); }   // nur betroffene Netze (Core::update)
   double run1(double x) { const double st = 1.0 / (0.02 * c.fs);
     double tS = spk ? 1 : 0; if (spkMix < tS) spkMix = std::min(tS, spkMix + st); else if (spkMix > tS) spkMix = std::max(tS, spkMix - st);
     double tP = power ? 1 : 0; if (pwr < tP) pwr = std::min(tP, pwr + st); else if (pwr > tP) pwr = std::max(tP, pwr - st);

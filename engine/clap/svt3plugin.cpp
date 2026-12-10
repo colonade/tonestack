@@ -1,7 +1,7 @@
 // AmpFett SVT-3PRO, Nachbau des Ampeg SVT-3PRO (Vorstufe 07S534 Rev. B, Endstufe 07S426-01 Rev. 15; Röhren, Grafik-EQ und MOSFET-Endstufe gerechnet) als CLAP-Plugin
 // (Linux; auf dem Mac über clap-wrapper als VST3/Audio Unit, unter Windows als VST3/CLAP)
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.0"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.1"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "svt3_core.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -48,7 +48,7 @@ static const PDef PD[P_COUNT] = {
   {"Speaker (8x10 sealed, estimated)", 0, 1, 0, N_ONOFF, 2}, {"Midrange pot taper", 0, 1, 0, N_MIDTP, 2} };
 static const uint32_t LATENCY = 0;
 
-// Eingeschwungener Verstärker je Abtastrate und Überabtastung (Netzteil und Arbeitspunkte brauchen 1,5 s Rechenzeit): einmal rechnen, dann kopieren
+// Eingeschwungener Verstärker je Abtastrate (Arbeitspunkte und TUBE GAIN, Zeitkonstanten bis 2,6 s; Einschwingen etwa 0,3 s Rechenzeit): einmal rechnen, dann kopieren
 static std::mutex g_protoM;
 // Einschwingen außerhalb der Sperre (andere Instanzen warten nicht); nie im Audio-Faden aufrufen
 // cancel (ab 1.14): Hintergrund-Fäden brechen auf Wunsch ab (nullptr zurück, nichts gespeichert), damit deactivate/destroy nicht bis zu Sekunden warten
@@ -56,13 +56,13 @@ static Amp *newAmp(double fs, int cfg, const std::atomic<bool> *cancel = nullptr
   { std::lock_guard<std::mutex> lk(g_protoM); auto it = cache.find({fs, cfg}); if (it != cache.end()) return new Amp(*it->second); }
   std::unique_ptr<Amp> a(new Amp()); Setting s0; a->init(fs, 1, Parts(), s0, cancel); a->cfg = cfg; if (cancel && cancel->load()) return nullptr;
   std::lock_guard<std::mutex> lk(g_protoM); auto &p = cache[{fs, cfg}]; if (!p) p = std::move(a); return new Amp(*p); }
-struct Pend { Amp *a, *proto; Pend *next = nullptr; std::array<double, P_COUNT> vals{}; int cfg = 0; };   // vals: Stellungen, auf denen der Kern eingeschwungen ist   // fertig eingeschwungener Kern für eine neue Überabtastung samt Ruhezustand (für reset)
+struct Pend { Amp *a, *proto; Pend *next = nullptr; std::array<double, P_COUNT> vals{}; int cfg = 0; };   // fertig eingeschwungener Kern samt Ruhezustand (für reset); vals: Stellungen, auf denen er eingeschwungen ist
 
 struct Plugin {
   tsin::AutoIn ain;   // Eingangsbezug: gemerkte Spitze (autoin.hpp)
   tsfx::Trash<Pend> trash; Pend *swapQ = nullptr; tsfx::Fade fade;
   double swSeen[P_COUNT] = {}; bool swHold = false;   // Schalter ohne Knacks (swapfade.hpp): zuletzt übernommene Stellungen, Umschalten wartet aufs Ausblenden
-  bool swIs(int id) const { return PD[id].names && id != P_INREF && id != P_SPK; }   // stufige Parameter; Überabtastung/Netzteil laufen über den Kernwechsel, Lautsprecher und Abgriff blendet der Kern selbst über (20 ms)
+  bool swIs(int id) const { return PD[id].names && id != P_INREF && id != P_SPK; }   // stufige Parameter (Tasten, FREQUENCY, LOAD, MID POT) werden über Aus-/Einblenden umgelegt; den Lautsprecher blendet der Kern selbst über (20 ms)
   bool swDiff() const { for (int i = 0; i < P_COUNT; i++) if (swIs(i) && val[i].load() != swSeen[i]) return true; return false; }
   void swTake() { for (int i = 0; i < P_COUNT; i++) swSeen[i] = val[i].load(); }   // vor applyTo: eine Änderung danach fällt beim nächsten Block auf
   // Ruhezustand auf den aktuellen Stellungen (ab AmpFett 1.20 / SVT-CL 1.7): proto ist der Startpunkt nach jeder Pause (Play, FX an). Bisher stand er auf der
@@ -74,7 +74,7 @@ struct Plugin {
   clap_plugin_t plug; const clap_host_t *host; double fs = 48000; Amp *eng = nullptr, *eng2 = nullptr; std::atomic<double> val[P_COUNT]; std::atomic<bool> dirty{true};
   std::atomic<double> load{0}; std::atomic<double> pk[6] = {}; int pkCnt = 0; std::vector<float> mono, mono2; double outg = 1, outCur = -1; bool monoOK = true, eng2Stale = true;
   long quiet = 0; std::atomic<bool> sleeping{false};
-  // Überabtastung umschalten: neuer Kern entsteht in einem Hilfsfaden (Einschwingen dauert), der Audio-Faden übernimmt ihn fertig
+  // Neuer Kern (anderer Aufbau oder neuer Ruhezustand) entsteht in einem Hilfsfaden (Einschwingen dauert), der Audio-Faden übernimmt ihn fertig
   std::atomic<int> cfgAct{1}; std::atomic<Pend*> pending{nullptr}; std::thread worker; std::mutex wm; std::atomic<bool> building{false}, cbAsked{false}; std::atomic<bool> active{false};
   std::atomic<bool> fresh{true}; std::chrono::steady_clock::time_point lastEnd{};   // fresh: beim nächsten process aus dem Ruhezustand neu beginnen (Start, reset, Lücke in der Zeit)
   Amp *proto = nullptr;   // Ruhezustand des laufenden Kerns: reset kopiert ihn (im Audio-Faden kein Einschwingen, keine Sperre)
@@ -83,10 +83,10 @@ struct Plugin {
   double guiScale = 1;   // Windows: Anzeigeskalierung des Hosts (set_scale); Fenstergrößen sind dort Gerätepixel
 #endif
   std::unique_ptr<Core> plotC; double plotFs = 0;   // eigene Instanz für den Frequenzgang (Oberflächen-Faden), zur Abtastrate plotFs
-  // ab 1.14: der eingeschwungene 1x-Kern für das Diagramm entsteht im Hintergrund (vorher bis zu Sekunden im Hauptfaden beim ersten Öffnen bei 2x/4x)
+  // der eingeschwungene Kern für das Diagramm entsteht im Hintergrund (Hilfsfaden), nicht im Oberflächen-Faden
   std::thread plotJob; std::atomic<bool> plotBusy{false}, plotRedo{false}, plotStop{false}, cancelJobs{false}; std::mutex plotM; std::unique_ptr<Core> plotReady; double plotReadyFs = 0;
-  // Aufbau des Kerns: Überabtastung; ein Wechsel braucht einen neu eingeschwungenen Kern (Hilfsfaden)
-  // cfg = Überabtastung + 10 · (2 · Netzteil + BAL OUT): beides ändert den Aufbau des Netzes und braucht einen neu eingeschwungenen Kern (ab 1.5)
+  // Aufbau des Kerns: beim SVT-3PRO nur einer (keine Überabtastung); Tasten und Schalter bauen die betroffenen Netze im laufenden Kern neu (Core::update).
+  // Das Gerüst für einen Kernwechsel im Hilfsfaden (pending, swapQ) stammt vom SVT-CL und bleibt für den neuen Ruhezustand (protoNew) in Gebrauch.
   int cfgWant() const { return 1; }   // ein Aufbau; Schalter ändern das Netz im laufenden Kern
   static int ix(double v, int hi) { return std::max(0, std::min(hi, (int)std::lround(v))); }
   Setting target() const { Setting s; s.gain = val[P_GAIN] / 10; s.bass = val[P_BASS] / 10; s.mid = val[P_MID] / 10; s.treb = val[P_TREB] / 10; s.master = val[P_MASTER] / 10; s.tgain = val[P_TGAIN] / 10;
@@ -184,8 +184,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   const clap_audio_buffer_t &in = pr->audio_inputs[0]; clap_audio_buffer_t &out = pr->audio_outputs[0];
   if (pl->mono.size() < n) { pl->mono.assign(n + 16, 0); pl->mono2.assign(n + 16, 0); }
   float *m = pl->mono.data(), *m2 = pl->mono2.data(); bool stereo = in.channel_count > 1 && out.channel_count > 1;
-  // fertig eingeschwungener Kern mit neuer Überabtastung
-  // fertig eingeschwungener Kern (neue Überabtastung/Schaltung): alter Kern 3 ms ausblenden, dann tauschen und einblenden; der alte geht in den Papierkorb (swapfade.hpp)
+  // fertig eingeschwungener Kern (anderer Aufbau): alter Kern 3 ms ausblenden, dann tauschen und einblenden; der alte geht in den Papierkorb (swapfade.hpp)
   if (!pl->swapQ && !pl->swHold) if (Pend *q = pl->pending.exchange(nullptr)) { if (q->a->cfg == pl->cfgWant()) { pl->swapQ = q; pl->fade.start(-1, pl->fs); } else { pl->trash.push(q); pl->building = false; ask_main(pl); } }   // inzwischen anders gewählt: weg damit, neu anstoßen
   if (pl->swapQ && (pl->fade.outDone() || pl->fresh.load())) { Pend *q = pl->swapQ; pl->swapQ = nullptr; std::swap(pl->eng, q->a); std::swap(pl->proto, q->proto); pl->protoVals = q->vals; pl->protoValsOK = true; pl->trash.push(q);
     pl->cfgAct = pl->eng->cfg; pl->eng2Stale = true; pl->monoOK = true; pl->dirty = true; pl->quiet = 0; pl->building = false; pl->fade.start(1, pl->fs); ask_main(pl); }   // Hauptfaden: Papierkorb leeren, ggf. weitere Wahl bauen
@@ -243,7 +242,7 @@ static clap_process_status pl_process(const clap_plugin_t *p, const clap_process
   try { r = pl_process_impl(p, pr); } catch (...) { zeroOut(pr); r = CLAP_PROCESS_CONTINUE; }
   P(p)->lastEnd = std::chrono::steady_clock::now();   // Ende des Aufrufs: Maß für Pausen des Hosts
   return r; }
-// Hauptfaden (vom Host nach request_callback): neuen Kern für die gewählte Überabtastung im Hilfsfaden einschwingen lassen
+// Hauptfaden (vom Host nach request_callback): neuen Ruhezustand (bzw. Kern für einen anderen Aufbau) im Hilfsfaden einschwingen lassen
 // Sperre wm: pl_main kann vom Host und von der Oberfläche kommen (VST3: Timer evtl. aus einem Hilfsfaden), nie zwei Hilfsfäden zugleich
 static void pl_main(const clap_plugin_t *p) { Plugin *pl = P(p); pl->cbAsked = false; pl->trash.freeAll(); std::lock_guard<std::mutex> lk(pl->wm); if (!pl->active) return; int want = pl->cfgWant();
   if (pl->building) return; if (want == pl->cfgAct) { if (!pl->resettleReq.exchange(false)) return;   // nur Ruhezustand auf den aktuellen Stellungen neu einschwingen

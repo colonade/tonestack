@@ -1,5 +1,5 @@
 AmpFett SVT-3PRO Bass Amp - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.0
+Version 1.1
 
 Two formats, one engine
   AmpFett_SVT3PRO.clap and AmpFett_SVT3PRO.vst3 contain the same code and
@@ -159,7 +159,19 @@ CPU
   signals left and right (with the same signal on both channels it is
   computed once); about two thirds of the AmpFett SVT-CL on the same
   machine. Twice that at 96 kHz, four times at 192 kHz. The graphic EQ is
-  only computed when it is switched on.
+  only computed when it is switched on. A moving knob or slider rebuilds
+  only the part of the circuit it belongs to (preamp, graphic EQ or power
+  amp): while a knob glides, the load rises by about 2-3 % of one core
+  (1.0: 6-7 %); an EQ slider with the EQ switched off costs nothing.
+
+1.1
+  - No click when the graphic EQ is switched on: while it was off, its
+    circuit kept the capacitor voltages from the last time it was on and
+    released them on switching on (up to -39 dBFS after a loud note, measured
+    in silence). The EQ now starts from rest.
+  - Less CPU while knobs move: only the affected part of the circuit is
+    rebuilt (see "CPU"). The sound is the same (differences below
+    -110 dBFS, from the order of the internal calculation).
 
 1.0
   First release.

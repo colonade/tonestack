@@ -37,6 +37,29 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
+## AmpFett SVT-3PRO 1.1: Befunde der Code-Prüfung umgesetzt (2026-12-10, DEB 1.18244-1, Web 2026-12-10-2)
+- Nutzer: Code-Prüfung der 1.0 (acf001d..1a056b8), dann „Bitte alles umsetzen“.
+- **Knacks beim Zuschalten des Grafik-EQ** behoben: Bei ausgeschaltetem EQ steht sein Netz still und hielt die Kondensatorspannungen vom letzten Einschalten;
+  beim Zuschalten entluden sie sich (gemessen nach 0,3 V Signal und Stille: −39 dBFS). Jetzt startet der EQ aus der Ruhe (`Core::geqRest`, null ist sein
+  Ruhezustand, er hat keine Gleichspannungsquellen): −92 dBFS. Prüfung in svt3amp (erwartet < −60 dBFS).
+- **Neuaufbau nur der betroffenen Netze** (`Core::update`, Vergleich je Netz: samePre/sameGeq/samePa, Summierer nur bei EQ-Wechsel; Grafik-EQ nur, solange er an ist,
+  beim Zuschalten mit den inzwischen geänderten Schiebern). `apply` baut weiter alles (Start, Rücksprung, Diagramm). Kosten je Neuaufbau: Vorstufe 41 µs, EQ 18 µs,
+  Summierer 2 µs, Endstufe 18 µs (alle zusammen 98 µs bei 171 µs Rechenzeit je 64 Proben). Rechenlast bei ständig gleitenden Reglern (dieser Rechner, 48 kHz,
+  ruhend 17 %): GAIN 24,1 → 19,8 %, MASTER 22,9 → 18,9 %, EQ-Schieber bei EQ aus 23,1 → 17,1 %, bei EQ an 24,0 → 19,8 %. Klang gleich (Abweichung höchstens
+  2e-6 ≈ −113 dBFS, Reihenfolge der Rechnung). svt3amp prüft, welche Netze jeder Regler neu aufbaut (Zähler `Core::builds`).
+- **Web: Frequenzgang in eigenem Faden** (`web/tonestack/ampfett-svt3pro/svt3pro-plot.js`): das Neueinschwingen nach TUBE GAIN (0,3 s) hielt die Seite an.
+  Eine Rechnung unterwegs, die neueste Anfrage wartet, bis dahin bleibt die alte Kurve. Rückfall ohne Worker: Hauptthread wie in 1.0. Chrome (Playwright):
+  mit Worker keine lange Aufgabe beim Drehen von TUBE GAIN, ohne Worker eine (369 ms); Werte in beiden Fällen gleich (TUBE GAIN 2: 1 kHz +29,5 statt +30,7 dB).
+- Seitenerzeuger jetzt im Repo: `engine/tools/svt3_web.py` mit `engine/tools/svt3_web_main.js` (ergab die Seite 1.0 bytegleich);
+  Ablauf `python3 engine/tools/svt3_web.py . && python3 engine/tools/embed_wasm.py .`.
+- Neu `engine/tests/svt3wasm.js`: WebAssembly gegen C++ (`svt3amp wav`), 3 s Gleitsinus mit Schaltern: −140 dB; Frequenzgang BASS +12,51 dB. svt3amp prüft −15 dB
+  (−14,79 gegen Teiler −14,89 dB). Kommentare berichtigt (Kopf des Kerns: vier Netze; vom SVT-CL übernommene Hinweise auf Überabtastung, Netzteil, BAL OUT).
+- Seiten: Paket-Links auf DEB/Archiv 1.18244-1 und SVT-3PRO 1.1 (vor dem Push `LOCAL=1 … pack-web.sh` mit leeren Platzhaltern für die sechs neuen Release-Dateien in dist/: alle Links da; Platzhalter danach entfernt), sw.js 2026-12-10-2 mit svt3pro-plot.js, install-tonestack.sh prüft ihn.
+- Lokal: Linux- und Windows-Bau, verify.sh 181 „identisch“ gegen das Release 1.0 (nur die 11 SVT-3PRO-Dateien weichen ab), GUI-Test dreimal ohne Fehler.
+- Neuer Container (Arbeitsumgebung ersetzt): `apt-get install libcairo2-dev libx11-dev ninja-build cmake zip g++-mingw-w64-x86-64-posix meson pkg-config nsis`,
+  „deb-src“ in /etc/apt/sources.list.d/ubuntu.sources einschalten (für engine/win/build-cairo.sh), wasi-sdk 24 von GitHub nach /opt/wasi-sdk;
+  Release-Dateien nach dist/ laden. Der frische Bau war bytegleich mit dem Release.
+
 ## AmpFett SVT-3PRO 1.0: neues Plugin und neue Seite (2026-12-09/10, DEB 1.18243-1, Web 2026-12-10-1)
 Nutzer: „Können wir den ampeg SVT-3pro nachbauen?“ (Recherchebericht), danach „Bitte anfangen und links ausgeben zu Dateien die fehlen“; Unterlagen hochgeladen.
 Scans und PDFs Dritter bleiben außerhalb des Repos. Abschrift mit allen Werten, Quellen und Prüfung: `docs/svt3pro/SCHALTPLAN.md`.
@@ -76,7 +99,7 @@ Scans und PDFs Dritter bleiben außerhalb des Repos. Abschrift mit allen Werten,
   Bilder mac-svt3pro.png und win-svt3pro.png angesehen.
 - Pages-Lauf 48447286105 nach dem Release scheiterte: plugins/index.html verlinkte noch DEB und Archive 1.17243-1. Links auf 1.18243-1, sw.js 2026-12-10-1.
   **Merke:** Steigt DEBVER (jedes neue oder geänderte Plugin), die Paket-Links in plugins/index.html mitziehen und vor dem Push `LOCAL=1 SITE=/tmp/x bash scripts/pack-web.sh` laufen lassen.
-- Offen: MIDRANGE +11/−19 dB statt ±15 (auch in ngspice; Bedeutung „50K-30% LINEAR“ ungeklärt), Vorstufe 29,8 statt 26 ± 2 dB, Kernverluste L1, Innenwiderstand Netztrafo,
+- Offen (Stand 1.1 unverändert): MIDRANGE +11/−19 dB statt ±15 (auch in ngspice; Bedeutung „50K-30% LINEAR“ ungeklärt), Vorstufe 29,8 statt 26 ± 2 dB, Kernverluste L1, Innenwiderstand Netztrafo,
   „SEE SWEEP“-Kurven fehlen.
 
 ## Blech 1.9: schnelleres Aktivieren; Flathub verworfen (2026-11-29, DEB 1.17243-1, Web 2026-11-29-1)
