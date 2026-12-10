@@ -60,6 +60,9 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   folgen der Wiedergabe, Download als Stereo-WAV; CLOCK ohne Host nur RATE/BPM. Playwright: keine Fehler, Wiedergabe, Download stereo, Handy-Ansicht.
 - Schaltplan-Abschrift ergänzt (Pegel/PAN, Phaser, Distortion, Eingänge, Ausgang/EQ, Polzahl, Schätzungen). Scans und Datenblätter nicht im Repository
   (.gitignore docs/mfc42/* außer SCHALTPLAN.md und MESSPLAN.md).
+- Release geprüft: CI (Linux, ARM64, Windows, Mac mit auval/aucheck, Validatoren, Nachbau) grün; Release …_svt3pro-1.2_kaskade42-1.0 mit 102 Dateien,
+  Größe und Prüfsumme jeder Datei gegen die API und SHA256SUMS-*.txt; dist/ aktualisiert, verify 204 „identisch“ (alle übrigen Plugins bytegleich);
+  Prüfbilder mac-/win-kaskade.png angesehen. Schönheitsfehler für die nächste Fassung: die TAP-Leuchte leuchtet, solange der Audio-Teil schläft.
 - Offen: Messungen am Gerät nach MESSPLAN.md (Kennlinien, Oszillationsschwelle, Phaser-Hub, Hüllkurvenzeiten) ersetzen die Schätzungen;
   MIDI (Clock, Noten) nur als Host-Tempo bzw. Parameter Trigger.
 
