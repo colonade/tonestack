@@ -56,6 +56,16 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   (−14,79 gegen Teiler −14,89 dB). Kommentare berichtigt (Kopf des Kerns: vier Netze; vom SVT-CL übernommene Hinweise auf Überabtastung, Netzteil, BAL OUT).
 - Seiten: Paket-Links auf DEB/Archiv 1.18244-1 und SVT-3PRO 1.1 (vor dem Push `LOCAL=1 … pack-web.sh` mit leeren Platzhaltern für die sechs neuen Release-Dateien in dist/: alle Links da; Platzhalter danach entfernt), sw.js 2026-12-10-2 mit svt3pro-plot.js, install-tonestack.sh prüft ihn.
 - Lokal: Linux- und Windows-Bau, verify.sh 181 „identisch“ gegen das Release 1.0 (nur die 11 SVT-3PRO-Dateien weichen ab), GUI-Test dreimal ohne Fehler.
+- Commit 955b9c5: Plugin-Lauf 48520469906 im ersten Versuch grün, Release …_svt3pro-1.1 mit 97 Dateien (Größen, Digests, SHA256SUMS geprüft), dist/ ersetzt,
+  verify.sh 192 „identisch“; Pages nach dem Release veröffentlicht.
+- Nutzer: „TUBE GAIN macht gefühlt nix“, auch bei GAIN/MASTER auf Anschlag. Nachgemessen (Schaltung nach Plan, kein Fehler gefunden):
+  TUBE GAIN stellt B+ der Endstufenröhren (99/228/282 V); bei GAIN 5/MASTER 5 nur etwa 2 dB Pegel. GAIN 10/MASTER 10: Endstufen-V1A 300–900 % ausgesteuert,
+  begrenzt bei jeder Stellung, Obertöne gleich, nur Pegel (TUBE GAIN 0: 5 dB leiser, 5 und 10 fast gleich). MASTER 7 (100 mV, GAIN 10): 118 W/13 % gegen 393 W/1,9 %.
+  Plugin (plugtest, GAIN 9, MASTER 7, gezupfte Töne): Mittel −19,9 gegen −16,4 dBFS, Abfall nach 1,5 s 11,2 gegen 13,1 dB. B+ folgt mit R9·C5 = 2,6 s
+  (abwärts etwa 2 s, aufwärts etwa 5 s; beim schnellen Drehen 10 → 0 kurzer Einbruch, wie in der Anleitung beschrieben) – schnelles Umschalten zum Vergleich täuscht.
+  Vorstufe bleibt „grün“: Röhren begrenzen praktisch nie, zuerst FX SEND (±14 V, ab etwa 0,2 V Spitze bei GAIN 10). PEAK-LED des Originals aus Blatt 1 gelesen:
+  Abgriffe V1A/V1B/V2A (1 M/68 k) und TP8 (C22, 470 k/68 k) je über 1N914 auf P, R56 1 M, Darlington Q5 MPSA13, LED D21 an R57 1,5 k an +16 V; leuchtet,
+  wenn eine Stufe etwa 24 V Spitze abgibt (TP8 12 V); im Modell bei GAIN 10 ab etwa 60 mV Spitze am Eingang. Angeboten: PEAK-LED als 1.2 (noch nicht entschieden).
 - Neuer Container (Arbeitsumgebung ersetzt): `apt-get install libcairo2-dev libx11-dev ninja-build cmake zip g++-mingw-w64-x86-64-posix meson pkg-config nsis`,
   „deb-src“ in /etc/apt/sources.list.d/ubuntu.sources einschalten (für engine/win/build-cairo.sh), wasi-sdk 24 von GitHub nach /opt/wasi-sdk;
   Release-Dateien nach dist/ laden. Der frische Bau war bytegleich mit dem Release.
