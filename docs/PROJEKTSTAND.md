@@ -37,6 +37,33 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
+## AmpFett SVT-3PRO 1.2: PEAK-LED, Anzeige Endstufen-V1A, Vorstufe gegen die Testpunkte geprüft (2026-12-10, DEB 1.18245-1, Web 2026-12-10-3)
+- Auftrag (nach Forumsstimmen zum Original): PEAK-LED nach dem Original bauen und die Vorstufe prüfen (12AX7-Modell, Verzerrung).
+- **PEAK-LED** (Plan Blatt 1, Abschrift in docs/svt3pro/SCHALTPLAN.md): die Vorstufe gibt die vier Abgriffe pk1…pk4 aus (Ausgänge 2–5 von buildPre);
+  `Amp::ledOf`: sichtbar ab 1,45 V am höchsten Abgriff, voll bei 1,75 V, dazwischen linear (geschätzt: 2 Vbe der MPSA13 bei kleinem Strom 1,0–1,1 V, 1N914 bei
+  etwa 1 µA 0,3–0,4 V, Abfall am Abgriff-Innenwiderstand 64 kΩ; voller LED-Strom etwa 9 mA). `takePeaks` out[5] = mittlere Helligkeit seit der letzten Abfrage
+  (0,1 s), Anzeige mit der Wurzel und kurzem Nachleuchten (Plugin `Gui::led`, Seite `window.SVT.led`). Schwelle bei GAIN 10, 1 kHz: etwa 57 mV Spitze am Eingang
+  (Vorstufe dort noch sauber, wie in der Anleitung: „flackern bei kräftigem Anschlag“); GAIN 5: zwischen 300 und 500 mV. MUTE (Q7/Q8) nicht nachgebildet.
+  Frontplatte: LED mit Fassung unter GAIN (`svt3_panel.py`, Geometrie `led` / `SV3LED`).
+- **Anzeige Endstufen-V1A**: Bezug war die beim Start/bei Schaltern gelesene Gittervorspannung; nach TUBE GAIN 10 → 0 zeigte dasselbe Signal 60 % statt 8 %.
+  Jetzt `Amp::paBias` aus der geglätteten Röhren-B+ (0,3 s) alle 64 Proben (Gitter 0 V, Kathode 820 Ω, Anode 100 kΩ; Bisektion mit der 12AX7-Gleichung):
+  gegen das Netz −0,21 / 0,00 / 0,00 % bei TUBE GAIN 0 / 5 / 10.
+- Klang unverändert: Ausgang von `svt3amp wav` bitgleich zu 1.1. Neue Prüfungen: svt3amp (LED aus bei 40/50 mV, an bei 70 mV, heller bei 200 mV;
+  Vorspannung und Anzeige nach TUBE-GAIN-Wechsel), svt3wasm.js (LED im WebAssembly 0,164 gegen C++ 0,163 bei 70 mV, aus bei 40 mV); beide Prüfungen schlagen mit dem
+  Kern 1.1 fehl. Seite mit Playwright: LED-Deckkraft 0 / 0,2 / 0,55 / 1 für 0 / 0,04 / 0,3 / 1; Wiedergabe einer 1-kHz-Datei bei GAIN 10: 50 mV aus, 150 mV 0,61.
+- **Vorstufe gegen die Testpunkt-Tabelle** (Blatt 2, 0,2 Vss, „sauberer Sinus“; Tabelle und Rechnung in docs/svt3pro/SCHALTPLAN.md): Modell TP4 4,70 / TP6 26,5 /
+  TP7 0,85 / TP8 41,7 / TP9 3,49 Vss gegen 4,5 / 22 / 0,7 / 30 / 2,5 Vss. Die Röhrenstufen liegen je etwa 1 dB darüber, die Abschnitte ohne Röhre stimmen genau;
+  zusammen +2,9 dB bis TP9, passend zur bekannten Abweichung 29,8 statt 26 ± 2 dB. TP5 „150 Vss“ passt weder zu TP6 noch zum sauberen Sinus (V1B begrenzt im Modell
+  ab etwa 140 Vss), gemeint wohl 15 Vss (Modell 17,8). 12AX7 gegen das Amperex-Datenblatt (ecc83ds): Verstärkung −10…+4 %, Klirr bei Eo im Mittel +17 %.
+  Ergebnis: Modell nicht zu sauber; die Werksröhren waren etwas schwächer. Nicht geändert (eine schwächere 12AX7 nur hier wäre eine Annahme).
+  Klirr bei GAIN 10, Klang 5, 1 kHz: 0,2 V Spitze TP9 0,45 %; 0,4 V 1,4 %; 0,7 V 18 %; 1 V 26 % (V1B 15 %). FX SEND erreicht 14 V bei etwa 0,45 V Spitze
+  (die Angabe „ab etwa 0,2 V“ unten galt für die Einstellung aus dem Bildschirmfoto mit BASS/TREBLE 8).
+- Seiten: sw.js 2026-12-10-3, Startseite „SVT-3PRO 1.2“, Plugin-Seite DEB/Archiv 1.18245-1 und SVT-3PRO 1.2 (LOCAL-Prüfung mit sieben leeren Platzhaltern, danach entfernt).
+- Lokal: Linux-, WebAssembly- und Windows-Bau, linux-tests.sh ohne Fehler, GUI-Test dreimal ohne Fehler, verify.sh gegen 1.1: 181 „identisch“, nur die 11 SVT-3PRO-Dateien abweichend.
+- Commit 5cf9d5d: Plugin-Lauf 48557000701 im ersten Versuch grün (Mac, Windows, Linux x86-64/arm64, Nachbau, Validatoren), Release …_svt3pro-1.2 mit 97 Dateien
+  (Größen, Digests, SHA256SUMS geprüft; gleichnamige Dateien außer Prüfsummen, Installern und SVT-3PRO-Bildern bytegleich zu 1.1), dist/ ersetzt, verify.sh 192 „identisch“;
+  Pages nach dem Release veröffentlicht (Lauf 48573588520). Mac- und Windows-Bildschirmfoto zeigen die LED unter GAIN.
+
 ## AmpFett SVT-3PRO 1.1: Befunde der Code-Prüfung umgesetzt (2026-12-10, DEB 1.18244-1, Web 2026-12-10-2)
 - Nutzer: Code-Prüfung der 1.0 (acf001d..1a056b8), dann „Bitte alles umsetzen“.
 - **Knacks beim Zuschalten des Grafik-EQ** behoben: Bei ausgeschaltetem EQ steht sein Netz still und hielt die Kondensatorspannungen vom letzten Einschalten;
@@ -65,7 +92,7 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   (abwärts etwa 2 s, aufwärts etwa 5 s; beim schnellen Drehen 10 → 0 kurzer Einbruch, wie in der Anleitung beschrieben) – schnelles Umschalten zum Vergleich täuscht.
   Vorstufe bleibt „grün“: Röhren begrenzen praktisch nie, zuerst FX SEND (±14 V, ab etwa 0,2 V Spitze bei GAIN 10). PEAK-LED des Originals aus Blatt 1 gelesen:
   Abgriffe V1A/V1B/V2A (1 M/68 k) und TP8 (C22, 470 k/68 k) je über 1N914 auf P, R56 1 M, Darlington Q5 MPSA13, LED D21 an R57 1,5 k an +16 V; leuchtet,
-  wenn eine Stufe etwa 24 V Spitze abgibt (TP8 12 V); im Modell bei GAIN 10 ab etwa 60 mV Spitze am Eingang. Angeboten: PEAK-LED als 1.2 (noch nicht entschieden).
+  wenn eine Stufe etwa 24 V Spitze abgibt (TP8 12 V); im Modell bei GAIN 10 ab etwa 60 mV Spitze am Eingang. Angeboten: PEAK-LED als 1.2 (umgesetzt, siehe 1.2).
 - Neuer Container (Arbeitsumgebung ersetzt): `apt-get install libcairo2-dev libx11-dev ninja-build cmake zip g++-mingw-w64-x86-64-posix meson pkg-config nsis`,
   „deb-src“ in /etc/apt/sources.list.d/ubuntu.sources einschalten (für engine/win/build-cairo.sh), wasi-sdk 24 von GitHub nach /opt/wasi-sdk;
   Release-Dateien nach dist/ laden. Der frische Bau war bytegleich mit dem Release.
