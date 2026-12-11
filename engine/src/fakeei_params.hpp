@@ -1,8 +1,8 @@
-// Parameter der Kaskade 42 (gemeinsam für Plugin, Oberfläche und WebAssembly-Kern). Firmware-Regler wie am Gerät 0 … 127, analoge Potis 0 … 10.
+// Parameter der FakeEi MFC42 (gemeinsam für Plugin, Oberfläche und WebAssembly-Kern). Firmware-Regler wie am Gerät 0 … 127, analoge Potis 0 … 10.
 // Reihenfolge = Parameterkennung (Zustand „Nummer=Wert“): nur hinten anfügen.
 #pragma once
 #include "mfc42_core.hpp"
-namespace kaskade {
+namespace fakeei {
 enum { P_MCUT, P_MRES, P_MLEV, P_PAN, P_MPOLE, P_MTYPE, P_SCUT, P_SRES, P_SLEV, P_SPOLE, P_STYPE, P_LINK, P_INV,
        P_MODE, P_WAVE, P_DEST, P_TCUT, P_TRES, P_DEPTH, P_RATE, P_LRPH, P_ATT, P_DEC, P_SUS, P_REL, P_TRIG,
        P_CLK, P_TEMPO, P_BEAT, P_TRIP, P_PHON, P_PHSPD, P_PHDEP, P_DISON, P_DISOUT, P_MINP, P_SINP, P_HIGH, P_LOW, P_MAIN, P_ROUTE, P_LEVEL, P_OUT, P_COUNT };

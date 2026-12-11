@@ -101,6 +101,7 @@ seiten_pruefen() {
   pruefe "/yamaha-b100ii/" "lametta-b100ii/" "Weiterleitung alter Name B100-II"
   pruefe "/yamaha-g100/" "lametta-g100/" "Weiterleitung alter Name G100"
   pruefe "/yamaha-b100iii/" "lametta-b100iii/" "Weiterleitung alter Name B100-III"
+  pruefe "/kaskade-42/" "fakeei-mfc42/" "Weiterleitung alter Name Kaskade 42"
   pruefe "/gk-800rb/" "800RB" "GK 800RB"
   pruefe "/gk-800rb/gk-worklet.js" "registerProcessor" "GK-800RB-Audio-Thread"
   pruefe "/gk-800rb/gk-render.js" "importScripts" "GK-800RB-Rechen-Thread"
@@ -142,9 +143,9 @@ seiten_pruefen() {
   pruefe "/ampfett-svt3pro/svt3pro-worklet.js" "registerProcessor" "SVT-3PRO-Audio-Thread"
   pruefe "/ampfett-svt3pro/svt3pro-render.js" "importScripts" "SVT-3PRO-Rechen-Thread"
   pruefe "/ampfett-svt3pro/svt3pro-plot.js" "s3_plot_init" "SVT-3PRO-Frequenzgang-Thread"
-  pruefe "/kaskade-42/" "Kaskade 42" "Kaskade 42"
-  pruefe "/kaskade-42/kaskade-worklet.js" "registerProcessor" "Kaskade-Audio-Thread"
-  pruefe "/kaskade-42/kaskade-render.js" "importScripts" "Kaskade-Rechen-Thread"
+  pruefe "/fakeei-mfc42/" "FakeEi MFC42" "FakeEi MFC42"
+  pruefe "/fakeei-mfc42/fakeei-worklet.js" "registerProcessor" "FakeEi-Audio-Thread"
+  pruefe "/fakeei-mfc42/fakeei-render.js" "importScripts" "FakeEi-Rechen-Thread"
   code="$("${CURL[@]}" -o /dev/null -w '%{http_code}' "$BASIS/.htaccess" 2>/dev/null || true)"
   if [ "$code" = "403" ] || [ "$code" = "404" ]; then info "ok   .htaccess nicht abrufbar ($code)"; else rot "  .htaccess ist öffentlich abrufbar (Status $code)"; PROBLEME=$((PROBLEME+1)); fi
   typ="$("${CURL[@]}" -o /dev/null -w '%{content_type}' "$BASIS/lametta-b100ii/b100ii-worklet.js" 2>/dev/null || true)"
@@ -201,7 +202,7 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 if command -v unzip >/dev/null; then unzip -q "$ZIP" -d "$TMP"
 else python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); z.extractall(sys.argv[2], filter='data') if hasattr(zipfile,'data_filter') else z.extractall(sys.argv[2])" "$ZIP" "$TMP"; fi
 NEU="$TMP/tonestack"
-for f in index.html sw.js .htaccess ampfett-b15nf/index.html ampfett-b15nf/b15nf-worklet.js ampfett-b15nf/b15nf-render.js gk-800rb/index.html gk-800rb/gk-worklet.js gk-800rb/gk-render.js lametta-g100/index.html lametta-g100/g100-worklet.js lametta-g100/g100-render.js lametta-b100iii/index.html lametta-b100iii/b3-worklet.js lametta-b100iii/b3-render.js ampfett-svtcl/index.html ampfett-svtcl/svtcl-worklet.js ampfett-svtcl/svtcl-render.js wien-eq/index.html wien-eq/weq-worklet.js wien-eq/weq-render.js ampfett-76/index.html ampfett-76/u76-worklet.js ampfett-76/u76-render.js loldano-slo100/index.html loldano-slo100/loldano-worklet.js loldano-slo100/loldano-render.js lametta-b100ii/index.html lametta-b100ii/b100ii-worklet.js laney-aor50/index.html laney-aor50/laney-worklet.js laney-aor50/laney-render.js assets/fonts/archivo-latin.woff2 kaiserin-reverb/index.html kaiserin-reverb/kai-worklet.js kaiserin-reverb/kai-render.js blech-140/index.html blech-140/blech-worklet.js blech-140/blech-render.js blech-140/blech-ir.js wisent-echoreck/index.html wisent-echoreck/wisent-worklet.js wisent-echoreck/wisent-render.js viereck-34/index.html viereck-34/viereck-worklet.js viereck-34/viereck-render.js cultec-eq1a/index.html cultec-eq1a/cultec-worklet.js cultec-eq1a/cultec-render.js ampfett-svt3pro/index.html ampfett-svt3pro/svt3pro-worklet.js ampfett-svt3pro/svt3pro-render.js ampfett-svt3pro/svt3pro-plot.js kaskade-42/index.html kaskade-42/kaskade-worklet.js kaskade-42/kaskade-render.js; do
+for f in index.html sw.js .htaccess ampfett-b15nf/index.html ampfett-b15nf/b15nf-worklet.js ampfett-b15nf/b15nf-render.js gk-800rb/index.html gk-800rb/gk-worklet.js gk-800rb/gk-render.js lametta-g100/index.html lametta-g100/g100-worklet.js lametta-g100/g100-render.js lametta-b100iii/index.html lametta-b100iii/b3-worklet.js lametta-b100iii/b3-render.js ampfett-svtcl/index.html ampfett-svtcl/svtcl-worklet.js ampfett-svtcl/svtcl-render.js wien-eq/index.html wien-eq/weq-worklet.js wien-eq/weq-render.js ampfett-76/index.html ampfett-76/u76-worklet.js ampfett-76/u76-render.js loldano-slo100/index.html loldano-slo100/loldano-worklet.js loldano-slo100/loldano-render.js lametta-b100ii/index.html lametta-b100ii/b100ii-worklet.js laney-aor50/index.html laney-aor50/laney-worklet.js laney-aor50/laney-render.js assets/fonts/archivo-latin.woff2 kaiserin-reverb/index.html kaiserin-reverb/kai-worklet.js kaiserin-reverb/kai-render.js blech-140/index.html blech-140/blech-worklet.js blech-140/blech-render.js blech-140/blech-ir.js wisent-echoreck/index.html wisent-echoreck/wisent-worklet.js wisent-echoreck/wisent-render.js viereck-34/index.html viereck-34/viereck-worklet.js viereck-34/viereck-render.js cultec-eq1a/index.html cultec-eq1a/cultec-worklet.js cultec-eq1a/cultec-render.js ampfett-svt3pro/index.html ampfett-svt3pro/svt3pro-worklet.js ampfett-svt3pro/svt3pro-render.js ampfett-svt3pro/svt3pro-plot.js fakeei-mfc42/index.html fakeei-mfc42/fakeei-worklet.js fakeei-mfc42/fakeei-render.js; do
   [ -f "$NEU/$f" ] || fehler "Im ZIP fehlt tonestack/$f – ist es das richtige Paket?"
 done
 ls "$NEU"/download/*.zip >/dev/null 2>&1 || info "Hinweis: im ZIP liegt kein download/*.zip (Plugin-Downloads der Übersichtsseite)"

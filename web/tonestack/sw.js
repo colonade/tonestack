@@ -1,5 +1,5 @@
 // Offline-Zwischenspeicher. Nach Änderungen an den Seiten VERSION erhöhen.
-const VERSION = "2026-12-10-4";
+const VERSION = "2026-12-11-1";
 // Eigener Speichername je Version und Installationsort (ab 2026-11-15-8): beim Aktualisieren werden nur die eigenen alten Speicher gelöscht,
 // nicht die anderer Web-Apps auf derselben Domain (bis 2026-11-15-7 wurden alle Speicher der Domain außer dem aktuellen gelöscht).
 const CACHE = "tonestack-" + VERSION + "@" + self.registration.scope;
@@ -120,11 +120,13 @@ const FILES = [
   "assets/icons/cultec-eq1a-512.png",
   "kaskade-42/",
   "kaskade-42/index.html",
-  "kaskade-42/manifest.webmanifest",
-  "kaskade-42/kaskade-worklet.js",
-  "kaskade-42/kaskade-render.js",
-  "assets/icons/kaskade-42-192.png",
-  "assets/icons/kaskade-42-512.png",
+  "fakeei-mfc42/",
+  "fakeei-mfc42/index.html",
+  "fakeei-mfc42/manifest.webmanifest",
+  "fakeei-mfc42/fakeei-worklet.js",
+  "fakeei-mfc42/fakeei-render.js",
+  "assets/icons/fakeei-mfc42-192.png",
+  "assets/icons/fakeei-mfc42-512.png",
   "ampfett-76/",
   "ampfett-76/index.html",
   "ampfett-76/manifest.webmanifest",

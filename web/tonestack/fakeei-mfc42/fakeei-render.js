@@ -1,15 +1,15 @@
-// Rechen-Thread der Kaskade 42: WebAssembly-Kern außerhalb des Audio-Threads (stereo).
+// Rechen-Thread der FakeEi MFC42: WebAssembly-Kern außerhalb des Audio-Threads (stereo).
 // Betrieb „link": der Audio-Thread schickt jeden Eingangsblock (L und R abwechselnd) über einen eigenen Kanal, der Block kommt gerechnet im selben Puffer zurück;
 // etwa alle 80 ms folgen Aussteuerung und Anzeige der Firmware ({peaks}).
 // Betrieb „render": eine ganze Datei durchrechnen (Download), mit Fortschrittsmeldungen; Ergebnis um die Laufzeit des Kerns verschoben.
-importScripts('kaskade-worklet.js');
-const { KsWasm, imports } = self.KSDSP;
+importScripts('fakeei-worklet.js');
+const { FeWasm, imports } = self.FEDSP;
 let eng = null, last = null, fs = 48000, l = new Float32Array(128), r = new Float32Array(128), cnt = 0;
 onmessage = async e => {
   const m = e.data;
   if (m.params) { last = m.params; if (eng) { eng.setTarget(m.params); postMessage({ ready: true, latency: eng.lat }); } }
   if (m.wasm) { fs = m.fs || fs;
-    try { const rr = await WebAssembly.instantiate(m.wasm, imports); eng = new KsWasm(rr.instance || rr, fs); if (last) eng.setTarget(last); postMessage({ wasm: true, latency: eng.lat }); }
+    try { const rr = await WebAssembly.instantiate(m.wasm, imports); eng = new FeWasm(rr.instance || rr, fs); if (last) eng.setTarget(last); postMessage({ wasm: true, latency: eng.lat }); }
     catch (err) { postMessage({ wasm: false, error: String(err) }); }
     if (!m.render) return; }
   if (m.render) {   // ganze Datei: m.render = [L, R] (Float32Array), Ergebnis [L, R] gleich lang

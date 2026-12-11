@@ -1,25 +1,25 @@
-// Kaskade 42: Audio-Thread (stereo). Gerechnet wird im Rechen-Thread (kaskade-render.js, WebAssembly-Kern engine/wasm/kaskade_wasm.cpp);
+// FakeEi MFC42: Audio-Thread (stereo). Gerechnet wird im Rechen-Thread (fakeei-render.js, WebAssembly-Kern engine/wasm/fakeei_wasm.cpp);
 // der Audio-Thread schickt jeden Eingangsblock (L und R abwechselnd) dorthin und spielt das Ergebnis mit Vorlauf ab (Bypass mit Pegelangleich wie bei den anderen Seiten).
 // Ohne Rechen-Thread (sehr alte Browser) rechnet der Audio-Thread selbst. Der Kern hat 64 Abtastwerte Laufzeit (Überabtastfilter): das trockene Signal wird für den
 // Bypass um dieselbe Zeit verzögert.
 (() => {
-  class KsWasm {
-    constructor(instance, fs) { this.x = instance.exports; if (this.x._initialize) this.x._initialize(); this.fs = fs; this.ready = false; this.lat = this.x.ks_latency(); }
-    // p: Parameterwerte wie im Plugin (Feld, Nummern aus engine/src/kaskade_params.hpp)
-    setTarget(p) { if (!p || !p.length) return; this.x.ks_defaults(); const t = new Float64Array(this.x.memory.buffer, this.x.ks_target_buffer(), 64);
+  class FeWasm {
+    constructor(instance, fs) { this.x = instance.exports; if (this.x._initialize) this.x._initialize(); this.fs = fs; this.ready = false; this.lat = this.x.fe_latency(); }
+    // p: Parameterwerte wie im Plugin (Feld, Nummern aus engine/src/fakeei_params.hpp)
+    setTarget(p) { if (!p || !p.length) return; this.x.fe_defaults(); const t = new Float64Array(this.x.memory.buffer, this.x.fe_target_buffer(), 64);
       for (let i = 0; i < Math.min(p.length, 64); i++) if (Number.isFinite(+p[i])) t[i] = +p[i];
-      if (!this.ready) { this.x.ks_init(this.fs); this.ready = true; } else this.x.ks_set_target(); }
+      if (!this.ready) { this.x.fe_init(this.fs); this.ready = true; } else this.x.fe_set_target(); }
     // l, r: Float32Array, n Abtastwerte, werden ersetzt
-    process(l, r, n) { for (let o = 0; o < n; o += 8192) { const k = Math.min(8192, n - o), bl = new Float32Array(this.x.memory.buffer, this.x.ks_buffer_l(), k), br = new Float32Array(this.x.memory.buffer, this.x.ks_buffer_r(), k);
-        bl.set(l.subarray(o, o + k)); br.set(r.subarray(o, o + k)); this.x.ks_process(k);
-        l.set(new Float32Array(this.x.memory.buffer, this.x.ks_buffer_l(), k), o); r.set(new Float32Array(this.x.memory.buffer, this.x.ks_buffer_r(), k), o); } }
+    process(l, r, n) { for (let o = 0; o < n; o += 8192) { const k = Math.min(8192, n - o), bl = new Float32Array(this.x.memory.buffer, this.x.fe_buffer_l(), k), br = new Float32Array(this.x.memory.buffer, this.x.fe_buffer_r(), k);
+        bl.set(l.subarray(o, o + k)); br.set(r.subarray(o, o + k)); this.x.fe_process(k);
+        l.set(new Float32Array(this.x.memory.buffer, this.x.fe_buffer_l(), k), o); r.set(new Float32Array(this.x.memory.buffer, this.x.fe_buffer_r(), k), o); } }
     // [Filterzellen, Ausgang, Tempo, Modulation, Taktphase, Rate]
-    peaks() { this.x.ks_take_peaks(); const a = new Float64Array(this.x.memory.buffer, this.x.ks_peaks_buffer(), 2), b = new Float64Array(this.x.memory.buffer, this.x.ks_live_buffer(), 4); return [a[0], a[1], b[0], b[1], b[2], b[3]]; }
+    peaks() { this.x.fe_take_peaks(); const a = new Float64Array(this.x.memory.buffer, this.x.fe_peaks_buffer(), 2), b = new Float64Array(this.x.memory.buffer, this.x.fe_live_buffer(), 4); return [a[0], a[1], b[0], b[1], b[2], b[3]]; }
   }
   const imports = { wasi_snapshot_preview1: { fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0, proc_exit: () => {} } };
-  const api = { KsWasm, imports };
+  const api = { FeWasm, imports };
   if (typeof registerProcessor === 'function') {
-    class KsProcessor extends AudioWorkletProcessor {
+    class FeProcessor extends AudioWorkletProcessor {
       constructor(options) {
         super(); this.bypass = false; this.mix = 1; this.match = true; this.msDry = 0; this.msAmp = 0; this.gMatch = 1; this.avg = 1 / sampleRate; this.idle = 0; this.pkT = 0;
         const init = options && options.processorOptions; this.last = init && init.params || null;
@@ -29,7 +29,7 @@
           if (m.link) { this.linkUp(m.link, m.prefill, m.lat || 0); return; }
           if (m.params) { this.last = m.params; this.idle = Math.round(1.0 * sampleRate); if (this.weng) this.weng.setTarget(m.params); }
           if ('bypass' in m) this.bypass = !!m.bypass; if ('match' in m) this.match = !!m.match;
-          if (m.wasm) WebAssembly.instantiate(m.wasm, imports).then(r => { this.weng = new KsWasm(r.instance || r, sampleRate); if (this.last) this.weng.setTarget(this.last); this.port.postMessage({ wasm: true }); })
+          if (m.wasm) WebAssembly.instantiate(m.wasm, imports).then(r => { this.weng = new FeWasm(r.instance || r, sampleRate); if (this.last) this.weng.setTarget(this.last); this.port.postMessage({ wasm: true }); })
             .catch(err => this.port.postMessage({ wasm: false, error: String(err) })); };
       }
       linkUp(port, prefill, lat) {
@@ -85,7 +85,7 @@
         return true;
       }
     }
-    registerProcessor('kaskade-42', KsProcessor);
+    registerProcessor('fakeei-mfc42', FeProcessor);
   } else if (typeof module !== 'undefined') module.exports = api;
-  else globalThis.KSDSP = api;
+  else globalThis.FEDSP = api;
 })();

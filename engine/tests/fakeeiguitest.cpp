@@ -1,5 +1,5 @@
-// GUI-Test (Kaskade 42): Plugin laden, Fenster in ein Elternfenster einbetten (Xvfb), Audio rechnen, Mausereignisse senden, Bild speichern.
-//   kaskadeguitest Kaskade_42.clap bild.png
+// GUI-Test (FakeEi MFC42): Plugin laden, Fenster in ein Elternfenster einbetten (Xvfb), Audio rechnen, Mausereignisse senden, Bild speichern.
+//   fakeeiguitest FakeEi_MFC42.clap bild.png
 // Prüft: CUTOFF ziehen (ganze Werte 0 … 127), Doppelklick, Mausrad auf RESONANCE, Poltasten (nochmals drücken = aus; Mono 8 und Stereo 4 lösen einander ab),
 // Typtasten, LFO/ENV, WAVE, CLOCK, TAP (Tempo aus dem Abstand), BEAT, TRIGGER (gehalten), INPUT ROUTING, LEVEL, OUTPUT. Rückgabe 1 bei Abweichung.
 #include "clap-1.2.2/include/clap/clap.h"
@@ -27,7 +27,7 @@ static void host_cb(const clap_host_t *) { cbReq = true; }
 static uint32_t ev0(const clap_input_events_t *) { return 0; } static const clap_event_header_t *evg(const clap_input_events_t *, uint32_t) { return nullptr; }
 static bool push(const clap_output_events_t *, const clap_event_header_t *) { return true; }
 int main(int argc, char **argv) {
-  if (argc < 3) { printf("kaskadeguitest PLUGIN bild.png\n"); return 1; }
+  if (argc < 3) { printf("fakeeiguitest PLUGIN bild.png\n"); return 1; }
   Display *d = XOpenDisplay(nullptr); if (!d) { printf("kein Display\n"); return 1; }
   Window root = RootWindow(d, DefaultScreen(d)); Window par = XCreateSimpleWindow(d, root, 0, 0, 1400, 800, 0, 0, 0x202020); XMapWindow(d, par); XFlush(d);
   void *lib = dlopen(argv[1], RTLD_NOW); if (!lib) { printf("%s\n", dlerror()); return 2; } auto *entry = (const clap_plugin_entry_t*)dlsym(lib, "clap_entry"); entry->init(argv[1]);
@@ -55,8 +55,8 @@ int main(int argc, char **argv) {
       e.type = ButtonRelease; XSendEvent(d, win, False, 0, &e); XFlush(d); tick(); } tms += 1000; };
   auto pv = [&](int id) { for (int i = 0; i < 3; i++) { usleep(10000); tick(); } double v; params->get_value(p, id, &v); return v; };
   int bad = 0; auto chk = [&](const char *what, double got, double want, double tol = 1e-6) { bool ok = std::fabs(got - want) <= tol; if (!ok) bad++; printf("%-46s %g (Soll %g)%s\n", what, got, want, ok ? "" : "   ABWEICHUNG"); };
-  // Parameter (kaskadeparams.hpp): 0 Mono cutoff, 1 Mono res, 4 Mono poles, 5 Mono type, 9 Stereo poles, 10 Stereo type, 13 Modulation, 14 Wave, 25 Trigger,
-  // 26 Clock, 27 Tempo, 28 Beat, 40 Routing, 41 LEVEL, 42 OUTPUT. Lage: engine/gen/kaskadegeo_gen.h
+  // Parameter (fakeeiparams.hpp): 0 Mono cutoff, 1 Mono res, 4 Mono poles, 5 Mono type, 9 Stereo poles, 10 Stereo type, 13 Modulation, 14 Wave, 25 Trigger,
+  // 26 Clock, 27 Tempo, 28 Beat, 40 Routing, 41 LEVEL, 42 OUTPUT. Lage: engine/gen/fakeeigeo_gen.h
   const int Y1 = 112, Y2 = 222, Y3 = 294;
   send(ButtonPress, kx(250), kx(Y1), 1); for (int i = 1; i <= 10; i++) { send(MotionNotify, kx(250), kx(Y1) - i * 6, 0); tick(); } send(ButtonRelease, kx(250), kx(Y1) - 60, 1); tick();
   { double t = pv(0); bool ok = t > 96 && t == std::round(t); if (!ok) bad++; printf("Mono CUTOFF hoch gezogen: %g (Soll ganze Zahl > 96)%s\n", t, ok ? "" : "   ABWEICHUNG"); }

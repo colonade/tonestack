@@ -106,7 +106,7 @@ if teil plugins; then
   summe_ok() { local f="$1" n e; n="$(basename "$f")"
     e="$(cat "$ORDNER"/SHA256SUMS*.txt 2>/dev/null | awk -v n="$n" '$2 == n || $2 == "*" n { print tolower($1); exit }')"
     [ -n "$e" ] || return 2; [ "$e" = "$(sha256sum "$f" | cut -d' ' -f1)" ] && return 0 || return 1; }
-  for AMP in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A AmpFett_SVT3PRO Kaskade_42; do
+  for AMP in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A AmpFett_SVT3PRO FakeEi_MFC42; do
    for FMT in CLAP VST3; do
     PZ="$(neuestes "$AMP" "$FMT")"; [ -n "$PZ" ] || continue
     GEF=1; NAME="$(basename "$PZ" .zip)"
@@ -163,12 +163,13 @@ if teil plugins; then
     rm -rf "$T"
    done
   done
-  # umbenannt: Ampeg_B15NF (1.0) heißt seit 1.1 AmpFett_B15NF; Yamaha_B100II, Yamaha_G100, Yamaha_B100III heißen seit 2026-11-12 Lametta_….
+  # umbenannt: Ampeg_B15NF (1.0) heißt seit 1.1 AmpFett_B15NF; Yamaha_B100II, Yamaha_G100, Yamaha_B100III heißen seit 2026-11-12 Lametta_…; Kaskade_42 (1.0) heißt seit 1.1 FakeEi_MFC42.
   # Die alte Fassung erst wegräumen, wenn die neue im selben Format da ist
   for PAAR in "$CLAPDIR/Ampeg_B15NF.clap:$CLAPDIR/AmpFett_B15NF.clap" "$VST3DIR/Ampeg_B15NF.vst3:$VST3DIR/AmpFett_B15NF.vst3" \
               "$CLAPDIR/Yamaha_B100II.clap:$CLAPDIR/Lametta_B100II.clap" "$VST3DIR/Yamaha_B100II.vst3:$VST3DIR/Lametta_B100II.vst3" \
               "$CLAPDIR/Yamaha_G100.clap:$CLAPDIR/Lametta_G100.clap" "$VST3DIR/Yamaha_G100.vst3:$VST3DIR/Lametta_G100.vst3" \
-              "$CLAPDIR/Yamaha_B100III.clap:$CLAPDIR/Lametta_B100III.clap" "$VST3DIR/Yamaha_B100III.vst3:$VST3DIR/Lametta_B100III.vst3"; do
+              "$CLAPDIR/Yamaha_B100III.clap:$CLAPDIR/Lametta_B100III.clap" "$VST3DIR/Yamaha_B100III.vst3:$VST3DIR/Lametta_B100III.vst3" \
+              "$CLAPDIR/Kaskade_42.clap:$CLAPDIR/FakeEi_MFC42.clap" "$VST3DIR/Kaskade_42.vst3:$VST3DIR/FakeEi_MFC42.vst3"; do
     VORHER="${PAAR%%:*}"; NEUES="${PAAR#*:}"
     [ -e "$VORHER" ] && [ -e "$NEUES" ] || continue
     SICH="$(dirname "$VORHER")/../.tonestack-sicherungen"; mkdir -p "$SICH"; SICH="$(cd "$SICH" && pwd)"

@@ -1,18 +1,18 @@
-// Kaskade 42: Filtermodul nach dem Schaltplan des Akai MFC42 (vier Zustandsvariablen-Zellen mit SSM2164, Mono- und Stereokanal, Groove-Modulator,
+// FakeEi MFC42: Filtermodul nach dem Schaltplan des Akai MFC42 (vier Zustandsvariablen-Zellen mit SSM2164, Mono- und Stereokanal, Groove-Modulator,
 // Phaser mit LM13700, Distortion, Ausgangs-EQ) als CLAP-Plugin (Linux, Windows; auf dem Mac über clap-wrapper als VST3/Audio Unit).
 // Rechenkern engine/src/mfc42_core.hpp, Unterlagen docs/mfc42/SCHALTPLAN.md. Die Kennlinien der Firmware (Regler → Steuerspannung, LFO, Hüllkurve, Phaser-LFO)
 // sind geschätzt. Abweichungen vom Gerät: MIDI-Clock → Tempo des Hosts (Songposition), MIDI-Note → Parameter „Trigger“ (automatisierbar).
 // Eingänge: Stereo-Eingang → Stereokanal, (L+R)/2 → Monokanal, wahlweise beide (Parameter „Input routing“). Modell: LEVEL (0 dBFS = x dBu), OUTPUT.
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.0"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
-#include "kaskade_params.hpp"
+#define TS_VERSION "1.1"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#include "fakeei_params.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
 #include "ports.hpp"
 #ifndef TS_NO_GUI
-#include "kaskadegui.hpp"
+#include "fakeeigui.hpp"
 #else
-namespace ksgui { struct Gui; }
+namespace fegui { struct Gui; }
 #endif
 #include <deque>
 #include <chrono>
@@ -30,15 +30,15 @@ namespace ksgui { struct Gui; }
 #else
 #define TSX_GUARD (void)0
 #endif
-using namespace kaskade;
+using namespace fakeei;
 
 struct Plugin {
   PortCfg ports;
   clap_plugin_t plug; const clap_host_t *host; double fs = 48000; mfc::Unit unit; std::atomic<double> val[P_COUNT]; std::atomic<bool> dirty{true}, fresh{true}, active{false};
   std::atomic<double> load{0}; std::vector<float> m1, m2; double outg = 1, outCur = -1; long quiet = 0; std::atomic<bool> sleeping{false}; mfc::Setting set;
   std::atomic<double> pk[2]; double pkHold[2] = {0, 0};   // Aussteuerung Filterzellen / Ausgang (Anteil der Grenze)
-  std::atomic<double> liveTempo{120}, liveMod{0}, livePhase{0}, liveRate{1};
-  ksgui::Gui *gui = nullptr; Display *dpy = nullptr; clap_id timerId = CLAP_INVALID_ID; std::mutex qm; std::recursive_mutex gm; struct GuiEv { int id; double v; int kind; }; std::deque<GuiEv> guiQ; int gestId = -1; double guiW = 1400, guiH = 0;
+  std::atomic<double> liveTempo{120}, liveMod{0}, livePhase{0}, liveRate{1}; std::atomic<uint32_t> blocks{0}; uint32_t guiBlocks = 0; double guiSeen = 0;   // gerechnete Blöcke (läuft der Audio-Teil?)
+  fegui::Gui *gui = nullptr; Display *dpy = nullptr; clap_id timerId = CLAP_INVALID_ID; std::mutex qm; std::recursive_mutex gm; struct GuiEv { int id; double v; int kind; }; std::deque<GuiEv> guiQ; int gestId = -1; double guiW = 1400, guiH = 0;
 #ifdef _WIN32
   double guiScale = 1;   // Windows: Anzeigeskalierung des Hosts (set_scale); Fenstergrößen sind dort Gerätepixel
 #endif
@@ -52,7 +52,7 @@ static uint32_t par_count(const clap_plugin_t *) { return P_COUNT; }
 static bool par_info(const clap_plugin_t *, uint32_t i, clap_param_info_t *info) {
   if (i >= P_COUNT) return false; const PDef &d = PD[i]; std::memset(info, 0, sizeof *info); info->id = i;
   info->flags = CLAP_PARAM_IS_AUTOMATABLE | (d.names ? CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_ENUM : 0);
-  info->min_value = d.lo; info->max_value = d.hi; info->default_value = d.def; std::snprintf(info->name, sizeof info->name, "%s", d.name); std::snprintf(info->module, sizeof info->module, "%s", "Kaskade 42"); return true; }
+  info->min_value = d.lo; info->max_value = d.hi; info->default_value = d.def; std::snprintf(info->name, sizeof info->name, "%s", d.name); std::snprintf(info->module, sizeof info->module, "%s", "FakeEi MFC42"); return true; }
 static bool par_value(const clap_plugin_t *p, clap_id id, double *out) { if (id >= P_COUNT) return false; *out = P(p)->val[id]; return true; }
 // Texte: Firmware-Regler als ganze Zahl 0 … 127 wie am Gerät, dahinter die geschätzte Bedeutung (aus dem gezeigten, gerundeten Wert)
 static bool par_v2t(const clap_plugin_t *, clap_id id, double v, char *buf, uint32_t n) {
@@ -116,6 +116,7 @@ static bool st_load(const clap_plugin_t *p, const clap_istream_t *s) { std::stri
   size_t pos = 0; while (pos < all.size()) { size_t e = all.find('\n', pos); if (e == std::string::npos) e = all.size(); std::string line = all.substr(pos, e - pos); pos = e + 1;
     size_t q = line.find('='); if (q == std::string::npos) continue; int id = std::atoi(line.substr(0, q).c_str()); double v = tsnum::parse(line.substr(q + 1).c_str()); if (id >= 0 && id < P_COUNT && std::isfinite(v)) { P(p)->val[id].store(std::max(PD[id].lo, std::min(PD[id].hi, v))); seen[id] = true; } }
   for (int i = 0; i < P_COUNT; i++) if (!seen[i]) P(p)->val[i].store(PD[i].def);
+  P(p)->val[P_TRIG].store(0);   // TRIGGER ist eine gehaltene Taste: nie gedrückt aus einem gespeicherten Zustand übernehmen
   P(p)->dirty = true; rescanValues(P(p)); return true; }
 static const clap_plugin_state_t EXT_STATE = {st_save, st_load};
 
@@ -161,7 +162,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   auto t0 = std::chrono::steady_clock::now();
   pl->unit.process(a, b, (int)n);
   { double q[2]; pl->unit.takePeaks(q); for (int k = 0; k < 2; k++) if (q[k] > pl->pk[k].load()) pl->pk[k].store(q[k]); }
-  pl->liveTempo = pl->unit.tempoNow; pl->liveMod = pl->unit.modNow; { double ph = pl->unit.lfoPh; pl->livePhase = ph - std::floor(ph); } pl->liveRate = pl->unit.clockHz();
+  pl->liveTempo = pl->unit.tempoNow; pl->liveMod = pl->unit.modNow; pl->livePhase = pl->unit.beatPhase(); pl->liveRate = pl->unit.clockHz(); pl->blocks.fetch_add(1);
   double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), ratio = dt / (n / pl->fs); pl->load = pl->load * 0.9 + ratio * 0.1;
   double outPk = 0; const bool monoOut = out.channel_count < 2;
   { double g = pl->outCur < 0 ? pl->outg : pl->outCur, gt = pl->outg, k = 1 - std::exp(-1.0 / (0.02 * pl->fs));
@@ -189,9 +190,9 @@ static bool g_supported(const clap_plugin_t *, const char *api, bool floating) {
 static bool g_preferred(const clap_plugin_t *, const char **api, bool *floating) { *api = TS_WINAPI; *floating = false; return true; }
 // Frequenzgang (Kleinsignal, ohne Modulation): Filterkanal mit Ausgangs-EQ, 0 dB = Filter aus und EQ in der Mitte bei 1 kHz.
 // Kurve: Stereokanal (bei „Mono channel“ der Monokanal); Bezug: bei „Both channels“ der Monokanal, sonst Filter aus (EQ wie eingestellt)
-static void curves(Plugin *pl, std::vector<double> &cur, std::vector<double> &ref) { mfc::Setting s = pl->target(); mfc::Parts v; mfc::Fw fw; cur.resize(ksgui::NF); ref.resize(ksgui::NF);
+static void curves(Plugin *pl, std::vector<double> &cur, std::vector<double> &ref) { mfc::Setting s = pl->target(); mfc::Parts v; mfc::Fw fw; cur.resize(fegui::NF); ref.resize(fegui::NF);
   const double e0 = std::abs(mfc::Eq::resp(v, 0.5, 0.5, 1000)); const bool refMono = s.route == 2; const int ch = s.route == 1 ? 0 : 1;
-  for (int i = 0; i < ksgui::NF; i++) { double f = ksgui::freqAt(i); double e = std::abs(mfc::Eq::resp(v, s.hi, s.lo, f)) / e0;
+  for (int i = 0; i < fegui::NF; i++) { double f = fegui::freqAt(i); double e = std::abs(mfc::Eq::resp(v, s.hi, s.lo, f)) / e0;
     cur[i] = 20 * std::log10(std::max(1e-12, std::abs(mfc::response(v, fw, s, ch, f)) * e));
     ref[i] = 20 * std::log10(std::max(1e-12, (refMono ? std::abs(mfc::response(v, fw, s, 0, f)) : 1.0) * e)); } }
 static bool g_create(const clap_plugin_t *p, const char *api, bool floating) { Plugin *pl = P(p); TSX_GUARD; if (std::strcmp(api, TS_WINAPI) || floating) return false;
@@ -199,10 +200,13 @@ static bool g_create(const clap_plugin_t *p, const char *api, bool floating) { P
 #ifndef TS_OWNVIEW
   if (!pl->dpy) pl->dpy = tsx::open(); if (!pl->dpy) return false;
 #endif
-  if (!pl->gui) { pl->gui = new ksgui::Gui(); pl->gui->peaks = [pl](double *o) { for (int k = 0; k < 2; k++) { double p = pl->pk[k].exchange(0); pl->pkHold[k] = std::max(p, pl->pkHold[k] * 0.85); o[k] = pl->pkHold[k]; } }; pl->gui->getP = [pl](int i) { return pl->val[i].load(); }; pl->gui->setP = [pl](int i, double v) { gui_setp(pl, i, v); }; pl->gui->gesture = [pl](int i, bool b) { gui_gesture(pl, i, b); }; pl->gui->diag = [pl]() { return pl->diagTxt; };
-    pl->gui->live = [pl](ksgui::Live &l) { l.tempo = pl->liveTempo; l.mod = pl->sleeping ? 0 : pl->liveMod.load(); l.phase = pl->livePhase; l.rate = pl->liveRate; };
+  if (!pl->gui) { pl->gui = new fegui::Gui(); pl->gui->peaks = [pl](double *o) { for (int k = 0; k < 2; k++) { double p = pl->pk[k].exchange(0); pl->pkHold[k] = std::max(p, pl->pkHold[k] * 0.85); o[k] = pl->pkHold[k]; } }; pl->gui->getP = [pl](int i) { return pl->val[i].load(); }; pl->gui->setP = [pl](int i, double v) { gui_setp(pl, i, v); }; pl->gui->gesture = [pl](int i, bool b) { gui_gesture(pl, i, b); }; pl->gui->diag = [pl]() { return pl->diagTxt; };
+    pl->gui->live = [pl](fegui::Live &l) { const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); const uint32_t b = pl->blocks.load();
+      if (b != pl->guiBlocks) { pl->guiBlocks = b; pl->guiSeen = now; }
+      l.running = !pl->sleeping && pl->active && now - pl->guiSeen < 0.3;   // Audio-Teil rechnet (nicht schlafend, nicht angehalten)
+      l.tempo = pl->liveTempo; l.mod = l.running ? pl->liveMod.load() : 0; l.phase = pl->livePhase; l.rate = pl->liveRate; };
     pl->gui->computeCurves = [pl](std::vector<double> &cur, std::vector<double> &ref) { curves(pl, cur, ref); }; }
-  pl->guiH = pl->guiW * ksgui::TOTALH / ksgui::FW;
+  pl->guiH = pl->guiW * fegui::TOTALH / fegui::FW;
   }
 #ifdef TS_OWNVIEW
   { std::lock_guard<std::recursive_mutex> glk(pl->gm); if (pl->gui) pl->gui->onTick = [pl]() { gui_tick(pl); }; }
@@ -232,8 +236,8 @@ static bool g_set_scale(const clap_plugin_t *, double) { return false; }
 #endif
 static bool g_get_size(const clap_plugin_t *p, uint32_t *w, uint32_t *h) { Plugin *pl = P(p); *w = (uint32_t)std::lround(pl->guiW); *h = (uint32_t)std::lround(pl->guiH); return true; }
 static bool g_can_resize(const clap_plugin_t *) { return true; }
-static bool g_resize_hints(const clap_plugin_t *, clap_gui_resize_hints_t *h) { h->can_resize_horizontally = true; h->can_resize_vertically = true; h->preserve_aspect_ratio = true; h->aspect_ratio_width = (uint32_t)ksgui::FW; h->aspect_ratio_height = (uint32_t)ksgui::TOTALH; return true; }
-static bool g_adjust_size(const clap_plugin_t *p, uint32_t *w, uint32_t *h) { double ww = std::max(900.0 * gscale(p), std::min(2800.0 * gscale(p), (double)*w)); *w = (uint32_t)std::lround(ww); *h = (uint32_t)std::lround(ww * ksgui::TOTALH / ksgui::FW); return true; }
+static bool g_resize_hints(const clap_plugin_t *, clap_gui_resize_hints_t *h) { h->can_resize_horizontally = true; h->can_resize_vertically = true; h->preserve_aspect_ratio = true; h->aspect_ratio_width = (uint32_t)fegui::FW; h->aspect_ratio_height = (uint32_t)fegui::TOTALH; return true; }
+static bool g_adjust_size(const clap_plugin_t *p, uint32_t *w, uint32_t *h) { double ww = std::max(900.0 * gscale(p), std::min(2800.0 * gscale(p), (double)*w)); *w = (uint32_t)std::lround(ww); *h = (uint32_t)std::lround(ww * fegui::TOTALH / fegui::FW); return true; }
 static bool g_set_size(const clap_plugin_t *p, uint32_t w, uint32_t h) { Plugin *pl = P(p); TSX_GUARD; std::lock_guard<std::recursive_mutex> glk(pl->gm); pl->guiW = w; pl->guiH = h; if (pl->gui && pl->gui->win) { pl->gui->resize((int)w, (int)h); pl->gui->draw(); } return true; }
 static bool g_set_parent(const clap_plugin_t *p, const clap_window_t *win) { Plugin *pl = P(p); TSX_GUARD; std::lock_guard<std::recursive_mutex> glk(pl->gm); if (!pl->gui) return false; if (pl->gui->win) pl->gui->destroy();
 #ifdef TS_OWNVIEW
@@ -264,7 +268,7 @@ static const void *pl_ext(const clap_plugin_t *, const char *id) {
 #endif
   if (!std::strcmp(id, CLAP_EXT_LATENCY)) return &EXT_LATENCY; if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &EXT_PARAMS; if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &EXT_PORTS; if (!std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS) || !std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS_COMPAT)) return &EXT_CAP; if (!std::strcmp(id, CLAP_EXT_STATE)) return &EXT_STATE; return nullptr; }
 static const char *FEATURES[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_FILTER, CLAP_PLUGIN_FEATURE_PHASER, CLAP_PLUGIN_FEATURE_DISTORTION, CLAP_PLUGIN_FEATURE_STEREO, nullptr};
-static const clap_plugin_descriptor_t DESC = {CLAP_VERSION_INIT, "de.tonestack.kaskade-42", "Kaskade 42 Filter (after Akai MFC42)", "tonestack", "", "", "", TS_VERSION, "Analog filter module simulated from the Akai MFC42 schematic: four state-variable cells (SSM2164) as mono 2/4/8-pole and stereo 2/4-pole low/high/band pass and notch with resonance up to self-oscillation, groove modulator (LFO, envelope, tempo, host sync), OTA phaser, diode distortion, output EQ; firmware curves estimated", FEATURES};
+static const clap_plugin_descriptor_t DESC = {CLAP_VERSION_INIT, "de.tonestack.fakeei-mfc42", "FakeEi MFC42 Filter (after Akai MFC42)", "tonestack", "", "", "", TS_VERSION, "Analog filter module simulated from the Akai MFC42 schematic: four state-variable cells (SSM2164) as mono 2/4/8-pole and stereo 2/4-pole low/high/band pass and notch with resonance up to self-oscillation, groove modulator (LFO, envelope, tempo, host sync), OTA phaser, diode distortion, output EQ; firmware curves estimated", FEATURES};
 static const clap_plugin_t *create(const clap_plugin_factory_t *, const clap_host_t *host, const char *id) {
   if (std::strcmp(id, DESC.id)) return nullptr; Plugin *pl = new Plugin(); pl->host = host; for (int i = 0; i < P_COUNT; i++) pl->val[i].store(PD[i].def); for (auto &x : pl->pk) x.store(0);
   pl->plug = {&DESC, pl, pl_init, pl_destroy, pl_activate, pl_deactivate, pl_start, pl_stop, pl_reset, pl_process, pl_ext, pl_main}; return &pl->plug; }
@@ -274,9 +278,9 @@ static const clap_plugin_factory_t FACTORY = {fac_count, fac_desc, create};
 static bool entry_init(const char *) { return true; } static void entry_deinit() {}
 static const void *entry_factory(const char *id) { return std::strcmp(id, CLAP_PLUGIN_FACTORY_ID) ? nullptr : &FACTORY; }
 #ifdef TONESTACK_CLAP_FIRST
-extern "C" bool kaskade_entry_init(const char *p) { return entry_init(p); }
-extern "C" void kaskade_entry_deinit() { entry_deinit(); }
-extern "C" const void *kaskade_entry_factory(const char *id) { return entry_factory(id); }
+extern "C" bool fakeei_entry_init(const char *p) { return entry_init(p); }
+extern "C" void fakeei_entry_deinit() { entry_deinit(); }
+extern "C" const void *fakeei_entry_factory(const char *id) { return entry_factory(id); }
 #else
 extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry = {CLAP_VERSION_INIT, entry_init, entry_deinit, entry_factory};
 #endif

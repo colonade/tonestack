@@ -17,8 +17,14 @@ pack() {   # $1 Name, $2 Version, $3 README, $4 Anzeigename
   (cd "$z" && find . -mindepth 1 | LC_ALL=C sort | TZ=UTC zip -q -X -9 "$R/$D/$1_Windows-$2.zip" -@)
   mkdir -p "$T/inst/$1"; cp "$W/CLAP/$1.clap" "$T/inst/$1/"; cp -r "$W/VST3/$1.vst3" "$T/inst/$1/"; cp "reaper-clap/$3" "$T/inst/docs/README-$1.txt"
   N=$((N + 1))
+  # früherer Name (umbenannt): beim Installieren mit entfernen, sonst stünde das Plugin doppelt im Host
+  local old=""; case "$1" in FakeEi_MFC42) old=Kaskade_42;; esac
+  local rmold=""; [ -n "$old" ] && rmold="
+  RMDir /r \"\$COMMONFILES64\\VST3\\$old.vst3\"
+  Delete \"\$COMMONFILES64\\CLAP\\$old.clap\"
+  Delete \"\$INSTDIR\\README-$old.txt\""
   SECS="$SECS
-Section \"$4 $2\" sec$N
+Section \"$4 $2\" sec$N$rmold
   SetOutPath \"\$COMMONFILES64\\VST3\"
   RMDir /r \"\$COMMONFILES64\\VST3\\$1.vst3\"
   File /r \"$1\\$1.vst3\"

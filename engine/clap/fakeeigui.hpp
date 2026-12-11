@@ -1,6 +1,6 @@
-// Oberfläche der Kaskade 42, gezeichnet mit Cairo (drawTo): unter Linux im X11-Fenster (im Host eingebettet), auf dem Mac über cairo_cg.hpp/macview.mm,
+// Oberfläche der FakeEi MFC42, gezeichnet mit Cairo (drawTo): unter Linux im X11-Fenster (im Host eingebettet), auf dem Mac über cairo_cg.hpp/macview.mm,
 // unter Windows über cairo_win.hpp/winview.cpp.
-// Oben die gezeichnete Frontplatte (engine/tools/kaskade_panel.py, eigene Gestaltung) mit Zeigern, Leuchten und Tempoanzeige; darunter der Modellstreifen
+// Oben die gezeichnete Frontplatte (engine/tools/fakeei_panel.py, eigene Gestaltung) mit Zeigern, Leuchten und Tempoanzeige; darunter der Modellstreifen
 // (Aussteuerung der Filterzellen und des Ausgangs, LEVEL, OUTPUT, Zustand) und der Frequenzgang der Filter mit Ausgangs-EQ (Kleinsignal, ohne Modulation).
 #pragma once
 #ifndef TS_VERSION
@@ -25,20 +25,20 @@
 #include <string>
 #include <vector>
 #include <functional>
-#include "kaskade_params.hpp"
-#include "kaskadegeo_gen.h"
+#include "fakeei_params.hpp"
+#include "fakeeigeo_gen.h"
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
 #include "stb_image.h"
-#include "kaskadepanel_jpg.h"
+#include "fakeeipanel_jpg.h"
 #include "widgets.hpp"
 
-namespace ksgui {
-using namespace kaskade;
+namespace fegui {
+using namespace fakeei;
 constexpr double PI = 3.14159265358979323846;
 static const int KPARAM[KK_N] = {P_MCUT, P_MRES, P_MLEV, P_PAN, P_MINP, P_SCUT, P_SRES, P_SLEV, P_SINP, P_DEPTH, P_RATE, P_LRPH, P_ATT, P_DEC, P_SUS, P_REL, P_PHSPD, P_PHDEP, P_DISOUT, P_HIGH, P_LOW, P_MAIN};
-constexpr double FW = KSW, FH = KSH;
+constexpr double FW = FEW, FH = FEH;
 constexpr double STRIPU = 150;
 constexpr double PLOTU = 300;
 static const double TOTALH = FH + (STRIPU + PLOTU) * FW / tsw::UW;
@@ -46,7 +46,7 @@ constexpr double LV_X = 900, OUT_X = 1100, KN_Y = 62;   // LEVEL, OUTPUT im Mode
 constexpr int NF = 160;
 inline double freqAt(int i) { return 20 * std::pow(1000.0, (double)i / (NF - 1)); }
 // Anzeige der Firmware (Zustand vom Audiofaden): Tempo, Modulation 0 … 1, Taktphase, Spitzen (Zellen, Ausgang)
-struct Live { double tempo = 120, mod = 0, phase = 0, rate = 1; };
+struct Live { double tempo = 120, mod = 0, phase = 0, rate = 1; bool running = false; };
 
 #ifdef TS_OWNVIEW
 struct Gui : tsmac::Client {
@@ -67,7 +67,7 @@ struct Gui {
   double uscale() const { return (double)W / tsw::UW; }
   void toLower(double x, double y, double &lx, double &ly) const { double u = uscale(); lx = x / u; ly = (y - FH * scale()) / u; }
   void loadImg() {
-    if (!img) { int iw, ih, nch; unsigned char *px = stbi_load_from_memory(KSPANEL_JPG, (int)KSPANEL_JPG_LEN, &iw, &ih, &nch, 3);
+    if (!img) { int iw, ih, nch; unsigned char *px = stbi_load_from_memory(FEPANEL_JPG, (int)FEPANEL_JPG_LEN, &iw, &ih, &nch, 3);
       img = cairo_image_surface_create(CAIRO_FORMAT_RGB24, iw, ih); unsigned char *dst = cairo_image_surface_get_data(img); int stride = cairo_image_surface_get_stride(img);
       for (int y = 0; y < ih; y++) for (int x = 0; x < iw; x++) { unsigned char *s = px + (y * iw + x) * 3; unsigned char *t = dst + y * stride + x * 4; t[0] = s[2]; t[1] = s[1]; t[2] = s[0]; t[3] = 255; }
       cairo_surface_mark_dirty(img); stbi_image_free(px); }
@@ -113,14 +113,14 @@ struct Gui {
       case KL_LINK: return b(ip(P_LINK)); case KL_INV: return ip(P_INV) ? (ip(P_LINK) ? 1 : -1) : 0;
       case KL_LFO: return b(ip(P_MODE) == 1); case KL_ENV: return b(ip(P_MODE) == 2);
       case KL_TCUT: return b(ip(P_TCUT)); case KL_TRES: return b(ip(P_TRES)); case KL_TRIG: return b(ip(P_TRIG) || held == KB_TRIG);
-      case KL_TAP: return lv.phase < 0.12 ? 1 : 0;
+      case KL_TAP: return lv.running && lv.phase < 0.15 ? 1 : 0;   // blinkt im Takt, nur solange gerechnet wird
       case KL_B0: case KL_B1: case KL_B2: case KL_B3: case KL_B4: case KL_B5: return b(ip(P_BEAT) == i - KL_B0);
       case KL_TRIP: return b(ip(P_TRIP)); case KL_PHON: return b(ip(P_PHON)); case KL_DISON: return b(ip(P_DISON));
       case KL_WTRI: case KL_WSQR: case KL_WSAW: case KL_WRND: return b(ip(P_WAVE) == i - KL_WTRI);
       case KL_DMONO: return b(ip(P_DEST) == 0); case KL_DSTER: return b(ip(P_DEST) == 1);
       case KL_CRATE: case KL_CBPM: case KL_CHOST: return b(ip(P_CLK) == i - KL_CRATE);
       case KL_RST: case KL_RMONO: case KL_RBOTH: return b(ip(P_ROUTE) == i - KL_RST);
-      case KL_MOD: return ip(P_MODE) || lv.mod > 0.001 ? std::max(0.08, lv.mod) : 0;
+      case KL_MOD: return lv.running && (ip(P_MODE) || lv.mod > 0.001) ? std::max(0.08, lv.mod) : 0;
       case KL_PK: return pk[1] >= 0.99 ? 1 : 0;
       default: return 0; } }
 #ifndef TS_OWNVIEW
@@ -142,21 +142,21 @@ struct Gui {
     cairo_save(c); cairo_scale(c, s, s);
 #endif
     // Tasten: gedrückt (gehalten) dunkler; Schwebe-Rahmen
-    for (int b = 0; b < KB_N; b++) { const double *B = KSBTN[b]; double x0 = B[0] - B[2] / 2, y0 = B[1] - B[3] / 2;
+    for (int b = 0; b < KB_N; b++) { const double *B = FEBTN[b]; double x0 = B[0] - B[2] / 2, y0 = B[1] - B[3] / 2;
       if (held == b) { setrgb(c, 0x000000, 0.35); tsw::rrect(c, x0, y0, B[2], B[3], 3); cairo_fill(c); }
       if (hover == 100 + b) { setrgb(c, 0xffb347); cairo_set_line_width(c, 2); tsw::rrect(c, x0 - 3, y0 - 3, B[2] + 6, B[3] + 6, 5); cairo_stroke(c); } }
     // Leuchten: rot, gesperrte Wahl schwach
-    for (int i = 0; i < KL_N; i++) { double a = led(i); if (a == 0) continue; double x = KSLED[i][0], y = KSLED[i][1]; double k = a < 0 ? 0.3 : a;
+    for (int i = 0; i < KL_N; i++) { double a = led(i); if (a == 0) continue; double x = FELED[i][0], y = FELED[i][1]; double k = a < 0 ? 0.3 : a;
       cairo_new_path(c); cairo_arc(c, x, y, 3.8, 0, 2 * PI); cairo_set_source_rgba(c, 1, 0.25 + 0.2 * k, 0.12, 0.35 + 0.65 * k); cairo_fill(c);
       if (a > 0) { cairo_pattern_t *g = cairo_pattern_create_radial(x, y, 1, x, y, 12); cairo_pattern_add_color_stop_rgba(g, 0, 1, 0.3, 0.15, 0.55 * k); cairo_pattern_add_color_stop_rgba(g, 1, 1, 0.3, 0.15, 0);
         cairo_new_path(c); cairo_arc(c, x, y, 12, 0, 2 * PI); cairo_set_source(c, g); cairo_fill(c); cairo_pattern_destroy(g); } }
     // Tempoanzeige (wie das Gerät: BPM; bei freiem Takt die Rate in Hz)
-    { const double *D = KSDISP; char t[16]; if (ip(P_CLK) == 0) std::snprintf(t, sizeof t, lv.rate < 10 ? "%.2f" : "%.1f", lv.rate); else std::snprintf(t, sizeof t, "%.0f", lv.tempo);
+    { const double *D = FEDISP; char t[16]; if (ip(P_CLK) == 0) std::snprintf(t, sizeof t, lv.rate < 10 ? "%.2f" : "%.1f", lv.rate); else std::snprintf(t, sizeof t, "%.0f", lv.tempo);
       tsw::font(c, 26, true); cairo_text_extents_t e; cairo_text_extents(c, "888", &e); setrgb(c, 0xff3b1f, 0.10); cairo_move_to(c, D[0] + D[2] - 8 - e.x_advance, D[1] + D[3] - 9); cairo_show_text(c, "888");
       cairo_text_extents(c, t, &e); setrgb(c, 0xff4a26); cairo_move_to(c, D[0] + D[2] - 8 - e.x_advance, D[1] + D[3] - 9); cairo_show_text(c, t);
       tsw::font(c, 8, false); setrgb(c, 0xc0553a); cairo_move_to(c, D[0] + 5, D[1] + 11); cairo_show_text(c, ip(P_CLK) == 0 ? "Hz" : ip(P_CLK) == 2 ? "HOST" : "BPM"); }
     // Knöpfe: heller Zeiger
-    for (int i = 0; i < KK_N; i++) { const double *g = KSKNOB[i]; double a = (-150 + 300 * u01(i)) * PI / 180;
+    for (int i = 0; i < KK_N; i++) { const double *g = FEKNOB[i]; double a = (-150 + 300 * u01(i)) * PI / 180;
       cairo_save(c); cairo_translate(c, g[0], g[1]); cairo_rotate(c, a); cairo_set_line_cap(c, CAIRO_LINE_CAP_ROUND);
       setrgb(c, 0xf4f1e8); cairo_set_line_width(c, g[2] > 20 ? 3.5 : 3); cairo_move_to(c, 0, -g[2] * 0.25); cairo_line_to(c, 0, -g[2] * 0.86); cairo_stroke(c); cairo_restore(c);
       if (i == drag || i == hover) { setrgb(c, 0xffb347); cairo_set_line_width(c, 2.5); cairo_new_path(c); cairo_arc(c, g[0], g[1], g[2] + 5, 0, 2 * PI); cairo_stroke(c); } }
@@ -187,9 +187,9 @@ struct Gui {
     cairo_restore(c);
   }
   // ---- Treffer ----
-  int hitKnob(double px, double py) const { double s = scale(), x = px / s, y = py / s; for (int i = 0; i < KK_N; i++) { double dx = x - KSKNOB[i][0], dy = y - KSKNOB[i][1]; if (dx*dx + dy*dy <= KSKNOB[i][2] * KSKNOB[i][2] * 1.6) return i; }
+  int hitKnob(double px, double py) const { double s = scale(), x = px / s, y = py / s; for (int i = 0; i < KK_N; i++) { double dx = x - FEKNOB[i][0], dy = y - FEKNOB[i][1]; if (dx*dx + dy*dy <= FEKNOB[i][2] * FEKNOB[i][2] * 1.6) return i; }
     double lx, ly; toLower(px, py, lx, ly); { double dx = lx - LV_X, dy = ly - KN_Y; if (dx*dx + dy*dy <= 32 * 32) return 50; } { double dx = lx - OUT_X, dy = ly - KN_Y; if (dx*dx + dy*dy <= 32 * 32) return 51; } return -1; }
-  int hitBtn(double px, double py) const { double s = scale(), x = px / s, y = py / s; for (int b = 0; b < KB_N; b++) { const double *B = KSBTN[b]; if (std::fabs(x - B[0]) <= B[2] / 2 + 3 && std::fabs(y - B[1]) <= B[3] / 2 + 3) return 100 + b; } return -1; }
+  int hitBtn(double px, double py) const { double s = scale(), x = px / s, y = py / s; for (int b = 0; b < KB_N; b++) { const double *B = FEBTN[b]; if (std::fabs(x - B[0]) <= B[2] / 2 + 3 && std::fabs(y - B[1]) <= B[3] / 2 + 3) return 100 + b; } return -1; }
   void flip(int id) { setP(id, ip(id) ? 0 : 1); }
   // Tasten wie am Gerät (Anleitung): Polzahl nochmals drücken schaltet den Kanal ab; Mono 8 Pole und Stereo 4 Pole belegen dieselben Zellen – die zuletzt gewählte gilt
   void press(int b, double now) {
@@ -252,11 +252,11 @@ struct Gui {
   }
   std::string lastSig;
   std::string signature() { if (peaks) peaks(pk); if (live) live(lv); char b[900]; int n = 0; for (int i = 0; i < P_COUNT; i++) sapp(b, sizeof b, n, "%.4g|", getP(i));
-    sapp(b, sizeof b, n, "%d|%d|%d|%d|%.0f|%.0f|%.0f|%.0f|%d", drag, hover, held, W, pk[0] * 50, pk[1] * 50, lv.tempo * 10, lv.mod * 40, lv.phase < 0.12); std::string s(b, n); if (diag) s += diag(); return s; }
+    sapp(b, sizeof b, n, "%d|%d|%d|%d|%.0f|%.0f|%.0f|%.0f|%d", drag, hover, held, W, pk[0] * 50, pk[1] * 50, lv.tempo * 10, lv.mod * 40, lv.running && lv.phase < 0.15); std::string s(b, n); if (diag) s += diag(); return s; }
 #ifndef TS_OWNVIEW
   void gone() { if (xs) { cairo_surface_destroy(xs); xs = nullptr; } win = 0; }
   void pump() { if (!dpy) return; bool redraw = false; while (XPending(dpy)) { XEvent ev; XNextEvent(dpy, &ev); if (win && ev.type == DestroyNotify && ev.xdestroywindow.window == win) { gone(); continue; } if (win && ev.xany.window == win && handle(ev)) redraw = true; }
     if (!win) return; std::string sig = signature(); if (redraw || sig != lastSig) { lastSig = sig; draw(); } }
 #endif
 };
-} // namespace ksgui
+} // namespace fegui

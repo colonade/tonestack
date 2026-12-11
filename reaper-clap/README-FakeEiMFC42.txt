@@ -1,8 +1,8 @@
-Kaskade 42 Filter (after Akai MFC42) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.0
+FakeEi MFC42 Filter (after Akai MFC42) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
+Version 1.1
 
 Two formats, one engine
-  Kaskade_42.clap and Kaskade_42.vst3 contain the same code and sound
+  FakeEi_MFC42.clap and FakeEi_MFC42.vst3 contain the same code and sound
   identical. Use whichever your DAW prefers. CLAP is the native format, the
   VST3 is built from it with clap-wrapper (free-audio, MIT) and the VST3 SDK
   3.8 (Steinberg, MIT). A project saved with one format does not load its
@@ -16,14 +16,14 @@ Updating
   plugin file in place.
 
 Installation (CLAP)
-  mkdir -p ~/.clap && cp Kaskade_42.clap ~/.clap/
+  mkdir -p ~/.clap && cp FakeEi_MFC42.clap ~/.clap/
   In REAPER: Options > Preferences > Plug-ins > CLAP: add ~/.clap to the
   path if it is not there and press "Re-scan". The plugin then appears in
-  the FX browser under CLAP as "Kaskade 42 Filter (after Akai MFC42)".
+  the FX browser under CLAP as "FakeEi MFC42 Filter (after Akai MFC42)".
 
 Installation (VST3)
-  mkdir -p ~/.vst3 && cp -r Kaskade_42.vst3 ~/.vst3/
-  (Kaskade_42.vst3 is a folder - copy it as a whole.) Then "Re-scan".
+  mkdir -p ~/.vst3 && cp -r FakeEi_MFC42.vst3 ~/.vst3/
+  (FakeEi_MFC42.vst3 is a folder - copy it as a whole.) Then "Re-scan".
 
 What it is
   The analog filter module Akai MFC42 (1999), computed from the factory
@@ -129,4 +129,9 @@ Latency and CPU
   output) the plugin goes idle; any parameter change wakes it.
 
 Changes
-  1.0  First version.
+  1.1  Renamed from "Kaskade 42" (new plugin ID de.tonestack.fakeei-mfc42: projects saved with
+       1.0 do not load their settings into 1.1). TAP lamp blinks on the beat (quarter notes
+       with tempo or host clock) and only while audio is processed; the MOD lamp is dark when
+       idle. Drive meter counts only the filter cells in use. A saved state never restores
+       TRIGGER as held.
+  1.0  First version (as "Kaskade 42").

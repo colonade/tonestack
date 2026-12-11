@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-# Erzeugt web/tonestack/kaskade-42/index.html aus der Seite des Viereck 34: Kopf, Texte, Leiste, Hinweise und Prüftabelle werden ersetzt,
-# das Hauptskript kommt aus engine/tools/kaskade_web_main.js (Frontplatte mit Knöpfen, Tasten, Leuchten, Tempoanzeige; Diagramm; Voreinstellungen),
-# der Player wird auf Stereo umgestellt (kaskade-worklet.js, kaskade-render.js). Die Parameterliste kommt aus engine/src/kaskade_params.hpp.
+# Erzeugt web/tonestack/fakeei-mfc42/index.html aus der Seite des Viereck 34: Kopf, Texte, Leiste, Hinweise und Prüftabelle werden ersetzt,
+# das Hauptskript kommt aus engine/tools/fakeei_web_main.js (Frontplatte mit Knöpfen, Tasten, Leuchten, Tempoanzeige; Diagramm; Voreinstellungen),
+# der Player wird auf Stereo umgestellt (fakeei-worklet.js, fakeei-render.js). Die Parameterliste kommt aus engine/src/fakeei_params.hpp.
 # Danach den Rechenkern einbetten:
-#   python3 engine/tools/kaskade_web.py . && python3 engine/tools/embed_wasm.py .
+#   python3 engine/tools/fakeei_web.py . && python3 engine/tools/embed_wasm.py .
 # Ändert sich die Viereck-Seite, bricht das Skript an der ersten nicht mehr passenden Stelle ab (assert); dann die Ersetzung anpassen.
 import base64, json, os, re, sys
 R = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..', '..')
@@ -21,7 +21,7 @@ def line_starting(prefix):
     return hits[0]
 
 # ---- Parameter aus dem Kern ----
-hdr = open(os.path.join(R, 'engine/src/kaskade_params.hpp'), encoding='utf-8').read()
+hdr = open(os.path.join(R, 'engine/src/fakeei_params.hpp'), encoding='utf-8').read()
 names = {m.group(1): re.findall(r'"([^"]*)"', m.group(2)) for m in re.finditer(r'static const char \*(N_\w+)\[\] = \{([^}]*)\};', hdr)}
 body = hdr[hdr.index('static const PDef PD[P_COUNT] = {'):]
 body = body[body.index('{') + 1:body.index('};')]
@@ -32,33 +32,33 @@ for m in re.finditer(r'\{"([^"]*)", (-?[\d.]+), (-?[\d.]+), (-?[\d.]+), (\w+), (
     PD.append(d)
 enum = hdr[hdr.index('enum {') + 6:hdr.index('P_COUNT };')]
 assert len(PD) == len([x for x in enum.replace('\n', ' ').split(',') if x.strip()]), (len(PD), 'Parameterzahl')
-main = open(os.path.join(R, 'engine/tools/kaskade_web_main.js'), encoding='utf-8').read()
+main = open(os.path.join(R, 'engine/tools/fakeei_web_main.js'), encoding='utf-8').read()
 order = re.search(r"\[('MCUT'[^\]]*)\]\.forEach", main).group(1)
 keys = [k.strip().strip("'") for k in order.replace('\n', ' ').split(',')]
-assert keys == [x.strip()[2:] for x in enum.replace('\n', ' ').split(',') if x.strip()], 'Reihenfolge der Parameter in kaskade_web_main.js'
-geo = json.load(open(os.path.join(R, 'engine/gen/kaskadegeo.json')))
+assert keys == [x.strip()[2:] for x in enum.replace('\n', ' ').split(',') if x.strip()], 'Reihenfolge der Parameter in fakeei_web_main.js'
+geo = json.load(open(os.path.join(R, 'engine/gen/fakeeigeo.json')))
 main = main.replace('__PD__', json.dumps(PD, ensure_ascii=False, separators=(',', ':'))).replace('__GEO__', json.dumps(geo, separators=(',', ':')))
 
 # ---- Kopf ----
-rep('<title>Viereck 34</title>', '<title>Kaskade 42</title>')
+rep('<title>Viereck 34</title>', '<title>FakeEi MFC42</title>')
 rep(line_starting('<meta name="description" content="Viereck 34'),
-    '<meta name="description" content="Kaskade 42: Filtermodul nach dem Schaltplan des Akai MFC42 gerechnet: vier Zustandsvariablen-Filter mit SSM2164 als Mono- (2/4/8 Pole) und Stereokanal (2/4 Pole), '
+    '<meta name="description" content="FakeEi MFC42: Filtermodul nach dem Schaltplan des Akai MFC42 gerechnet: vier Zustandsvariablen-Filter mit SSM2164 als Mono- (2/4/8 Pole) und Stereokanal (2/4 Pole), '
     'Tiefpass, Hochpass, Bandpass, Kerbfilter, Resonanz bis zur Selbstoszillation, Groove-Modulator mit LFO, Hüllkurve und Tempo, Phaser, Distortion und EQ; mit Anhören eigener Audiodateien in Stereo.">')
-rep('viereck-34-192.png', 'kaskade-42-192.png'); rep('viereck-34-180.png', 'kaskade-42-180.png')
+rep('viereck-34-192.png', 'fakeei-mfc42-192.png'); rep('viereck-34-180.png', 'fakeei-mfc42-180.png')
 rep('.fbtn .fbdown{opacity:0;pointer-events:none}.fbtn.an .fbdown{opacity:1}',
     '.fbtn .fbdown{opacity:0;pointer-events:none}.fbtn.an .fbdown,.fbtn:active .fbdown{opacity:1}\n#drive .stg .sb::after{left:83.33%;margin-left:-1px}   /* Strich: Grenze der Operationsverstärker (Balken bis 120 %) */\n'
     '#drive{grid-template-columns:repeat(2,minmax(120px,1fr))}')
-rep('<h1>Viereck 34: Tilt-Klangregelung nach dem Quad 34</h1>', '<h1>Kaskade 42: Filtermodul nach dem Akai MFC42</h1>')
+rep('<h1>Viereck 34: Tilt-Klangregelung nach dem Quad 34</h1>', '<h1>FakeEi MFC42: Filtermodul nach dem Akai MFC42</h1>')
 rep(line_starting('  <p>Der Klangteil des Vorverstärkers Quad 34'),
     '  <p>Das analoge Filtermodul Akai MFC42 (1999) aus dem Werksschaltplan gerechnet: vier gleiche Zustandsvariablen-Filter mit SSM2164-VCAs, als Monokanal mit 2, 4 oder 8 Polen '
     'und als Stereokanal mit 2 oder 4 Polen, je Tiefpass, Hochpass, Bandpass oder Kerbfilter, mit Resonanz bis zur Selbstoszillation; dazu der Groove-Modulator (LFO mit vier Wellenformen '
     'oder Hüllkurve, nach Tempo oder frei), der Phaser mit LM13700, die Dioden-Distortion und der Ausgangs-EQ. Die Analogschaltung stammt aus dem Plan; die Kennlinien der Firmware '
     '(welcher Reglerwert welche Frequenz, welche Zeit) sind geschätzt, bis Messungen am Gerät vorliegen.</p>')
 # ---- Frontplatte ----
-jpg = base64.b64encode(open(os.path.join(R, 'engine/gen/kaskadepanel.jpg'), 'rb').read()).decode()
+jpg = base64.b64encode(open(os.path.join(R, 'engine/gen/fakeeipanel.jpg'), 'rb').read()).decode()
 old = line_starting('      <img src="data:image/jpeg;base64,')
 assert 'alt=' in old
-rep(old, '      <img src="data:image/jpeg;base64,' + jpg + '" alt="Frontplatte Kaskade 42" width="%d" height="%d">' % (geo['W'], geo['H']))
+rep(old, '      <img src="data:image/jpeg;base64,' + jpg + '" alt="Frontplatte FakeEi MFC42" width="%d" height="%d">' % (geo['W'], geo['H']))
 rep('<svg id="frontsvg" viewBox="0 0 1600 240"', '<svg id="frontsvg" viewBox="0 0 %d %d"' % (geo['W'], geo['H']))
 rep('.frontbox{position:relative;min-width:720px;line-height:0}', '.frontbox{position:relative;min-width:1000px;line-height:0}')
 rep(line_starting('  <div class="kipp" id="kipp"'),
@@ -129,11 +129,11 @@ a = out.index('<script>\n(() => {\nconst $ = id => document.getElementById(id);\
 b = out.index('})();\n\n(() => {\nconst $ = id => document.getElementById(id);\nconst A = {') + len('})();\n')
 out = out[:a] + '<script>\n' + main + out[b:]
 # ---- Player: Stereo ----
-rep('window.VRQ', 'window.KSQ', out.count('window.VRQ'))
-rep('function showPeaks() {}   // keine Aussteuerungsanzeige: der Equalizer ist linear', 'function showPeaks(p) { if (window.KSQ.peaks) window.KSQ.peaks(p); }   // Aussteuerung und Anzeige der Firmware')
-rep("await A.ctx.audioWorklet.addModule('viereck-worklet.js');", "await A.ctx.audioWorklet.addModule('kaskade-worklet.js');")
-rep("A.node = new AudioWorkletNode(A.ctx, 'viereck-34',", "A.node = new AudioWorkletNode(A.ctx, 'kaskade-42',")
-rep("w = new Worker('viereck-render.js')", "w = new Worker('kaskade-render.js')", 2)
+rep('window.VRQ', 'window.FEQ', out.count('window.VRQ'))
+rep('function showPeaks() {}   // keine Aussteuerungsanzeige: der Equalizer ist linear', 'function showPeaks(p) { if (window.FEQ.peaks) window.FEQ.peaks(p); }   // Aussteuerung und Anzeige der Firmware')
+rep("await A.ctx.audioWorklet.addModule('viereck-worklet.js');", "await A.ctx.audioWorklet.addModule('fakeei-worklet.js');")
+rep("A.node = new AudioWorkletNode(A.ctx, 'viereck-34',", "A.node = new AudioWorkletNode(A.ctx, 'fakeei-mfc42',")
+rep("w = new Worker('viereck-render.js')", "w = new Worker('fakeei-render.js')", 2)
 rep("prefill: Math.round(A.ctx.sampleRate * (0.06 + 2 * (A.ctx.baseLatency || 0.02))) }, [ch.port2]);", "prefill: Math.round(A.ctx.sampleRate * (0.06 + 2 * (A.ctx.baseLatency || 0.02))), lat: d.latency || 0 }, [ch.port2]);")
 a = out.index('function wav24(y, fs) {'); b = out.index('async function download() {')
 out = out[:a] + r'''function wav24(y, fs) {   // WAV, 2 Kanäle, 24 Bit PCM; y = [L, R]
@@ -145,7 +145,7 @@ out = out[:a] + r'''function wav24(y, fs) {   // WAV, 2 Kanäle, 24 Bit PCM; y =
 }
 async function renderThroughAmp(prm, onProgress) {
   const fs = A.ctx.sampleRate, xl = A.buf.getChannelData(0).slice(0), xr = A.buf.getChannelData(A.buf.numberOfChannels > 1 ? 1 : 0).slice(0);
-  let w; try { w = new Worker('kaskade-render.js'); } catch (e) { return renderMain(prm, fs, xl, xr, onProgress); }
+  let w; try { w = new Worker('fakeei-render.js'); } catch (e) { return renderMain(prm, fs, xl, xr, onProgress); }
   try { return await new Promise((res, rej) => { w.onerror = e => rej(new Error(e.message || 'Rechen-Thread')); w.onmessage = ev => { const d = ev.data || {};
       if (d.wasm === false) rej(new Error(d.error || 'WebAssembly')); if ('progress' in d) onProgress(d.progress); if (d.done) res(d.done); };
     w.postMessage({ params: prm, wasm: wasmBin().buffer.slice(0), fs, render: [xl.slice(0), xr.slice(0)] }); }); }
@@ -154,8 +154,8 @@ async function renderThroughAmp(prm, onProgress) {
 }
 // Ausweichweg ohne Rechen-Thread: derselbe Kern im Hauptthread, in Stücken (die Seite bleibt bedienbar), mit Latenzausgleich
 async function renderMain(prm, fs, xl, xr, onProgress) {
-  if (!globalThis.KSDSP) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'kaskade-worklet.js'; sc.onload = res; sc.onerror = () => rej(new Error('Rechenkern nicht ladbar')); document.head.appendChild(sc); });
-  const { KsWasm, imports } = globalThis.KSDSP, r = await WebAssembly.instantiate(wasmBin(), imports), eng = new KsWasm(r.instance || r, fs); eng.setTarget(prm);
+  if (!globalThis.FEDSP) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'fakeei-worklet.js'; sc.onload = res; sc.onerror = () => rej(new Error('Rechenkern nicht ladbar')); document.head.appendChild(sc); });
+  const { FeWasm, imports } = globalThis.FEDSP, r = await WebAssembly.instantiate(wasmBin(), imports), eng = new FeWasm(r.instance || r, fs); eng.setTarget(prm);
   const n = xl.length, yl = new Float32Array(n), yr = new Float32Array(n), lat = eng.lat, B = 4096, tl = new Float32Array(B), tr = new Float32Array(B);
   for (let p = 0, k = 0; p < n + lat; p += B, k++) { const e2 = Math.min(n + lat, p + B), len = e2 - p; for (let i = 0; i < len; i++) { tl[i] = p + i < n ? xl[p + i] : 0; tr[i] = p + i < n ? xr[p + i] : 0; }
     eng.process(tl, tr, len); for (let i = 0; i < len; i++) { const j = p + i - lat; if (j >= 0 && j < n) { yl[j] = tl[i]; yr[j] = tr[i]; } }
@@ -166,11 +166,11 @@ rep("const g = Math.pow(10, +$('avol').value / 20); let pk = 0; for (let i = 0; 
     "const g = Math.pow(10, +$('avol').value / 20); let pk = 0; for (const c of y) for (let i = 0; i < c.length; i++) { c[i] *= g; const a = Math.abs(c[i]); if (a > pk) pk = a; }")
 rep("let note = ''; if (pk > 0.999) { const k = 0.999 / pk; for (let i = 0; i < y.length; i++) y[i] *= k;",
     "let note = ''; if (pk > 0.999) { const k = 0.999 / pk; for (const c of y) for (let i = 0; i < c.length; i++) c[i] *= k;")
-rep("name = base + '-viereck-34.wav';", "name = base + '-kaskade-42.wav';")
+rep("name = base + '-viereck-34.wav';", "name = base + '-fakeei-mfc42.wav';")
 rep("st.textContent = `Gespeichert: ${name} (mono, 24 Bit,", "st.textContent = `Gespeichert: ${name} (stereo, 24 Bit,")
 for bad in ('viereck', 'Viereck', 'VRDSP', 'VrWasm', 'vr_', 'Quad 34', 'Quad-'):
     hits = [l[:100] for l in out.split('\n') if bad in l and 'base64' not in l]
     assert not hits, (bad, hits[:3])
-dst = os.path.join(R, 'web/tonestack/kaskade-42'); os.makedirs(dst, exist_ok=True)
+dst = os.path.join(R, 'web/tonestack/fakeei-mfc42'); os.makedirs(dst, exist_ok=True)
 open(os.path.join(dst, 'index.html'), 'w', encoding='utf-8').write(out)
 print('ok', len(out), 'Zeichen')

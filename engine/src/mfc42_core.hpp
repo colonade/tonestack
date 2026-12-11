@@ -248,6 +248,8 @@ struct Unit {
   void transport(bool ok, double tempo, double beat, bool play) { hostOK = ok; hostTempo = tempo; hostBeat = beat; hostPlay = play; hostT = 0; }
   void noteOn() { notes++; envSt = 1; }
   void noteOff() { if (notes > 0) notes--; }
+  // Phase für die TAP-Leuchte: Viertelnoten bei Takt nach Tempo oder Host, sonst der LFO-Umlauf (0 … 1)
+  double beatPhase() const { const double x = tgt.clk == 0 ? lfoPh : lfoPh * beatLen(tgt.beat, tgt.trip); return x - std::floor(x); }
   double clockHz() const { const Setting &s = tgt; if (s.clk == 0) return fw.rate_lo * std::pow(fw.rate_hi / fw.rate_lo, clamp01(s.rate)); return tempoNow / 60 / beatLen(s.beat, s.trip); }
   static double wave(double ph, int w, double r) { ph -= std::floor(ph); switch (w) { case 0: return ph < 0.5 ? 2 * ph : 2 - 2 * ph; case 1: return ph < 0.5 ? 1 : 0; case 2: return ph; default: return r; } }
   // Firmware-Takt (dt Sekunden seit dem letzten): LFO/Hüllkurve weiterrechnen, Steuerspannungen setzen
@@ -299,7 +301,9 @@ struct Unit {
     double m = xm; for (int i = 0; i < R.nm; i++) { cell[R.m[i]].step(m + nz * gauss(), o); m = o[km]; }
     double l = xl, r = xr; for (int i = 0; i < R.nl; i++) { cell[R.l[i]].step(l + nz * gauss(), o); l = o[ks]; }
     for (int i = 0; i < R.nr; i++) { cell[R.rr[i]].step(r + nz * gauss(), o); r = o[ks]; }
-    for (int i = 0; i < 4; i++) pk[0] = std::max(pk[0], std::max(std::fabs(cell[i].s[0]), std::fabs(cell[i].s[1])) / p.vsat);
+    // Aussteuerung nur der benutzten Zellen (eine abgeschaltete behält ihren letzten Zustand)
+    auto pkc = [&](int i) { pk[0] = std::max(pk[0], std::max(std::fabs(cell[i].s[0]), std::fabs(cell[i].s[1])) / p.vsat); };
+    for (int i = 0; i < R.nm; i++) pkc(R.m[i]); for (int i = 0; i < R.nl; i++) pkc(R.l[i]); for (int i = 0; i < R.nr; i++) pkc(R.rr[i]);
     // Mono: IC34A → IC13B (invertierend), IC34B/C → IC14A/B (invertierend); Stereo: IC35A/B → IC14A/B (invertierend)
     const double mm = -softLim(m * gMono, p.vsat);
     double sl = -softLim(mm * gPanL + l * gSt, p.vsat), sr = -softLim(mm * gPanR + r * gSt, p.vsat);

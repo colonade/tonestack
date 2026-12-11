@@ -1,7 +1,7 @@
 (() => {
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
-// ---------- Parameter wie im Plugin (engine/src/kaskade_params.hpp; kaskade_web.py prüft die Übereinstimmung) ----------
+// ---------- Parameter wie im Plugin (engine/src/fakeei_params.hpp; fakeei_web.py prüft die Übereinstimmung) ----------
 // k: 0 Zahl/Wahl, 1 Firmware-Regler 0 … 127, 2 Poti 0 … 10
 const PD = __PD__;
 const P = {}; ['MCUT','MRES','MLEV','PAN','MPOLE','MTYPE','SCUT','SRES','SLEV','SPOLE','STYPE','LINK','INV','MODE','WAVE','DEST','TCUT','TRES','DEPTH','RATE','LRPH','ATT','DEC','SUS','REL','TRIG',
@@ -12,26 +12,26 @@ const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
 function vclean(a) { a = Array.isArray(a) ? a : []; return PD.map((p, i) => { let v = +a[i]; if (!Number.isFinite(v)) v = DEF[i]; v = Math.max(p.lo, Math.min(p.hi, v));
   if (p.names || p.k === 1) v = Math.round(v); else if (p.k === 2) v = Math.round(v * 20) / 20; else if (i === P.TEMPO) v = Math.round(v * 10) / 10; else v = Math.round(v);
   if (i === P.CLK && v === 2) v = 1; if (i === P.TRIG) v = 0; return v; }); }
-let S; try { S = JSON.parse(localStorage.getItem('kaskade-42-v1') || 'null'); } catch (e) { S = null; }
+let S; try { S = JSON.parse(localStorage.getItem('fakeei-mfc42-v1') || 'null'); } catch (e) { S = null; }
 S = { v: vclean(isObj(S) ? S.v : null), showRef: !(isObj(S) && S.showRef === false) };
 let cmp = null;
-const save = () => { try { localStorage.setItem('kaskade-42-v1', JSON.stringify({ v: S.v, showRef: S.showRef })); } catch (e) {} };
+const save = () => { try { localStorage.setItem('fakeei-mfc42-v1', JSON.stringify({ v: S.v, showRef: S.showRef })); } catch (e) {} };
 const dec = (x, d) => x.toFixed(d).replace('.', ',');
 const fmt = (x, d = 1) => (x >= 0 ? '+' : '−') + dec(Math.abs(x), d);
 const fmtHz = f => f >= 1000 ? dec(f / 1000, f >= 10000 ? 1 : 2).replace(/,?0+$/, '') + ' kHz' : Math.round(f) + ' Hz';
 const fOf = v => 20 * Math.pow(1000, v / 127);   // geschätzte Kennlinie CUTOFF (mfc::Fw)
 const tOf = v => 0.002 * Math.pow(2500, v / 127);   // A/D/R (geschätzt)
 const live = { tempo: 120, mod: 0, phase: 0, rate: 1, pk: [0, 0] };
-window.KSQ = { current: () => S.v.slice(), snapshot: () => cmp ? cmp.slice() : null, onChange: null, peaks: null };
+window.FEQ = { current: () => S.v.slice(), snapshot: () => cmp ? cmp.slice() : null, onChange: null, peaks: null };
 
 // ---------- Rechenkern für das Diagramm (eigene WebAssembly-Instanz im Hauptthread) ----------
 const PX = { x: null };
 const wasmBin = () => { const b = $('wasmcore'); return Uint8Array.from(atob(b.textContent.trim()), c => c.charCodeAt(0)); };
 const F0 = 20, F1 = 20000, NP = 160, FREQS = Array.from({length: NP}, (_, i) => F0 * Math.pow(F1 / F0, i / (NP - 1)));
 function plotCurve(v, ch) {   // dB je Frequenz: Kanal 0 Mono, 1 Stereo (mit EQ), 2 nur EQ; null solange der Kern lädt
-  const x = PX.x; if (!x) return null; x.ks_defaults(); new Float64Array(x.memory.buffer, x.ks_target_buffer(), 64).set(v);
-  new Float64Array(x.memory.buffer, x.ks_freq_buffer(), NP).set(FREQS); x.ks_plot(NP, ch);
-  return Array.from(new Float64Array(x.memory.buffer, x.ks_resp_buffer(), NP)); }
+  const x = PX.x; if (!x) return null; x.fe_defaults(); new Float64Array(x.memory.buffer, x.fe_target_buffer(), 64).set(v);
+  new Float64Array(x.memory.buffer, x.fe_freq_buffer(), NP).set(FREQS); x.fe_plot(NP, ch);
+  return Array.from(new Float64Array(x.memory.buffer, x.fe_resp_buffer(), NP)); }
 setTimeout(async () => { try { const r = await WebAssembly.instantiate(wasmBin(), { wasi_snapshot_preview1: { fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0, proc_exit: () => {} } });
   const x = r.instance.exports; if (x._initialize) x._initialize(); PX.x = x; $('plotstatus').textContent = ''; render(); }
   catch (e) { $('plotstatus').textContent = 'Der Rechenkern (WebAssembly) lässt sich in diesem Browser nicht laden.'; } }, 30);
@@ -93,7 +93,7 @@ function render() {
   $('lgCmp').hidden = !cmp; $('unsnap').disabled = !cmp; $('alevel').value = String(v[P.LEVEL]);
   $('lgRef').textContent = v[P.ROUTE] === 2 ? 'Monokanal (bei „beide Kanäle“)' : 'Filter aus (nur EQ)';
   save();
-  if (window.KSQ.onChange) window.KSQ.onChange();
+  if (window.FEQ.onChange) window.FEQ.onChange();
 }
 const tip = $('tip');
 svg.addEventListener('pointermove', e => {
@@ -132,7 +132,7 @@ function fval(k) { const i = KP[k], v = S.v[i];
     case 'phspd': return `${v} (${dec(0.05 * Math.pow(200, v / 127), 2)} Hz)`;
     default: return PD[i].k === 2 ? dec(v, 2) : String(v); } }
 const KDEF = k => DEF[KP[k]];
-// Tasten wie im Plugin (kaskadegui.hpp): Polzahl nochmals drücken schaltet den Kanal ab; Mono 8 und Stereo 4 belegen dieselben Zellen – die zuletzt gewählte gilt
+// Tasten wie im Plugin (fakeeigui.hpp): Polzahl nochmals drücken schaltet den Kanal ab; Mono 8 und Stereo 4 belegen dieselben Zellen – die zuletzt gewählte gilt
 let taps = [], trigHeld = false;
 function press(b) { const v = S.v, flip = i => setV(i, v[i] ? 0 : 1);
   const mp = {mp2:1, mp4:2, mp8:3}[b], sp = {sp2:1, sp4:2}[b], mt = ['mlp', 'mhp', 'mbp', 'mnt'].indexOf(b), st = ['slp', 'shp', 'sbp', 'snt'].indexOf(b), bt = ['b0', 'b1', 'b2', 'b3', 'b4', 'b5'].indexOf(b);
@@ -154,7 +154,7 @@ function led(k) { const v = S.v, b = x => x ? 1 : 0;
   const mt = ['mlp', 'mhp', 'mbp', 'mnt'].indexOf(k), st = ['slp', 'shp', 'sbp', 'snt'].indexOf(k), bt = ['b0', 'b1', 'b2', 'b3', 'b4', 'b5'].indexOf(k), wv = ['wtri', 'wsqr', 'wsaw', 'wrnd'].indexOf(k), rt = ['rst', 'rmono', 'rboth'].indexOf(k), ck = ['crate', 'cbpm', 'chost'].indexOf(k);
   if (mt >= 0) return b(v[P.MTYPE] === mt); if (st >= 0) return b(v[P.STYPE] === st); if (bt >= 0) return b(v[P.BEAT] === bt); if (wv >= 0) return b(v[P.WAVE] === wv); if (rt >= 0) return b(v[P.ROUTE] === rt); if (ck >= 0) return b(v[P.CLK] === ck);
   switch (k) { case 'link': return b(v[P.LINK]); case 'inv': return v[P.INV] ? (v[P.LINK] ? 1 : -1) : 0; case 'lfo': return b(v[P.MODE] === 1); case 'env': return b(v[P.MODE] === 2);
-    case 'tcut': return b(v[P.TCUT]); case 'tres': return b(v[P.TRES]); case 'trig': return b(trigHeld); case 'tap': return live.playing && live.phase < 0.12 ? 1 : 0;
+    case 'tcut': return b(v[P.TCUT]); case 'tres': return b(v[P.TRES]); case 'trig': return b(trigHeld); case 'tap': return live.playing && tapPhase() < 0.15 ? 1 : 0;
     case 'trip': return b(v[P.TRIP]); case 'phon': return b(v[P.PHON]); case 'dison': return b(v[P.DISON]); case 'dmono': return b(v[P.DEST] === 0); case 'dster': return b(v[P.DEST] === 1);
     case 'mod': return live.playing && (v[P.MODE] || live.mod > 0.001) ? Math.max(0.1, live.mod) : 0; case 'pk': return live.pk[1] >= 0.99 ? 1 : 0; default: return 0; } }
 const btnOn = k => { const l = led(k); return l > 0; };
@@ -212,11 +212,14 @@ for (const r of ROWS) {
   const sv = el('svg', {viewBox:`${r.x0} ${Y0} ${r.w} ${HH}`, role:'group', 'aria-label':`Frontplatte, ${r.name}`, preserveAspectRatio:'none'}, box);
   makeView(box, sv, [r.x0, r.x0 + r.w]);
 }
+function setLed(l, a) { const k = a < 0 ? 0.3 : a; for (const o of FLED[l]) { o.lamp.setAttribute('fill', a === 0 ? '#46201a' : `rgba(255,${Math.round(64 + 51 * k)},30,${(0.35 + 0.65 * k).toFixed(2)})`); o.glow.setAttribute('opacity', a > 0 ? (0.3 * k).toFixed(2) : '0'); } }
+// ohne Meldung seit 0,5 s gilt die Wiedergabe als beendet (auch wenn nach dem Stopp noch eine Meldung nachkam): dann alle Leuchten neu, Takt anhalten
+let tapLast = -1; function updTap() { if (live.playing && performance.now() - live.t > 500) { live.playing = false; live.mod = 0; clearInterval(tapTimer); tapTimer = 0; updLive(); return; } const a = led('tap'); if (a !== tapLast) { tapLast = a; setLed('tap', a); } }
 function updLive() {
-  for (const l in FLED) { const a = led(l), k = a < 0 ? 0.3 : a; for (const o of FLED[l]) { o.lamp.setAttribute('fill', a === 0 ? '#46201a' : `rgba(255,${Math.round(64 + 51 * k)},30,${(0.35 + 0.65 * k).toFixed(2)})`); o.glow.setAttribute('opacity', a > 0 ? (0.3 * k).toFixed(2) : '0'); } }
+  for (const l in FLED) setLed(l, led(l)); tapLast = led('tap');
   const v = S.v, txt = v[P.CLK] === 0 ? (live.rateF < 10 ? dec(live.rateF, 2) : dec(live.rateF, 1)) : String(Math.round(v[P.TEMPO])), unit = v[P.CLK] === 0 ? 'Hz' : 'BPM';
   for (const d of FDISP) { d.t.textContent = txt; d.u.textContent = unit; }
-  if (window.KSQ.meters) window.KSQ.meters(live.pk);
+  if (window.FEQ.meters) window.FEQ.meters(live.pk);
 }
 function updFront() {
   for (const k in FPTR) { const g = KNOB[k]; for (const ln of FPTR[k]) { ln.setAttribute('transform', `rotate(${ang(k)} ${g.x} ${g.y})`); ln._g.setAttribute('aria-valuetext', fval(k)); } }
@@ -224,7 +227,13 @@ function updFront() {
   live.rateF = S.v[P.CLK] === 0 ? 0.05 * Math.pow(400, S.v[P.RATE] / 127) : S.v[P.TEMPO] / 60;
   updLive();
 }
-window.KSQ.peaks = p => { if (!p) { live.playing = false; live.pk = [0, 0]; live.mod = 0; updLive(); return; } live.playing = true; live.pk = [p[0], p[1]]; live.tempo = p[2]; live.mod = p[3]; live.phase = p[4]; live.rate = p[5]; updLive(); };
+// Die Meldungen kommen nur etwa alle 80 ms: die Phase der TAP-Leuchte bis zur nächsten Meldung mit dem Tempo fortschreiben (Viertel bzw. LFO-Rate)
+function tapPhase() { const dt = (performance.now() - (live.t || 0)) / 1000, hz = S.v[P.CLK] === 0 ? live.rate : live.tempo / 60, x = live.phase + Math.min(0.5, dt) * hz; return x - Math.floor(x); }
+let tapTimer = 0;
+window.FEQ.peaks = p => { if (!p) { live.playing = false; live.pk = [0, 0]; live.mod = 0; clearInterval(tapTimer); tapTimer = 0; updLive(); return; }
+  live.playing = true; live.pk = [p[0], p[1]]; live.tempo = p[2]; live.mod = p[3]; live.phase = p[4]; live.rate = p[5]; live.t = performance.now();
+  if (!tapTimer) tapTimer = setInterval(updTap, 30);
+  updLive(); };
 
 // ---------- Leiste, Einstellungen ----------
 { const sel = $('alevel'); for (let d = 30; d >= 0; d -= 2) { const o = document.createElement('option'); o.value = String(d); o.textContent = '+' + d + ' dBu' + (d === 16 ? ' (Grundstellung)' : ''); sel.appendChild(o); }
@@ -235,7 +244,7 @@ $('pFlat').onclick = () => { S.v[P.MPOLE] = 0; S.v[P.SPOLE] = 0; S.v[P.MODE] = 0
 $('snap').onclick = () => { cmp = S.v.slice(); render(); };
 $('unsnap').onclick = () => { cmp = null; render(); };
 // Voreinstellungen mit Namen (im Browser)
-const PKEY = 'kaskade-42-presets';
+const PKEY = 'fakeei-mfc42-presets';
 let PRESETS; try { PRESETS = JSON.parse(localStorage.getItem(PKEY) || '[]'); if (!Array.isArray(PRESETS)) PRESETS = []; PRESETS = PRESETS.filter(q => q && typeof q === 'object' && typeof q.name === 'string' && q.name.trim() && Array.isArray(q.v)); } catch (e) { PRESETS = []; }
 const psave = () => { try { localStorage.setItem(PKEY, JSON.stringify(PRESETS)); } catch (e) { $('pstatus').textContent = 'Speichern im Browser nicht möglich (Speicher voll oder gesperrt).'; } };
 const pstate = () => ({ v: S.v.slice() });
@@ -250,8 +259,8 @@ $('psave').onclick = () => { const cur = $('preset').value === '' ? null : PRESE
   PRESETS.sort((a, b) => a.name.localeCompare(b.name, 'de')); psave(); plist(name); $('pstatus').textContent = `„${name}“ gespeichert.`; };
 $('pupd').onclick = () => { const q = PRESETS[+$('preset').value]; if (!q) return; Object.assign(q, pstate()); psave(); $('pstatus').textContent = `„${q.name}“ überschrieben.`; };
 $('pdel').onclick = () => { const i = +$('preset').value, q = PRESETS[i]; if (!q || !confirm(`„${q.name}“ löschen?`)) return; PRESETS.splice(i, 1); psave(); plist(''); $('pstatus').textContent = `„${q.name}“ gelöscht.`; };
-$('pexp').onclick = () => { const blob = new Blob([JSON.stringify({ format: 'kaskade-42-presets', version: 1, presets: PRESETS }, null, 1)], { type: 'application/json' }), url = URL.createObjectURL(blob), a = document.createElement('a');
-  a.href = url; a.download = 'kaskade-42-voreinstellungen.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
+$('pexp').onclick = () => { const blob = new Blob([JSON.stringify({ format: 'fakeei-mfc42-presets', version: 1, presets: PRESETS }, null, 1)], { type: 'application/json' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = 'fakeei-mfc42-voreinstellungen.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
 $('pimp').onclick = () => $('pfile').click();
 $('pfile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   if (f.size > 5e6) { $('pstatus').textContent = 'Datei zu groß für Voreinstellungen (über 5 MB).'; return; }
@@ -262,7 +271,7 @@ $('pfile').onchange = async e => { const f = e.target.files[0]; e.target.value =
   } catch (err) { $('pstatus').textContent = 'Import nicht möglich: ' + (err && err.message ? err.message : 'Datei nicht lesbar.'); } };
 plist('');
 // Aussteuerung in der Leiste
-window.KSQ.meters = pk => { const rows = document.querySelectorAll('#drive .stg');
+window.FEQ.meters = pk => { const rows = document.querySelectorAll('#drive .stg');
   rows.forEach((r, k) => { const a = Math.min(1.2, pk[k] || 0), i = r.querySelector('i'), sv = r.querySelector('.sv'); const w = (Math.min(1, a / 1.2) * 100).toFixed(1) + '%'; if (i.style.width !== w) i.style.width = w;
     const over = a >= 0.99; i.classList.toggle('over', over); sv.classList.toggle('over', over); const t = a < 0.001 ? '–' : Math.round(a * 100) + ' %'; if (sv.textContent !== t) sv.textContent = t; }); };
 render();

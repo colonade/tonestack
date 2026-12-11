@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-# Zeichnet die Frontplatte der Kaskade 42 (Filtermodul nach dem Schaltplan des Akai MFC42: Mono- und Stereokanal mit vier Zustandsvariablen-Zellen,
+# Zeichnet die Frontplatte der FakeEi MFC42 (Filtermodul nach dem Schaltplan des Akai MFC42: Mono- und Stereokanal mit vier Zustandsvariablen-Zellen,
 # Groove-Modulator, Phaser, Distortion, Ausgangs-EQ). Eigene Gestaltung: kein Foto, kein Logo, keine Nachbildung der Akai-Frontplatte.
-# Schreibt engine/gen/kaskadepanel.jpg (ohne Zeiger, Leuchten und Anzeige), kaskadegeo.json, kaskadepanel_jpg.h, kaskadegeo_gen.h
-# (Lage aller Knöpfe, Tasten und Leuchten mit Aufzählungen für die Oberfläche) und die Seitensymbole web/tonestack/assets/icons/kaskade-42-*.png
-#   python3 engine/tools/kaskade_panel.py [repo]
+# Schreibt engine/gen/fakeeipanel.jpg (ohne Zeiger, Leuchten und Anzeige), fakeeigeo.json, fakeeipanel_jpg.h, fakeeigeo_gen.h
+# (Lage aller Knöpfe, Tasten und Leuchten mit Aufzählungen für die Oberfläche) und die Seitensymbole web/tonestack/assets/icons/fakeei-mfc42-*.png
+#   python3 engine/tools/fakeei_panel.py [repo]
 import json, os, sys, math
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 R = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..', '..')
@@ -66,7 +66,7 @@ def draw():
     def ltext(x, y, t, px=11, f=FN, col=DIM):
         d.text((x * S, y * S), t, font=font(px, f), fill=col)
     # Titel
-    ctext(110, 62, 'KASKADE 42', 25, FB, INK); d.line([(36 * S, 96 * S), (184 * S, 96 * S)], fill=ACC, width=2 * S)
+    ctext(110, 64, 'FakeEi MFC42', 21, FB, INK); d.line([(36 * S, 96 * S), (184 * S, 96 * S)], fill=ACC, width=2 * S)
     ctext(110, 104, 'analog filter module', 11.5, FN, DIM); ctext(110, 128, 'circuit model after the', 10.5, FN, DIM); ctext(110, 143, 'Akai MFC42', 10.5, FN, DIM)
     ctext(110, 166, 'own design', 9.5, FN, DIM)
     ctext(116, Y3 - 52, 'INPUT ROUTING', 10, FB, INK); ltext(76, Y3 - 22, 'ST', 8.5); ltext(104, Y3 - 22, 'MONO', 8.5); ltext(134, Y3 - 22, 'BOTH', 8.5)
@@ -130,29 +130,29 @@ def draw():
 def cname(k): return k.upper()
 def main():
     im = draw().resize((W, H), Image.LANCZOS)
-    os.makedirs(GEN, exist_ok=True); jp = os.path.join(GEN, 'kaskadepanel.jpg'); im.save(jp, quality=90)
+    os.makedirs(GEN, exist_ok=True); jp = os.path.join(GEN, 'fakeeipanel.jpg'); im.save(jp, quality=90)
     geo = {'W': W, 'H': H, 'knobs': [{'k': k, 'x': x, 'y': y, 'r': r, 'kind': kind} for k, x, y, r, _, kind in KNOBS], 'buttons': [{'k': k, 'x': x, 'y': y, 'w': w, 'h': BH} for k, x, y, w, _ in BTNS],
            'leds': [{'k': k, 'x': x, 'y': y} for k, x, y, _ in LEDS], 'disp': DISP}
-    json.dump(geo, open(os.path.join(GEN, 'kaskadegeo.json'), 'w'))
+    json.dump(geo, open(os.path.join(GEN, 'fakeeigeo.json'), 'w'))
     data = open(jp, 'rb').read()
-    with open(os.path.join(GEN, 'kaskadepanel_jpg.h'), 'w') as f:
-        f.write('// erzeugt von engine/tools/kaskade_panel.py: gezeichnete Frontplatte Kaskade 42 (JPEG)\nstatic const unsigned char KSPANEL_JPG[] = {\n')
+    with open(os.path.join(GEN, 'fakeeipanel_jpg.h'), 'w') as f:
+        f.write('// erzeugt von engine/tools/fakeei_panel.py: gezeichnete Frontplatte FakeEi MFC42 (JPEG)\nstatic const unsigned char FEPANEL_JPG[] = {\n')
         for i in range(0, len(data), 24): f.write(','.join(str(b) for b in data[i:i + 24]) + ',\n')
-        f.write('};\nstatic const unsigned int KSPANEL_JPG_LEN = %d;\n' % len(data))
-    with open(os.path.join(GEN, 'kaskadegeo_gen.h'), 'w') as f:
-        f.write('// erzeugt von engine/tools/kaskade_panel.py: Lage der Bedienelemente auf kaskadepanel.jpg (Bildpunkte)\n')
-        f.write('static const int KSW = %d, KSH = %d;\n' % (W, H))
+        f.write('};\nstatic const unsigned int FEPANEL_JPG_LEN = %d;\n' % len(data))
+    with open(os.path.join(GEN, 'fakeeigeo_gen.h'), 'w') as f:
+        f.write('// erzeugt von engine/tools/fakeei_panel.py: Lage der Bedienelemente auf fakeeipanel.jpg (Bildpunkte)\n')
+        f.write('static const int FEW = %d, FEH = %d;\n' % (W, H))
         f.write('enum KsKnob { %s, KK_N };\n' % ', '.join('KK_' + cname(k) for k, *_ in KNOBS))
-        f.write('static const double KSKNOB[KK_N][3] = {%s};   // Mitte x, y, Radius\n' % ', '.join('{%d, %d, %d}' % (x, y, r) for _, x, y, r, *_ in KNOBS))
+        f.write('static const double FEKNOB[KK_N][3] = {%s};   // Mitte x, y, Radius\n' % ', '.join('{%d, %d, %d}' % (x, y, r) for _, x, y, r, *_ in KNOBS))
         f.write('enum KsBtn { %s, KB_N };\n' % ', '.join('KB_' + cname(k) for k, *_ in BTNS))
-        f.write('static const double KSBTN[KB_N][4] = {%s};   // Mitte x, y, Breite, Höhe\n' % ', '.join('{%d, %d, %d, %d}' % (x, y, w, BH) for _, x, y, w, _ in BTNS))
+        f.write('static const double FEBTN[KB_N][4] = {%s};   // Mitte x, y, Breite, Höhe\n' % ', '.join('{%d, %d, %d, %d}' % (x, y, w, BH) for _, x, y, w, _ in BTNS))
         f.write('enum KsLed { %s, KL_N };\n' % ', '.join('KL_' + cname(k) for k, *_ in LEDS))
-        f.write('static const double KSLED[KL_N][2] = {%s};   // Mitte x, y\n' % ', '.join('{%g, %g}' % (x, y) for _, x, y, _ in LEDS))
-        f.write('static const double KSDISP[4] = {%d, %d, %d, %d};   // Tempoanzeige x, y, Breite, Höhe\n' % DISP)
+        f.write('static const double FELED[KL_N][2] = {%s};   // Mitte x, y\n' % ', '.join('{%g, %g}' % (x, y) for _, x, y, _ in LEDS))
+        f.write('static const double FEDISP[4] = {%d, %d, %d, %d};   // Tempoanzeige x, y, Breite, Höhe\n' % DISP)
     crop = im.crop((200, 24, 610, 324)).resize((300, 220), Image.LANCZOS)
     ICO = os.path.join(R, 'web', 'tonestack', 'assets', 'icons'); os.makedirs(ICO, exist_ok=True)
     sq = Image.new('RGB', (300, 300), PANEL); sq.paste(crop, (0, 40))
-    for n in (180, 192, 512): sq.resize((n, n), Image.LANCZOS).save(os.path.join(ICO, 'kaskade-42-%d.png' % n), optimize=True)
-    m = Image.new('RGB', (512, 512), PANEL); m.paste(sq.resize((410, 410), Image.LANCZOS), (51, 51)); m.save(os.path.join(ICO, 'kaskade-42-maskable-512.png'), optimize=True)
+    for n in (180, 192, 512): sq.resize((n, n), Image.LANCZOS).save(os.path.join(ICO, 'fakeei-mfc42-%d.png' % n), optimize=True)
+    m = Image.new('RGB', (512, 512), PANEL); m.paste(sq.resize((410, 410), Image.LANCZOS), (51, 51)); m.save(os.path.join(ICO, 'fakeei-mfc42-maskable-512.png'), optimize=True)
     print('ok', len(data), 'Bytes')
 main()

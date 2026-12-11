@@ -7,8 +7,8 @@
 //  eq:      Baxandall flach, Anhebung/Absenkung in der richtigen Richtung
 //  phaser:  Allpässe (Kleinsignal) und Kerbe der Mischung
 //  geraet:  Durchgang, Pegel, Rechenzeit
-//  wav:     build/mfc42test wav datei.f32 – fester Ablauf (Parameter wie im Plugin) als Vergleich für den WebAssembly-Kern (tests/kaskadewasm.js)
-#include "kaskade_params.hpp"
+//  wav:     build/mfc42test wav datei.f32 – fester Ablauf (Parameter wie im Plugin) als Vergleich für den WebAssembly-Kern (tests/fakeeiwasm.js)
+#include "fakeei_params.hpp"
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -139,20 +139,20 @@ static void testRobust() { std::printf("[robust] 300 Zufallseinstellungen, Einga
       for (int i = 0; i < 4096; i++) { if (!std::isfinite(l[i]) || !std::isfinite(r[i])) bad++; mx = std::max(mx, (double)std::max(std::fabs(l[i]), std::fabs(r[i]))); } } }
   std::printf("  nicht endlich: %d, größter Ausgang %.2f (Grenze der Operationsverstärker %.2f)\n", bad, mx, Parts().vsat / 6.93); chk(bad == 0, "NaN/Inf"); chk(mx <= Parts().vsat / 6.93 + 1e-6, "Ausgang über der Grenze"); }
 
-// Fester Ablauf für den Vergleich mit WebAssembly: Parameter (kaskade_params.hpp) → settingOf, 48 kHz, Blöcke zu 128, 2 s Sinus-Gleitton links, Kosinus rechts,
+// Fester Ablauf für den Vergleich mit WebAssembly: Parameter (fakeei_params.hpp) → settingOf, 48 kHz, Blöcke zu 128, 2 s Sinus-Gleitton links, Kosinus rechts,
 // nach 1 s andere Einstellung. Ausgabe: L und R abwechselnd als float32
-static double wavP(int i, int phase) { double v = kaskade::PD[i].def;
-  switch (i) { case kaskade::P_SPOLE: return 2; case kaskade::P_MPOLE: return 1; case kaskade::P_MTYPE: return 2; case kaskade::P_ROUTE: return 2; case kaskade::P_SCUT: return phase ? 70 : 85; case kaskade::P_SRES: return 60;
-    case kaskade::P_MODE: return 1; case kaskade::P_CLK: return 1; case kaskade::P_LRPH: return 64; case kaskade::P_PHON: return phase; case kaskade::P_DISON: return phase; case kaskade::P_MRES: return 40; default: return v; } }
-static int wavOut(const char *path) { mfc::Unit u; u.vin = kaskade::vinOf(16); u.init(48000, 2, mfc::Parts(), kaskade::settingOf([](int i) { return wavP(i, 0); }));
+static double wavP(int i, int phase) { double v = fakeei::PD[i].def;
+  switch (i) { case fakeei::P_SPOLE: return 2; case fakeei::P_MPOLE: return 1; case fakeei::P_MTYPE: return 2; case fakeei::P_ROUTE: return 2; case fakeei::P_SCUT: return phase ? 70 : 85; case fakeei::P_SRES: return 60;
+    case fakeei::P_MODE: return 1; case fakeei::P_CLK: return 1; case fakeei::P_LRPH: return 64; case fakeei::P_PHON: return phase; case fakeei::P_DISON: return phase; case fakeei::P_MRES: return 40; default: return v; } }
+static int wavOut(const char *path) { mfc::Unit u; u.vin = fakeei::vinOf(16); u.init(48000, 2, mfc::Parts(), fakeei::settingOf([](int i) { return wavP(i, 0); }));
   const int FS = 48000, N = 2 * FS, B = 128; std::vector<float> out(2 * N); std::vector<float> l(B), r(B); double ph = 0;
-  for (int p = 0; p < N; p += B) { if (p == FS) u.setTarget(kaskade::settingOf([](int i) { return wavP(i, 1); }));
+  for (int p = 0; p < N; p += B) { if (p == FS) u.setTarget(fakeei::settingOf([](int i) { return wavP(i, 1); }));
     for (int i = 0; i < B; i++) { const double f = 60 * std::pow(100.0, (p + i) / (double)N); ph += 2 * PI * f / FS; l[i] = (float)(0.4 * std::sin(ph)); r[i] = (float)(0.4 * std::cos(ph)); }
     u.process(l.data(), r.data(), B); for (int i = 0; i < B; i++) { out[2 * (p + i)] = l[i]; out[2 * (p + i) + 1] = r[i]; } }
   FILE *f = std::fopen(path, "wb"); if (!f) return 2; std::fwrite(out.data(), sizeof(float), out.size(), f); std::fclose(f); std::printf("%s: %d Abtastwerte stereo\n", path, N); return 0; }
 
-// Frequenzgang der Grundstellung wie ks_plot (Stereo, mit EQ) bei 1 kHz und 20 kHz, als Vergleich für tests/kaskadewasm.js
-static int plotOut() { mfc::Setting s = kaskade::settingOf([](int i) { return kaskade::PD[i].def; }); mfc::Parts v; mfc::Fw fw; const double e0 = std::abs(mfc::Eq::resp(v, 0.5, 0.5, 1000));
+// Frequenzgang der Grundstellung wie fe_plot (Stereo, mit EQ) bei 1 kHz und 20 kHz, als Vergleich für tests/fakeeiwasm.js
+static int plotOut() { mfc::Setting s = fakeei::settingOf([](int i) { return fakeei::PD[i].def; }); mfc::Parts v; mfc::Fw fw; const double e0 = std::abs(mfc::Eq::resp(v, 0.5, 0.5, 1000));
   double r[2]; const double fq[2] = {1000, 20000}; for (int k = 0; k < 2; k++) r[k] = 20 * std::log10(std::abs(mfc::Eq::resp(v, s.hi, s.lo, fq[k])) / e0 * std::abs(mfc::response(v, fw, s, 1, fq[k])) + 1e-30);
   std::printf("%.4f,%.4f\n", r[0], r[1]); return 0; }
 int main(int argc, char **argv) { if (argc > 2 && std::strcmp(argv[1], "wav") == 0) return wavOut(argv[2]); if (argc > 1 && std::strcmp(argv[1], "plot") == 0) return plotOut(); const bool q = argc > 1 && std::strcmp(argv[1], "q") == 0;
