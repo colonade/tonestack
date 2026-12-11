@@ -50,6 +50,11 @@ jeder vorher mit einem eigenen Prüfprogramm nachgewiesen und nach der Korrektur
   Jetzt hostT = Abstand des Abtastwerts vom Blockanfang; gemessener Fehler 0.
 - Bekannt und belassen: EQ-Neuaufbau im Audio-Thread, Mutex der Oberflächen-Ereignisse im Audio-Thread (wie bei allen Plugins), Unit::noteOn/noteOff ohne
   Noteneingang (für später), Worklet ohne Rechen-Thread legt je Block Ansichten an (nur sehr alte Browser).
+- Release geprüft: CI grün (Veröffentlichen erst im vierten Anlauf: Sigstore-Attestierung zweimal mit „502 Bad Gateway“, Job neu gestartet);
+  Release …_svt3pro-1.2_fakeei-1.2 mit 102 Dateien, Größe und Prüfsumme jeder Datei gegen die API und SHA256SUMS-*.txt; dist/ aktualisiert,
+  verify 204 „identisch“; Prüfbilder mac-/win-fakeei.png angesehen (Windows: Fassung 1.2).
+- Danach: unabhängige Prüfung des Resonanz-Teils (eigener Prüfer mit /engineering:code-review, Bericht mit Messprogrammen); weitere Prüfungen
+  (Phaser, Distortion, Ein-/Ausgang, Firmware, Rahmen/Web) und Recherche zum Original laufen, Umsetzung gesammelt als 1.3.
 
 ## FakeEi MFC42 1.1: Kaskade 42 umbenannt, Code-Review umgesetzt (2026-12-11, DEB 1.19246-1, Web 2026-12-11-1)
 - Name auf Wunsch „FakeEi MFC42“ (Schema wie AmpFett SVT-3PRO): Plugin FakeEi_MFC42 (CLAP/VST3/AU), Kennung de.tonestack.fakeei-mfc42, AU-Kennung FEMC,
