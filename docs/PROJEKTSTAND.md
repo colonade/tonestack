@@ -37,6 +37,20 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
+## FakeEi MFC42 1.2: zweites Code-Review über das ganze Plugin (2026-12-11, DEB 1.19247-1, Web 2026-12-11-2)
+Geprüft: Rechenkern mfc42_core.hpp, Plugin, Oberfläche, Parameter, WebAssembly-Schnittstelle, Seite (Hauptskript, Worklet, Rechen-Thread). Vier Befunde,
+jeder vorher mit einem eigenen Prüfprogramm nachgewiesen und nach der Korrektur erneut gemessen:
+- Anzeige im Plugin bei freiem Takt (CLOCK = RATE): die Rate kam vom Audio-Teil und stand nicht in der Signatur fürs Neuzeichnen; nach dem Drehen an RATE blieb
+  der alte Wert stehen. Jetzt RATE und TEMPO aus den Reglern (fegui::Gui::rateHz wie Unit::clockHz, 0,05 … 20 Hz geprüft), nur das Host-Tempo vom Audio-Teil.
+- Seite: mit der Umbenennung waren gespeicherte Einstellung und Voreinstellungen im Browser weg (Schlüssel kaskade-42-v1/-presets). Jetzt werden sie übernommen,
+  solange unter fakeei-mfc42-v1/-presets nichts steht (Playwright: alt → übernommen, neu → neu gilt, leer → Grundstellung).
+- TRIGGER per Automation, im selben Block gedrückt und losgelassen, ging verloren (Parameter gelten je Block): jetzt merkt sich das Plugin den Druck
+  (trigPulse → Unit::trigger). Messung: vorher −81,5 dB (keine Wirkung), nachher −14,8 dB.
+- Host-Takt: die Songposition galt für den Blockanfang, der Firmware-Takt fällt aber irgendwo im Block; LFO-Phase bis 0,94 ms versetzt, je Block anders.
+  Jetzt hostT = Abstand des Abtastwerts vom Blockanfang; gemessener Fehler 0.
+- Bekannt und belassen: EQ-Neuaufbau im Audio-Thread, Mutex der Oberflächen-Ereignisse im Audio-Thread (wie bei allen Plugins), Unit::noteOn/noteOff ohne
+  Noteneingang (für später), Worklet ohne Rechen-Thread legt je Block Ansichten an (nur sehr alte Browser).
+
 ## FakeEi MFC42 1.1: Kaskade 42 umbenannt, Code-Review umgesetzt (2026-12-11, DEB 1.19246-1, Web 2026-12-11-1)
 - Name auf Wunsch „FakeEi MFC42“ (Schema wie AmpFett SVT-3PRO): Plugin FakeEi_MFC42 (CLAP/VST3/AU), Kennung de.tonestack.fakeei-mfc42, AU-Kennung FEMC,
   Seite fakeei-mfc42/, Release-Teil _fakeei-1.1, Versionsvariable FAKEEI, Mac-Teilpakete de.tonestack.fakeei.*. Dateien umbenannt (fakeeiplugin.cpp, fakeeigui.hpp,

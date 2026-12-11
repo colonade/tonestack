@@ -244,9 +244,11 @@ struct Unit {
   void setTarget(const Setting &s) { tgt = s; }
   void snap() { aMin = tgt.minp; aSin = tgt.sinp; aMain = tgt.main; eqHi = tgt.hi; eqLo = tgt.lo; for (auto &e : eq) e.set(eqHi, eqLo); firm(0); }
   void reset() { for (auto &c : cell) c.reset(); for (int k = 0; k < 2; k++) { ph[k].reset(); ds[k].reset(); eq[k].reset(); } ov.clear(); }   // ohne neuen Speicher (Audio-Thread)
-  // Takt des Hosts am Blockanfang (Tempo, Songposition in Viertelnoten, läuft); innerhalb des Blocks zählt firm() die Zeit weiter
+  // Takt des Hosts am Blockanfang (Tempo, Songposition in Viertelnoten, läuft); process() setzt hostT auf die Zeit des Abtastwerts seit dem Blockanfang
   void transport(bool ok, double tempo, double beat, bool play) { hostOK = ok; hostTempo = tempo; hostBeat = beat; hostPlay = play; hostT = 0; }
   void noteOn() { notes++; envSt = 1; }
+  // TRIGGER kurz gedrückt (auch kürzer als ein Block oder ein Takt der Firmware): Hüllkurve neu starten
+  void trigger() { envSt = 1; }
   void noteOff() { if (notes > 0) notes--; }
   // Phase für die TAP-Leuchte: Viertelnoten bei Takt nach Tempo oder Host, sonst der LFO-Umlauf (0 … 1)
   double beatPhase() const { const double x = tgt.clk == 0 ? lfoPh : lfoPh * beatLen(tgt.beat, tgt.trip); return x - std::floor(x); }
@@ -257,7 +259,7 @@ struct Unit {
     tempoNow = (s.clk == 2 && hostOK && hostTempo > 0) ? hostTempo : s.tempo;
     // LFO-Phase: frei, nach Tempo, oder bei laufendem Host an der Songposition ausgerichtet (Viertel)
     const double old = lfoPh;
-    if (s.clk == 2 && hostOK && hostPlay && hostTempo > 0) { hostT += dt; lfoPh = (hostBeat + hostT * hostTempo / 60) / beatLen(s.beat, s.trip); } else lfoPh += clockHz() * dt;
+    if (s.clk == 2 && hostOK && hostPlay && hostTempo > 0) { lfoPh = (hostBeat + hostT * hostTempo / 60) / beatLen(s.beat, s.trip); } else lfoPh += clockHz() * dt;
     if (lfoPh > 1e6) lfoPh -= std::floor(lfoPh);
     const bool wrap = dt > 0 && std::floor(lfoPh) != std::floor(old);
     if (wrap) { rnd = urand(); rndR = urand(); }
@@ -315,7 +317,8 @@ struct Unit {
   void process(float *l, float *r, int n) { if (!ready) { for (int i = 0; i < n; i++) l[i] = r[i] = 0; return; } const Setting &s = tgt;
     const double ka = 1 - std::exp(-1.0 / (0.015 * fsB)), dt = (double)tickN / fsB;
     for (int i = 0; i < n; i++) {
-      if (++tickCnt >= tickN) { tickCnt = 0; firm(dt); }
+      // Firmware-Takt; hostT: Songposition genau an diesem Abtastwert (sonst bis zu einem Takt Versatz je Block)
+      if (++tickCnt >= tickN) { tickCnt = 0; hostT = i / fsB; firm(dt); }
       aMin += (s.minp - aMin) * ka; aSin += (s.sinp - aSin) * ka; aMain += (s.main - aMain) * ka; eqHi += (s.hi - eqHi) * ka; eqLo += (s.lo - eqLo) * ka;
       if (++eqCnt >= 64) { eqCnt = 0; const double qh = std::round(eqHi * 1000) / 1000, ql = std::round(eqLo * 1000) / 1000; for (auto &e : eq) e.set(qh, ql); }
       const double L = l[i] * vin, Rr = r[i] * vin;

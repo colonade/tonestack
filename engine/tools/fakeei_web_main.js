@@ -12,7 +12,8 @@ const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
 function vclean(a) { a = Array.isArray(a) ? a : []; return PD.map((p, i) => { let v = +a[i]; if (!Number.isFinite(v)) v = DEF[i]; v = Math.max(p.lo, Math.min(p.hi, v));
   if (p.names || p.k === 1) v = Math.round(v); else if (p.k === 2) v = Math.round(v * 20) / 20; else if (i === P.TEMPO) v = Math.round(v * 10) / 10; else v = Math.round(v);
   if (i === P.CLK && v === 2) v = 1; if (i === P.TRIG) v = 0; return v; }); }
-let S; try { S = JSON.parse(localStorage.getItem('fakeei-mfc42-v1') || 'null'); } catch (e) { S = null; }
+// bis 1.0 hieß die Seite „Kaskade 42“: deren Einstellung und Voreinstellungen übernehmen, solange unter dem neuen Namen noch nichts gespeichert ist
+let S; try { S = JSON.parse(localStorage.getItem('fakeei-mfc42-v1') || localStorage.getItem('kaskade-42-v1') || 'null'); } catch (e) { S = null; }
 S = { v: vclean(isObj(S) ? S.v : null), showRef: !(isObj(S) && S.showRef === false) };
 let cmp = null;
 const save = () => { try { localStorage.setItem('fakeei-mfc42-v1', JSON.stringify({ v: S.v, showRef: S.showRef })); } catch (e) {} };
@@ -245,7 +246,7 @@ $('snap').onclick = () => { cmp = S.v.slice(); render(); };
 $('unsnap').onclick = () => { cmp = null; render(); };
 // Voreinstellungen mit Namen (im Browser)
 const PKEY = 'fakeei-mfc42-presets';
-let PRESETS; try { PRESETS = JSON.parse(localStorage.getItem(PKEY) || '[]'); if (!Array.isArray(PRESETS)) PRESETS = []; PRESETS = PRESETS.filter(q => q && typeof q === 'object' && typeof q.name === 'string' && q.name.trim() && Array.isArray(q.v)); } catch (e) { PRESETS = []; }
+let PRESETS; try { PRESETS = JSON.parse(localStorage.getItem(PKEY) || localStorage.getItem('kaskade-42-presets') || '[]'); if (!Array.isArray(PRESETS)) PRESETS = []; PRESETS = PRESETS.filter(q => q && typeof q === 'object' && typeof q.name === 'string' && q.name.trim() && Array.isArray(q.v)); } catch (e) { PRESETS = []; }
 const psave = () => { try { localStorage.setItem(PKEY, JSON.stringify(PRESETS)); } catch (e) { $('pstatus').textContent = 'Speichern im Browser nicht möglich (Speicher voll oder gesperrt).'; } };
 const pstate = () => ({ v: S.v.slice() });
 function papply(q) { S.v = vclean(q.v); render(); }

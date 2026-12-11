@@ -4,7 +4,7 @@
 // sind geschätzt. Abweichungen vom Gerät: MIDI-Clock → Tempo des Hosts (Songposition), MIDI-Note → Parameter „Trigger“ (automatisierbar).
 // Eingänge: Stereo-Eingang → Stereokanal, (L+R)/2 → Monokanal, wahlweise beide (Parameter „Input routing“). Modell: LEVEL (0 dBFS = x dBu), OUTPUT.
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.1"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.2"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "fakeei_params.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -34,10 +34,10 @@ using namespace fakeei;
 
 struct Plugin {
   PortCfg ports;
-  clap_plugin_t plug; const clap_host_t *host; double fs = 48000; mfc::Unit unit; std::atomic<double> val[P_COUNT]; std::atomic<bool> dirty{true}, fresh{true}, active{false};
+  clap_plugin_t plug; const clap_host_t *host; double fs = 48000; mfc::Unit unit; std::atomic<double> val[P_COUNT]; std::atomic<bool> dirty{true}, fresh{true}, active{false}, trigPulse{false};
   std::atomic<double> load{0}; std::vector<float> m1, m2; double outg = 1, outCur = -1; long quiet = 0; std::atomic<bool> sleeping{false}; mfc::Setting set;
   std::atomic<double> pk[2]; double pkHold[2] = {0, 0};   // Aussteuerung Filterzellen / Ausgang (Anteil der Grenze)
-  std::atomic<double> liveTempo{120}, liveMod{0}, livePhase{0}, liveRate{1}; std::atomic<uint32_t> blocks{0}; uint32_t guiBlocks = 0; double guiSeen = 0;   // gerechnete Blöcke (läuft der Audio-Teil?)
+  std::atomic<double> liveTempo{120}, liveMod{0}, livePhase{0}; std::atomic<uint32_t> blocks{0}; uint32_t guiBlocks = 0; double guiSeen = 0;   // gerechnete Blöcke (läuft der Audio-Teil?)
   fegui::Gui *gui = nullptr; Display *dpy = nullptr; clap_id timerId = CLAP_INVALID_ID; std::mutex qm; std::recursive_mutex gm; struct GuiEv { int id; double v; int kind; }; std::deque<GuiEv> guiQ; int gestId = -1; double guiW = 1400, guiH = 0;
 #ifdef _WIN32
   double guiScale = 1;   // Windows: Anzeigeskalierung des Hosts (set_scale); Fenstergrößen sind dort Gerätepixel
@@ -81,11 +81,13 @@ static bool par_t2v(const clap_plugin_t *, clap_id id, const char *txt, double *
     if (best >= 0) { *out = best; return true; } }
   *out = tsnum::parse(txt); return std::isfinite(*out); }
 
+// Parameter aus dem Ereignisstrom (für den ganzen Block). TRIGGER: auch ein Druck, der im selben Block wieder losgelassen wird, startet die Hüllkurve (trigPulse).
 static void apply_events(Plugin *pl, const clap_input_events_t *in) {
   if (!in) return; uint32_t n = in->size(in);
   for (uint32_t i = 0; i < n; i++) { const clap_event_header_t *h = in->get(in, i);
     if (h->space_id != CLAP_CORE_EVENT_SPACE_ID) continue;
-    if (h->type == CLAP_EVENT_PARAM_VALUE) { const clap_event_param_value_t *e = (const clap_event_param_value_t*)h; if (e->param_id < P_COUNT && std::isfinite(e->value)) { pl->val[e->param_id].store(std::max(PD[e->param_id].lo, std::min(PD[e->param_id].hi, e->value))); pl->dirty = true; } } }
+    if (h->type == CLAP_EVENT_PARAM_VALUE) { const clap_event_param_value_t *e = (const clap_event_param_value_t*)h; if (e->param_id < P_COUNT && std::isfinite(e->value)) { pl->val[e->param_id].store(std::max(PD[e->param_id].lo, std::min(PD[e->param_id].hi, e->value))); pl->dirty = true;
+      if (e->param_id == P_TRIG && e->value >= 0.5) pl->trigPulse = true; } } }
 }
 static void emit_gui(Plugin *pl, const clap_output_events_t *out) {
   std::lock_guard<std::mutex> lk(pl->qm);
@@ -155,6 +157,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   { const clap_event_transport_t *t = pr->transport; bool ok = t && (t->flags & CLAP_TRANSPORT_HAS_TEMPO); double beats = 0; bool play = false;
     if (t && (t->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE)) { beats = (double)t->song_pos_beats / CLAP_BEATTIME_FACTOR; play = (t->flags & CLAP_TRANSPORT_IS_PLAYING) != 0; }
     pl->unit.transport(ok, ok ? t->tempo : 0, beats, play); }
+  if (pl->trigPulse.exchange(false)) { pl->unit.trigger(); pl->quiet = 0; pl->sleeping = false; }
   for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.data32) { x = in.data32[0][i]; x2 = in.channel_count > 1 ? in.data32[1][i] : x; } else if (in.data64) { x = in.data64[0][i]; x2 = in.channel_count > 1 ? in.data64[1][i] : x; } a[i] = (float)x; b[i] = (float)x2; }
   float inPk = 0; for (uint32_t i = 0; i < n; i++) inPk = std::max(inPk, std::max(std::fabs(a[i]), std::fabs(b[i])));
   if (pl->sleeping && inPk >= 1e-6f) { pl->sleeping = false; pl->quiet = 0; }
@@ -162,7 +165,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   auto t0 = std::chrono::steady_clock::now();
   pl->unit.process(a, b, (int)n);
   { double q[2]; pl->unit.takePeaks(q); for (int k = 0; k < 2; k++) if (q[k] > pl->pk[k].load()) pl->pk[k].store(q[k]); }
-  pl->liveTempo = pl->unit.tempoNow; pl->liveMod = pl->unit.modNow; pl->livePhase = pl->unit.beatPhase(); pl->liveRate = pl->unit.clockHz(); pl->blocks.fetch_add(1);
+  pl->liveTempo = pl->unit.tempoNow; pl->liveMod = pl->unit.modNow; pl->livePhase = pl->unit.beatPhase(); pl->blocks.fetch_add(1);
   double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), ratio = dt / (n / pl->fs); pl->load = pl->load * 0.9 + ratio * 0.1;
   double outPk = 0; const bool monoOut = out.channel_count < 2;
   { double g = pl->outCur < 0 ? pl->outg : pl->outCur, gt = pl->outg, k = 1 - std::exp(-1.0 / (0.02 * pl->fs));
@@ -204,7 +207,7 @@ static bool g_create(const clap_plugin_t *p, const char *api, bool floating) { P
     pl->gui->live = [pl](fegui::Live &l) { const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); const uint32_t b = pl->blocks.load();
       if (b != pl->guiBlocks) { pl->guiBlocks = b; pl->guiSeen = now; }
       l.running = !pl->sleeping && pl->active && now - pl->guiSeen < 0.3;   // Audio-Teil rechnet (nicht schlafend, nicht angehalten)
-      l.tempo = pl->liveTempo; l.mod = l.running ? pl->liveMod.load() : 0; l.phase = pl->livePhase; l.rate = pl->liveRate; };
+      l.tempo = pl->liveTempo; l.mod = l.running ? pl->liveMod.load() : 0; l.phase = pl->livePhase; };
     pl->gui->computeCurves = [pl](std::vector<double> &cur, std::vector<double> &ref) { curves(pl, cur, ref); }; }
   pl->guiH = pl->guiW * fegui::TOTALH / fegui::FW;
   }

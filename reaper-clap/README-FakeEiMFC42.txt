@@ -1,5 +1,5 @@
 FakeEi MFC42 Filter (after Akai MFC42) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.1
+Version 1.2
 
 Two formats, one engine
   FakeEi_MFC42.clap and FakeEi_MFC42.vst3 contain the same code and sound
@@ -129,6 +129,9 @@ Latency and CPU
   output) the plugin goes idle; any parameter change wakes it.
 
 Changes
+  1.2  A TRIGGER press that is released within the same audio block still starts the
+       envelope. With the host clock the LFO follows the song position to the sample (before:
+       up to 1 ms offset per block). The display shows the free RATE as soon as the knob moves.
   1.1  Renamed from "Kaskade 42" (new plugin ID de.tonestack.fakeei-mfc42: projects saved with
        1.0 do not load their settings into 1.1). TAP lamp blinks on the beat (quarter notes
        with tempo or host clock) and only while audio is processed; the MOD lamp is dark when

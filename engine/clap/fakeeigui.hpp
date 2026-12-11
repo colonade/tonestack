@@ -45,8 +45,8 @@ static const double TOTALH = FH + (STRIPU + PLOTU) * FW / tsw::UW;
 constexpr double LV_X = 900, OUT_X = 1100, KN_Y = 62;   // LEVEL, OUTPUT im Modellstreifen
 constexpr int NF = 160;
 inline double freqAt(int i) { return 20 * std::pow(1000.0, (double)i / (NF - 1)); }
-// Anzeige der Firmware (Zustand vom Audiofaden): Tempo, Modulation 0 … 1, Taktphase, Spitzen (Zellen, Ausgang)
-struct Live { double tempo = 120, mod = 0, phase = 0, rate = 1; bool running = false; };
+// Anzeige der Firmware (Zustand vom Audiofaden): Tempo (für den Takt des Hosts), Modulation 0 … 1, Taktphase, ob gerechnet wird
+struct Live { double tempo = 120, mod = 0, phase = 0; bool running = false; };
 
 #ifdef TS_OWNVIEW
 struct Gui : tsmac::Client {
@@ -129,6 +129,8 @@ struct Gui {
 #endif
   cairo_surface_t *base = nullptr; double baseS = 0;
   static double fOf(double v) { return 20 * std::pow(1000.0, std::max(0.0, std::min(127.0, v)) / 127); }   // geschätzte Kennlinie CUTOFF (mfc::Fw)
+  // RATE bei freiem Takt in Hz (wie mfc::Unit::clockHz)
+  static double rateHz(double v) { const mfc::Fw fw; return fw.rate_lo * std::pow(fw.rate_hi / fw.rate_lo, mfc::clamp01(v / 127)); }
   void drawTo(cairo_t *c) {
     double s = scale(); double v[P_COUNT]; for (int i = 0; i < P_COUNT; i++) v[i] = getP(i);
     setrgb(c, 0x0a0a0a); cairo_paint(c);
@@ -150,8 +152,9 @@ struct Gui {
       cairo_new_path(c); cairo_arc(c, x, y, 3.8, 0, 2 * PI); cairo_set_source_rgba(c, 1, 0.25 + 0.2 * k, 0.12, 0.35 + 0.65 * k); cairo_fill(c);
       if (a > 0) { cairo_pattern_t *g = cairo_pattern_create_radial(x, y, 1, x, y, 12); cairo_pattern_add_color_stop_rgba(g, 0, 1, 0.3, 0.15, 0.55 * k); cairo_pattern_add_color_stop_rgba(g, 1, 1, 0.3, 0.15, 0);
         cairo_new_path(c); cairo_arc(c, x, y, 12, 0, 2 * PI); cairo_set_source(c, g); cairo_fill(c); cairo_pattern_destroy(g); } }
-    // Tempoanzeige (wie das Gerät: BPM; bei freiem Takt die Rate in Hz)
-    { const double *D = FEDISP; char t[16]; if (ip(P_CLK) == 0) std::snprintf(t, sizeof t, lv.rate < 10 ? "%.2f" : "%.1f", lv.rate); else std::snprintf(t, sizeof t, "%.0f", lv.tempo);
+    // Tempoanzeige (wie das Gerät: BPM; bei freiem Takt die Rate in Hz). RATE und TEMPO aus den Reglern, nur das Tempo des Hosts vom Audio-Teil
+    { const double *D = FEDISP; char t[16]; const int ck = ip(P_CLK);
+      if (ck == 0) { const double r = rateHz(v[P_RATE]); std::snprintf(t, sizeof t, r < 10 ? "%.2f" : "%.1f", r); } else std::snprintf(t, sizeof t, "%.0f", ck == 1 ? v[P_TEMPO] : lv.tempo);
       tsw::font(c, 26, true); cairo_text_extents_t e; cairo_text_extents(c, "888", &e); setrgb(c, 0xff3b1f, 0.10); cairo_move_to(c, D[0] + D[2] - 8 - e.x_advance, D[1] + D[3] - 9); cairo_show_text(c, "888");
       cairo_text_extents(c, t, &e); setrgb(c, 0xff4a26); cairo_move_to(c, D[0] + D[2] - 8 - e.x_advance, D[1] + D[3] - 9); cairo_show_text(c, t);
       tsw::font(c, 8, false); setrgb(c, 0xc0553a); cairo_move_to(c, D[0] + 5, D[1] + 11); cairo_show_text(c, ip(P_CLK) == 0 ? "Hz" : ip(P_CLK) == 2 ? "HOST" : "BPM"); }
