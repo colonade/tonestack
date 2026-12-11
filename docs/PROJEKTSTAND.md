@@ -62,6 +62,10 @@ nur die PDF-Kennung unterscheidet sich). Haibles Zusätze (MANUAL, Trimmer) als 
 - Infrastruktur: versions.sh (ETLUSCH, Tag …_etlusch-<V>), plugins.txt, build.sh, vst3 (AU-Kennung ETLS, de.tonestack.etlusch), embed_wasm, verify,
   plugins.yml (Listen, auval/aucheck, Prüfbild mac-etlusch.png), mac/ (package, make_pkg, welcome, LIESMICH, Render-Test mit Lampe), README-Etlusch.txt,
   install-/update-tonestack.sh, release.sh, linux-tests.sh, Übersicht, Plugins-Seite (18 Plugins, DEB 1.20263-1), sw.js.
+- Release geprüft: CI im ersten Lauf grün (Linux, ARM64, Windows, Mac mit auval/aucheck, Validatoren, Nachbau, Veröffentlichen); Release
+  …_fakeei-1.3_etlusch-1.0 mit 107 Dateien, Größe und Prüfsumme jeder Datei gegen die API und SHA256SUMS-*.txt; dist/ aktualisiert (DEB/Archive 1.19263-1
+  durch 1.20263-1 ersetzt, Etlusch-Pakete und Prüfbilder neu), verify 216 „identisch“, embed_wasm ohne Änderung; Prüfbilder mac-/win-etlusch.png angesehen
+  (Mac-Render-Test zeigt wie bei den anderen „PLUGIN VERSION ?“); Seite nach dem Release veröffentlicht (sw.js 2026-12-11-4 live).
 
 ## FakeEi MFC42 1.3: unabhängige Prüfung aller Bauteile, Phaser nach Scan, Quality 2×/4× (2026-12-11, DEB 1.19263-1, Web 2026-12-11-3)
 Sechs unabhängige Prüfer (je /engineering:code-review, jeder Befund mit eigenem Messprogramm, Repository unverändert): Resonanz, Phaser, Distortion,
