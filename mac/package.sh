@@ -13,8 +13,9 @@ for spec in "Laney_AOR50 plugin.cpp Lany" "Lametta_B100II yplugin.cpp B100" "Amp
   # Audio Unit wie Logic prüfen
   mkdir -p ~/Library/Audio/Plug-Ins/Components && rm -rf ~/Library/Audio/Plug-Ins/Components/"$NAME.component" && cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
   killall -9 AudioComponentRegistrar 2>/dev/null || true; sleep 2
-  auval -v aufx "$SUB" Tnst | tail -25
-  auval -v aufx "$SUB" Tnst | grep -q "AU VALIDATION SUCCEEDED" || { echo "FEHLER: auval für $NAME"; exit 1; }
+  A="$(mktemp)"; auval -v aufx "$SUB" Tnst > "$A" 2>&1 || true; tail -25 "$A"
+  # bei Fehlschlag die beanstandeten Stellen mit Umfeld zeigen (die letzten 25 Zeilen enthalten sie meist nicht)
+  grep -q "AU VALIDATION SUCCEEDED" "$A" || { echo "FEHLER: auval für $NAME:"; grep -n -i -B12 -A4 "fail\|error" "$A" | head -200; exit 1; }
   T="$(mktemp -d)"; mkdir -p "$T/$NAME"; cp -R "$AU" "$VST" "$T/$NAME/"; cp "$HERE/LIESMICH-Mac.txt" "$T/$NAME/LIESMICH.txt"
   cp "$ROOT/reaper-clap/THIRD-PARTY-LICENSES.txt" "$T/$NAME/"
   (cd "$T" && ditto -c -k --sequesterRsrc --keepParent "$NAME" "$OUT/${NAME}_Mac-$V.zip")

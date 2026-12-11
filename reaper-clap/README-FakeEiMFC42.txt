@@ -150,7 +150,7 @@ Changes
        - New parameter Quality: 2x or 4x oversampling (4x: far less aliasing of
          the distortion, more accurate treble; twice the CPU).
        - Envelope: TRIGGER is a gate (release when let go, also during attack or
-         decay); TRIGGER switches LFO/ENVELOPE off (manual); a new trigger restarts
+         decay); the TRIGGER button switches LFO/ENVELOPE off (manual); a new trigger restarts
          from zero; decay and release times shown are durations; sustain follows
          the knob. Parameter changes and transport changes act at their sample
          inside the block. Random wave repeatable (tied to the cycle number).

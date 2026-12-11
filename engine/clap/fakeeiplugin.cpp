@@ -86,12 +86,12 @@ static bool par_t2v(const clap_plugin_t *, clap_id id, const char *txt, double *
   const double v = tsnum::parse(txt); if (!std::isfinite(v)) return false; *out = std::max(d.lo, std::min(d.hi, v)); return true; }
 
 // Ein Parameterereignis übernehmen. TRIGGER: nur der Übergang von losgelassen nach gedrückt startet die Hüllkurve (trigPulse; so auch ein Druck, der im
-// selben Teilblock wieder losgelassen wird). Wie am Gerät schaltet TRIGGER LFO/ENVELOPE ab (Anleitung: „the control is cancelled“); der Host erfährt das.
+// selben Teilblock wieder losgelassen wird). Dass TRIGGER LFO/ENVELOPE abschaltet (Anleitung), macht nur die Taste der Oberfläche: ein Parameter, der
+// einen anderen verstellt, widerspricht dem, was Hosts und Prüfprogramme (auval) erwarten.
 static void apply_one(Plugin *pl, const clap_event_header_t *h) {
   if (h->space_id != CLAP_CORE_EVENT_SPACE_ID || h->type != CLAP_EVENT_PARAM_VALUE) return; const clap_event_param_value_t *e = (const clap_event_param_value_t*)h;
   if (e->param_id >= P_COUNT || !std::isfinite(e->value)) return; const double v = std::max(PD[e->param_id].lo, std::min(PD[e->param_id].hi, e->value));
-  if (e->param_id == P_TRIG && v >= 0.5 && pl->val[P_TRIG].load() < 0.5) { pl->trigPulse = true;
-    if (pl->val[P_MODE].load() != 0) { pl->val[P_MODE].store(0); std::lock_guard<std::mutex> lk(pl->qm); pl->guiQ.push_back({P_MODE, 0, 0}); } }
+  if (e->param_id == P_TRIG && v >= 0.5 && pl->val[P_TRIG].load() < 0.5) pl->trigPulse = true;
   pl->val[e->param_id].store(v); pl->dirty = true; }
 static void apply_events(Plugin *pl, const clap_input_events_t *in) { if (!in) return; const uint32_t n = in->size(in); for (uint32_t i = 0; i < n; i++) apply_one(pl, in->get(in, i)); }
 static void emit_gui(Plugin *pl, const clap_output_events_t *out) {

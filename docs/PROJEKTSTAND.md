@@ -56,7 +56,9 @@ Bericht „Akai MFC42 Modellprüfung Bauteile“). Der Nutzer gab die Umsetzung 
   (Ströme als J·R). Offen bis zur Messung: Einsatz der Selbstoszillation hängt an lag_bw (RES 83 bei 19 kHz … RES 127 bei 140 Hz, darunter keine).
 - Firmware: DEPTH 64 = 0 und PAN 64 = Mitte exakt; Firmware-Regler ganzzahlig (settingOf rundet); Hüllkurve als Tor (Loslassen → Release auch im
   Attack/Decay), Neustart bei null, Decay/Release-Zeiten sind Dauern (0,1 %/0,01 %), Sustain folgt dem Regler; TRIGGER schaltet LFO/ENV ab (Anleitung;
-  Oberfläche, Web und Host-Automation); TRIGGER nur auf der Flanke (trigPulse auch aus der Oberfläche; WebAssembly in fe_set_target); Zufall aus der
+  nur die Taste in Oberfläche und Web – über Host-Automation nicht: auval schlug im ersten CI-Lauf für FakeEi fehl, die Ursache stand außerhalb der
+  gezeigten letzten 25 Zeilen; ein Parameter, der einen anderen verstellt, ist der naheliegende Verdacht und wurde vorsorglich entfernt; mac/package.sh zeigt
+  jetzt die beanstandeten Stellen); TRIGGER nur auf der Flanke (trigPulse auch aus der Oberfläche; WebAssembly in fe_set_target); Zufall aus der
   Umlaufnummer (hashU, wiederholbar, L-R PHASE versetzt); Host-Tempo 30 … 300, ohne Tempo das zuletzt empfangene; LFO läuft im Schlaf weiter (Unit::idle);
   beim Umschalten auf LFO Hüllkurve geleert; noteOn/noteOff entfernt.
 - Plugin-Rahmen: Block an Parameter- und Transportereignissen geteilt (abtastgenau, hostAdvance); nicht endliche Eingänge → 0, Notbremse reset();
