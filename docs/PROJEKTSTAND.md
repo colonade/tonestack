@@ -51,6 +51,10 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   - DRIVE „filter cells“ zählte auch abgeschaltete Zellen mit ihrem letzten Zustand: jetzt nur benutzte.
   - Gespeicherter Zustand mit TRIGGER = On hätte die Hüllkurve dauerhaft gehalten: beim Laden immer Off.
   - Bekannt und belassen (wie bei den anderen Plugins): der EQ wird bei Reglerbewegung im Audio-Thread neu aufgebaut (Speicheranforderung).
+- Release geprüft: CI (Linux, ARM64, Windows, Mac mit auval/aucheck, Validatoren, Nachbau) grün; Release …_svt3pro-1.2_fakeei-1.1 mit 102 Dateien,
+  Größe und Prüfsumme jeder Datei gegen die API und SHA256SUMS-*.txt; dist/ aktualisiert (Kaskade_42-Dateien und 1.19245 entfernt),
+  verify 204 „identisch“ (alle übrigen Plugins bytegleich); Prüfbilder mac-/win-fakeei.png angesehen (Titel „FakeEi MFC42“, Fassung 1.1);
+  Seite /fakeei-mfc42/ und Weiterleitung /kaskade-42/ online.
 
 ## Kaskade 42 1.0: neues Plugin und neue Seite nach dem Akai MFC42 (2026-12-10, DEB 1.19245-1, Web 2026-12-10-4)
 - Name „Kaskade 42“ (vier Filterzellen in Kaskade; eigene Frontplatte, kein Akai-Logo). Plugin Kaskade_42 (CLAP/VST3/AU, Linux/Windows/Mac), AU-Kennung KS42,
