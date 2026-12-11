@@ -100,7 +100,9 @@ paar Sekunden). Dann in einer Audiospur:
                                               Cultec EQ-1A Program Equalizer
                                               (after Pultec EQP-1A),
                                               AmpFett SVT-3PRO Bass Amp,
-                                              FakeEi MFC42 Filter (after Akai MFC42))
+                                              FakeEi MFC42 Filter (after Akai MFC42),
+                                              Etlusch Phaser (after Schulte
+                                              Compact Phasing A))
 
 Die Plugins laufen auf Mono- und Stereospuren (ab Laney 3.22 / B100-II 1.10 /
 AmpFett 1.7; vorher nur Stereo, auf Mono-Spuren erschienen sie nicht). Auf
@@ -128,6 +130,7 @@ Kontrolle im Terminal (sollte mit „AU VALIDATION SUCCEEDED“ enden):
     auval -v aufx CEQ1 Tnst      (Cultec EQ-1A)
     auval -v aufx AFS3 Tnst      (AmpFett SVT-3PRO)
     auval -v aufx FEMC Tnst      (FakeEi MFC42)
+    auval -v aufx ETLS Tnst      (Etlusch)
 
 
 4. Über Waves StudioRack (VST3)
@@ -204,7 +207,8 @@ etwa 16 %, bei 1x etwa 9 %; gleiche Signale links und rechts rechnet er nur einm
 AmpFett SVT-3PRO (gemessen unter Linux) etwa zwei Drittel des AmpFett SVT-CL bei
 48 kHz (ohne Überabtastung; der Grafik-EQ kostet nur, wenn er eingeschaltet ist);
 FakeEi MFC42 (gemessen unter Linux) bei 48 kHz etwa 3 bis 15 % (alle vier Filterzellen mit LFO,
-Phaser und Distortion), schläft bei stillem Eingang.
+Phaser und Distortion), schläft bei stillem Eingang; Etlusch (gemessen unter Linux)
+bei 48 kHz etwa 3 % (2x) bis 5 % (4x); im Schlaf laufen LFO und Lampen weiter.
 Beim Abgriff nach der Vorstufe (TAP PREAMP) rechnen AmpFett B-15NF
 und Loldano etwa die Hälfte, der AmpFett SVT-CL etwa ein Fünftel. Beim Umschalten
 von DISTORTION, Überabtastung, Röhren oder Kanal rechnet der Laney für etwa
@@ -232,9 +236,9 @@ Wenn Logic überlastet meldet oder es knackt:
 
 Logic beenden, dann im Terminal:
 
-    sudo rm -rf /Library/Audio/Plug-Ins/Components/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A,AmpFett_SVT3PRO,FakeEi_MFC42}.component
-    sudo rm -rf /Library/Audio/Plug-Ins/VST3/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A,AmpFett_SVT3PRO,FakeEi_MFC42}.vst3
-    for p in laney yamaha b15nf gk800rb g100 b100iii svtcl wieneq ampfett76 loldano kaiserin blech140 wisent viereck cultec svt3pro fakeei; do for k in component vst3; do sudo pkgutil --forget de.tonestack.$p.$k; done; done
+    sudo rm -rf /Library/Audio/Plug-Ins/Components/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A,AmpFett_SVT3PRO,FakeEi_MFC42,Etlusch}.component
+    sudo rm -rf /Library/Audio/Plug-Ins/VST3/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A,AmpFett_SVT3PRO,FakeEi_MFC42,Etlusch}.vst3
+    for p in laney yamaha b15nf gk800rb g100 b100iii svtcl wieneq ampfett76 loldano kaiserin blech140 wisent viereck cultec svt3pro fakeei etlusch; do for k in component vst3; do sudo pkgutil --forget de.tonestack.$p.$k; done; done
 
 Falls vorhanden, auch den Ordner ~/Library/Audio/Plug-Ins/tonestack-alte-Fassungen
 löschen. Danach ist nichts mehr davon auf dem Mac.

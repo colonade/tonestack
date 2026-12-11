@@ -28,6 +28,7 @@ if [ "${VRPANEL:-0}" = 1 ]; then python3 tools/viereck_panel.py "$R" >/dev/null;
 if [ "${CTPANEL:-0}" = 1 ]; then python3 tools/cultec_panel.py "$R" >/dev/null; fi   # ebenso die Frontplatte Cultec EQ-1A
 if [ "${SV3PANEL:-0}" = 1 ]; then python3 tools/svt3_panel.py "$R" >/dev/null; fi   # ebenso die Frontplatte AmpFett SVT-3PRO
 if [ "${FEPANEL:-0}" = 1 ]; then python3 tools/fakeei_panel.py "$R" >/dev/null; fi   # ebenso die Frontplatte FakeEi MFC42
+if [ "${ETPANEL:-0}" = 1 ]; then python3 tools/etlusch_panel.py "$R" >/dev/null; fi   # ebenso die Frontplatte Etlusch
 $CXX -O3 -std=c++17 -fPIC -shared -fvisibility=hidden -static-libgcc -static-libstdc++ -fmacro-prefix-map=third_party/= $HARD \
     -Isrc -Igen -Ithird_party clap/plugin.cpp -o build/Laney_AOR50.clap $($PKGC --cflags --libs cairo x11)
 $CXX -O3 -std=c++17 -fPIC -shared -fvisibility=hidden -static-libgcc -static-libstdc++ -fmacro-prefix-map=third_party/= $HARD \
@@ -62,10 +63,12 @@ $CXX -O3 -std=c++17 -fPIC -shared -fvisibility=hidden -static-libgcc -static-lib
     -Isrc -Igen -Ithird_party clap/svt3plugin.cpp -o build/AmpFett_SVT3PRO.clap $($PKGC --cflags --libs cairo x11) -lpthread
 $CXX -O3 -std=c++17 -fPIC -shared -fvisibility=hidden -static-libgcc -static-libstdc++ -fmacro-prefix-map=third_party/= $HARD \
     -Isrc -Igen -Ithird_party clap/fakeeiplugin.cpp -o build/FakeEi_MFC42.clap $($PKGC --cflags --libs cairo x11) -lpthread
+$CXX -O3 -std=c++17 -fPIC -shared -fvisibility=hidden -static-libgcc -static-libstdc++ -fmacro-prefix-map=third_party/= $HARD \
+    -Isrc -Igen -Ithird_party clap/etluschplugin.cpp -o build/Etlusch.clap $($PKGC --cflags --libs cairo x11) -lpthread
 # wie dh_strip: Abschnitte .comment (Übersetzer-Kennung) und .note entfernen (Lintian: binary-has-unneeded-section)
 while IFS='|' read -r NAME REST; do case "$NAME" in ''|'#'*) continue;; esac
   "${STRIP:-strip}" --remove-section=.comment --remove-section=.note "build/$NAME.clap"; done < "$R/scripts/plugins.txt"
-echo "CLAP: build/Laney_AOR50.clap, build/Lametta_B100II.clap, build/AmpFett_B15NF.clap, build/GK_800RB.clap, build/Lametta_G100.clap, build/Lametta_B100III.clap, build/AmpFett_SVTCL.clap, build/Wien_EQ.clap, build/AmpFett_76.clap, build/Loldano_SLO100.clap, build/Kaiserin_Reverb.clap, build/Blech_140.clap, build/Wisent_Echoreck.clap, build/Viereck_34.clap, build/Cultec_EQ1A.clap, build/AmpFett_SVT3PRO.clap, build/FakeEi_MFC42.clap"
+echo "CLAP: build/Laney_AOR50.clap, build/Lametta_B100II.clap, build/AmpFett_B15NF.clap, build/GK_800RB.clap, build/Lametta_G100.clap, build/Lametta_B100III.clap, build/AmpFett_SVTCL.clap, build/Wien_EQ.clap, build/AmpFett_76.clap, build/Loldano_SLO100.clap, build/Kaiserin_Reverb.clap, build/Blech_140.clap, build/Wisent_Echoreck.clap, build/Viereck_34.clap, build/Cultec_EQ1A.clap, build/AmpFett_SVT3PRO.clap, build/FakeEi_MFC42.clap, build/Etlusch.clap"
 if [ "${VST3:-0}" = 1 ]; then
   cmake -S vst3 -B build/vst3 -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build/vst3 >/dev/null
   if [ "$(uname -s)" = Linux ]; then
@@ -79,7 +82,7 @@ if [ "${VST3:-0}" = 1 ]; then
       grep -q '"Version": "'"${!VV}"'"' "$b/Contents/Resources/moduleinfo.json" || { echo "moduleinfo.json von $NAME unvollständig" >&2; exit 1; }
     done < "$R/scripts/plugins.txt"
   fi
-  echo "VST3: build/vst3/Laney_AOR50.vst3, build/vst3/Lametta_B100II.vst3, build/vst3/AmpFett_B15NF.vst3, build/vst3/GK_800RB.vst3, build/vst3/Lametta_G100.vst3, build/vst3/Lametta_B100III.vst3, build/vst3/AmpFett_SVTCL.vst3, build/vst3/Wien_EQ.vst3, build/vst3/AmpFett_76.vst3, build/vst3/Loldano_SLO100.vst3, build/vst3/Kaiserin_Reverb.vst3, build/vst3/Blech_140.vst3, build/vst3/Wisent_Echoreck.vst3, build/vst3/Viereck_34.vst3, build/vst3/Cultec_EQ1A.vst3, build/vst3/AmpFett_SVT3PRO.vst3, build/vst3/FakeEi_MFC42.vst3"
+  echo "VST3: build/vst3/Laney_AOR50.vst3, build/vst3/Lametta_B100II.vst3, build/vst3/AmpFett_B15NF.vst3, build/vst3/GK_800RB.vst3, build/vst3/Lametta_G100.vst3, build/vst3/Lametta_B100III.vst3, build/vst3/AmpFett_SVTCL.vst3, build/vst3/Wien_EQ.vst3, build/vst3/AmpFett_76.vst3, build/vst3/Loldano_SLO100.vst3, build/vst3/Kaiserin_Reverb.vst3, build/vst3/Blech_140.vst3, build/vst3/Wisent_Echoreck.vst3, build/vst3/Viereck_34.vst3, build/vst3/Cultec_EQ1A.vst3, build/vst3/AmpFett_SVT3PRO.vst3, build/vst3/FakeEi_MFC42.vst3, build/vst3/Etlusch.vst3"
 fi
 if [ "${ONLY_PLUGINS:-0}" = 1 ]; then echo "nur Plugins (ONLY_PLUGINS=1): WebAssembly und Testwerkzeuge übersprungen"; exit 0; fi
 if [ -x "$WASI/bin/clang++" ]; then
@@ -118,7 +121,9 @@ if [ -x "$WASI/bin/clang++" ]; then
      -Wl,--export=s3_latency -Wl,--export=s3_set_target -Wl,--export=s3_process -Wl,--export=s3_take_peaks -Wl,--export=s3_plot_init -Wl,--export=s3_plot -Wl,--initial-memory=16777216 wasm/svt3_wasm.cpp -o build/svt3pro-core.wasm
   $W -Wl,--export=fe_buffer_l -Wl,--export=fe_buffer_r -Wl,--export=fe_target_buffer -Wl,--export=fe_peaks_buffer -Wl,--export=fe_live_buffer -Wl,--export=fe_freq_buffer -Wl,--export=fe_resp_buffer \
      -Wl,--export=fe_defaults -Wl,--export=fe_init -Wl,--export=fe_latency -Wl,--export=fe_set_target -Wl,--export=fe_reset -Wl,--export=fe_process -Wl,--export=fe_take_peaks -Wl,--export=fe_plot -Wl,--export=fe_osc -Wl,--initial-memory=8388608 wasm/fakeei_wasm.cpp -o build/fakeei-core.wasm
-  echo "WebAssembly: build/laney-core.wasm, build/b100ii-core.wasm, build/b15nf-core.wasm, build/gk800rb-core.wasm, build/g100-core.wasm, build/b100iii-core.wasm, build/svtcl-core.wasm, build/wieneq-core.wasm, build/ampfett76-core.wasm, build/loldano-core.wasm, build/kaiserin-core.wasm, build/blech-core.wasm, build/wisent-core.wasm, build/viereck-core.wasm, build/cultec-core.wasm, build/svt3pro-core.wasm, build/fakeei-core.wasm"
+  $W -Wl,--export=et_buffer_l -Wl,--export=et_buffer_r -Wl,--export=et_target_buffer -Wl,--export=et_peaks_buffer -Wl,--export=et_live_buffer -Wl,--export=et_freq_buffer -Wl,--export=et_resp_buffer \
+     -Wl,--export=et_defaults -Wl,--export=et_init -Wl,--export=et_latency -Wl,--export=et_set_target -Wl,--export=et_reset -Wl,--export=et_process -Wl,--export=et_idle -Wl,--export=et_lfo_hz -Wl,--export=et_take_peaks -Wl,--export=et_plot -Wl,--initial-memory=8388608 wasm/etlusch_wasm.cpp -o build/etlusch-core.wasm
+  echo "WebAssembly: build/laney-core.wasm, build/b100ii-core.wasm, build/b15nf-core.wasm, build/gk800rb-core.wasm, build/g100-core.wasm, build/b100iii-core.wasm, build/svtcl-core.wasm, build/wieneq-core.wasm, build/ampfett76-core.wasm, build/loldano-core.wasm, build/kaiserin-core.wasm, build/blech-core.wasm, build/wisent-core.wasm, build/viereck-core.wasm, build/cultec-core.wasm, build/svt3pro-core.wasm, build/fakeei-core.wasm, build/etlusch-core.wasm"
 else echo "wasi-sdk nicht gefunden ($WASI): WebAssembly übersprungen"; fi
 g++ -O3 -std=c++17 -Isrc -Igen tests/harness.cpp -o build/harness
 g++ -O2 -std=c++17 -Ithird_party tests/hosttest.cpp -ldl -o build/hosttest
@@ -144,6 +149,7 @@ g++ -O2 -std=c++17 -Ithird_party tests/viereckguitest.cpp -ldl $(pkg-config --cf
 g++ -O2 -std=c++17 -Ithird_party tests/cultecguitest.cpp -ldl $(pkg-config --cflags --libs cairo x11) -o build/cultecguitest
 g++ -O2 -std=c++17 -Ithird_party tests/svt3guitest.cpp -ldl $(pkg-config --cflags --libs cairo x11) -o build/svt3guitest
 g++ -O2 -std=c++17 -Ithird_party tests/fakeeiguitest.cpp -ldl $(pkg-config --cflags --libs cairo x11) -o build/fakeeiguitest
+g++ -O2 -std=c++17 -Ithird_party tests/etluschguitest.cpp -ldl $(pkg-config --cflags --libs cairo x11) -o build/etluschguitest
 g++ -O3 -std=c++17 -Isrc -Igen tests/b15test.cpp -o build/b15test; g++ -O3 -std=c++17 -Isrc -Igen tests/b15amp.cpp -o build/b15amp; g++ -O3 -std=c++17 -Isrc -Igen tests/b15pre.cpp -o build/b15pre
 g++ -O3 -std=c++17 -Isrc -Igen tests/gktest.cpp -o build/gktest
 g++ -O3 -std=c++17 -Isrc -Igen tests/g100test.cpp -o build/g100test
@@ -160,6 +166,7 @@ g++ -O3 -std=c++17 -Isrc tests/viereck_test.cpp -o build/viereck_test
 g++ -O3 -std=c++17 -Isrc tests/cultec_test.cpp -o build/cultec_test
 g++ -O3 -std=c++17 -Isrc tests/svt3test.cpp -o build/svt3test; g++ -O3 -std=c++17 -Isrc tests/svt3pwr.cpp -o build/svt3pwr; g++ -O3 -std=c++17 -Isrc tests/svt3amp.cpp -o build/svt3amp
 g++ -O3 -std=c++17 -Isrc tests/mfc42test.cpp -o build/mfc42test
+g++ -O3 -std=c++17 -Isrc tests/etluschtest.cpp -o build/etluschtest
 g++ -O1 -g -std=c++17 -Ithird_party tests/clapstress.cpp -ldl -lpthread $(pkg-config --cflags --libs x11) -o build/clapstress
 g++ -O1 -g -fsanitize=address -std=c++17 -Isrc -Igen tests/switchtest.cpp -o build/switchtest
-echo "Testwerkzeuge: build/harness, build/hosttest, build/plugtest, build/paramtext, build/rtcheck, build/swprobe, build/swrand, build/defaults, build/guitest, build/yguitest, build/b15guitest, build/gkguitest, build/g100guitest, build/b3guitest, build/svtguitest, build/weqguitest, build/u76guitest, build/b15test, build/b15amp, build/b15pre, build/svtpre, build/slopre, build/gktest, build/g100test, build/b3test, build/svttest, build/weqtest, build/u76test, build/clapstress, build/switchtest, build/kaiguitest, build/blechguitest, build/wisentguitest, build/viereckguitest, build/cultecguitest, build/kaitest, build/blechtest, build/blechcache, build/wisenttest, build/viereck_test, build/cultec_test, build/svt3guitest, build/svt3test, build/svt3pwr, build/svt3amp, build/fakeeiguitest, build/mfc42test"
+echo "Testwerkzeuge: build/harness, build/hosttest, build/plugtest, build/paramtext, build/rtcheck, build/swprobe, build/swrand, build/defaults, build/guitest, build/yguitest, build/b15guitest, build/gkguitest, build/g100guitest, build/b3guitest, build/svtguitest, build/weqguitest, build/u76guitest, build/b15test, build/b15amp, build/b15pre, build/svtpre, build/slopre, build/gktest, build/g100test, build/b3test, build/svttest, build/weqtest, build/u76test, build/clapstress, build/switchtest, build/kaiguitest, build/blechguitest, build/wisentguitest, build/viereckguitest, build/cultecguitest, build/kaitest, build/blechtest, build/blechcache, build/wisenttest, build/viereck_test, build/cultec_test, build/svt3guitest, build/svt3test, build/svt3pwr, build/svt3amp, build/fakeeiguitest, build/mfc42test, build/etluschguitest, build/etluschtest"

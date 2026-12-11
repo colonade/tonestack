@@ -18,3 +18,4 @@ Viereck_34|VIERECK|README-Viereck34.txt|viereck|Viereck 34 Tilt EQ
 Cultec_EQ1A|CULTEC|README-Cultec.txt|cultec|Cultec EQ-1A Program EQ
 AmpFett_SVT3PRO|SVT3PRO|README-SVT3PRO.txt|svt3pro|AmpFett SVT-3PRO Bass Amp
 FakeEi_MFC42|FAKEEI|README-FakeEiMFC42.txt|fakeei|FakeEi MFC42 Filter
+Etlusch|ETLUSCH|README-Etlusch.txt|etlusch|Etlusch Phaser

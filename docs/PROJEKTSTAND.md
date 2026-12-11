@@ -37,6 +37,32 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
+## Etlusch 1.0: neues Plugin und neue Seite, Lampen-Phaser nach Haible / Schulte Compact Phasing A (2026-12-11, DEB 1.20263-1, Web 2026-12-11-4)
+Nach /deep-research „Seltene Phaser für den Nachbau“ wählte der Nutzer den Schulte Compact Phasing A, Name „Etlusch“ (Anagramm), Vorlage Haibles Schaltung
+(„JH. Krautrock Phaser“, Schaltplan, Bestückungs- und Referenzplan vom Nutzer hochgeladen, nicht im Repository; refdes_1.pdf ist inhaltlich gleich refdes.pdf,
+nur die PDF-Kennung unterscheidet sich). Haibles Zusätze (MANUAL, Trimmer) als Regler; Abweichungen vom Original dokumentiert.
+- Abschrift docs/etlusch/SCHALTPLAN.md (Stufe für Stufe: LFO U3/U4, Tiefennetz, LOWLIM, Lampentreiber Q1/D7/D13/R21/D8/Q4, zwei Lampen 7 V/100 mA,
+  U6 mit R60/R66 und Rückführung R63/C21/R62 nach der zweiten Stufe, acht Allpässe U8–U15, Mischung R65/U7, Ausgangsteiler), Lampe → Fotowiderstand nach
+  Bestückungsplan (LA2: R67, R68, R73, R74; LA1: R69–R72); MESSPLAN.md für Fotowiderstände, Lampen, Trimmer, Gesamtgerät.
+- Kern engine/src/etlusch_core.hpp: LFO je Abtastwert, Treiber/Lampen (Wärmemodell)/Fotowiderstände (träge, asymmetrisch, Streuung) in 6-kHz-Blöcken;
+  Signalweg 2×/4× (Quality, Umschalten mit Aus-/Einblenden und Stummschaltung bis die Filter gefüllt sind), U6-Schleife als lineares 3×3-System exakt,
+  Allpässe trapezförmig, 741 weich ±13 V, Ausgangsnetz mit allen Koppelkondensatoren. Geschätzt (Est): Fotowiderstände, Lampen, Trimmer-Grundstellung
+  (RESO 47k, LOWLIM 6,2, RANGE 470 Ω), Cx 22 nF (bestücktes Board).
+- Parameter (etlusch_params.hpp): Phasing amplitude, Osc. period, Feedback, Modulation, Mode, Reso trim R60, Lowlim trim, Range trim R21, Allpass capacitors,
+  Outputs (Mischung auf beiden / wie das Gerät L Mischung R trocken), Level, Output, Quality. Ein Eingang (L+R)/2 wie am Gerät.
+- Prüfung etluschtest: respL gegen Knotennetz aller Bauteile 0,001 dB; Zeitbereich 0,08 dB; LFO-Formel gegen Kern 0,04 % (39 / 0,62 / 0,094 Hz);
+  Tiefennetz exakt; Lampe 100,0 mA, 50,1 ms; Selbstoszillation ab R60 = 128,6 kΩ bei FEEDBACK 10 (darunter abklingend, darüber begrenzt);
+  Latenz 64; Umschalten ohne Sprung; NaN/Inf/+26 dBFS; 2,7 % (2×) bzw. 4,8 % (4×) Echtzeit. WebAssembly bitgleich (etluschwasm.js), etluschguitest 3×,
+  paramtext 7259 Werte, plugtest.
+- Oberfläche: eigene Frontplatte (etlusch_panel.py: Hammerschlaglack, rundes Lampenfenster, Bakelitknöpfe, Kippschalter, Trimmer mit roter Schwellenmarke),
+  das Fenster glüht mit dem gerechneten Licht; Modellstreifen mit Aussteuerung U6/U7, LFO-Rate, Allpass-Bereich, LEVEL, OUTPUT, QUALITY, ALLPASS C, OUTPUTS;
+  Frequenzgang Eingang → Ausgang L beim augenblicklichen Zustand der Fotowiderstände (wandert mit dem LFO), Vergleich trocken.
+- Seite web/tonestack/etlusch (etlusch_web.py aus der FakeEi-Seite, Hauptskript etlusch_web_main.js): ohne Wiedergabe rechnet der Steuerteil im
+  Hauptthread weiter (Lampe glüht, Kurve wandert), beim Abspielen kommen Lampe und Fotowiderstände vom Audio-Kern; Playwright ohne Fehler.
+- Infrastruktur: versions.sh (ETLUSCH, Tag …_etlusch-<V>), plugins.txt, build.sh, vst3 (AU-Kennung ETLS, de.tonestack.etlusch), embed_wasm, verify,
+  plugins.yml (Listen, auval/aucheck, Prüfbild mac-etlusch.png), mac/ (package, make_pkg, welcome, LIESMICH, Render-Test mit Lampe), README-Etlusch.txt,
+  install-/update-tonestack.sh, release.sh, linux-tests.sh, Übersicht, Plugins-Seite (18 Plugins, DEB 1.20263-1), sw.js.
+
 ## FakeEi MFC42 1.3: unabhängige Prüfung aller Bauteile, Phaser nach Scan, Quality 2×/4× (2026-12-11, DEB 1.19263-1, Web 2026-12-11-3)
 Sechs unabhängige Prüfer (je /engineering:code-review, jeder Befund mit eigenem Messprogramm, Repository unverändert): Resonanz, Phaser, Distortion,
 Ein-/Ausgang mit EQ, Firmware/Groove-Modulator, Überabtastung/Plugin-Rahmen/Web; dazu /deep-research (Datenblätter, Bedienungsanleitung, Nutzerberichte;

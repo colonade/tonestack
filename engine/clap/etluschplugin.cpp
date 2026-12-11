@@ -1,0 +1,292 @@
+// Etlusch: Phaser mit zwei Glühlampen und acht Fotowiderständen nach Jürgen Haibles „Krautrock Phaser“ (Nachbau des Schulte Compact Phasing A) als CLAP-Plugin
+// (Linux, Windows; auf dem Mac über clap-wrapper als VST3/Audio Unit). Rechenkern engine/src/etlusch_core.hpp, Unterlagen docs/etlusch/SCHALTPLAN.md.
+// Geschätzt: Fotowiderstände, Lampen, Trimmer (als Parameter einstellbar). Ein Eingang wie am Gerät ((L+R)/2); Ausgänge wahlweise beide mit der Mischung
+// oder wie am Gerät (L Mischung, R trocken). Modell: LEVEL (0 dBFS = x dBu), OUTPUT, Kondensatoren der Allpässe.
+#include "clap-1.2.2/include/clap/clap.h"
+#define TS_VERSION "1.0"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#include "etlusch_params.hpp"
+#include "platform.hpp"
+#include "numtext.hpp"
+#include "ports.hpp"
+#ifndef TS_NO_GUI
+#include "etluschgui.hpp"
+#else
+namespace etgui { struct Gui; }
+#endif
+#include <deque>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <atomic>
+#include <string>
+#if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
+#include "x11safe.hpp"
+#endif
+#if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
+#define TSX_GUARD tsx::Guard xg_
+#else
+#define TSX_GUARD (void)0
+#endif
+using namespace etlusch;
+
+struct Plugin {
+  PortCfg ports;
+  clap_plugin_t plug; const clap_host_t *host; double fs = 48000; etl::Unit unit; std::atomic<double> val[P_COUNT]; std::atomic<bool> dirty{true}, fresh{true}, active{false};
+  std::atomic<double> load{0}; std::vector<float> m1, m2; double outg = 1, outCur = -1; long quiet = 0; std::atomic<bool> sleeping{false}; etl::Setting set;
+  std::atomic<double> pk[2]; double pkHold[2] = {0, 0};   // Aussteuerung U6 / Ausgang L (Anteil der Grenze)
+  std::atomic<double> liveLight{0}, liveLdr[8]; std::atomic<uint32_t> blocks{0}; uint32_t guiBlocks = 0; double guiSeen = 0;   // Lampen und Fotowiderstände für die Anzeige
+  etgui::Gui *gui = nullptr; Display *dpy = nullptr; clap_id timerId = CLAP_INVALID_ID; std::mutex qm; std::recursive_mutex gm; struct GuiEv { int id; double v; int kind; }; std::deque<GuiEv> guiQ; int gestId = -1; double guiW = 1400, guiH = 0;
+#ifdef _WIN32
+  double guiScale = 1;   // Windows: Anzeigeskalierung des Hosts (set_scale); Fenstergrößen sind dort Gerätepixel
+#endif
+  std::string diagMode, diagTxt; int diagCnt = 0;
+  etl::Setting target() const { return settingOf([this](int i) { return val[i].load(); }); }
+  void publish() { liveLight = unit.lampLight(); for (int k = 0; k < 8; k++) liveLdr[k] = unit.ctl.ldr[k]; }
+};
+static Plugin *P(const clap_plugin_t *p) { return (Plugin*)p->plugin_data; }
+
+// ---- Parameter ----
+static uint32_t par_count(const clap_plugin_t *) { return P_COUNT; }
+static bool par_info(const clap_plugin_t *, uint32_t i, clap_param_info_t *info) {
+  if (i >= P_COUNT) return false; const PDef &d = PD[i]; std::memset(info, 0, sizeof *info); info->id = i;
+  info->flags = CLAP_PARAM_IS_AUTOMATABLE | (d.names ? CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_ENUM : 0);
+  info->min_value = d.lo; info->max_value = d.hi; info->default_value = d.def; std::snprintf(info->name, sizeof info->name, "%s", d.name); std::snprintf(info->module, sizeof info->module, "%s", "Etlusch"); return true; }
+static bool par_value(const clap_plugin_t *p, clap_id id, double *out) { if (id >= P_COUNT) return false; *out = P(p)->val[id]; return true; }
+// Texte: Potis 0 … 10 mit der Bedeutung, Trimmer in ihren Einheiten
+static bool par_v2t(const clap_plugin_t *, clap_id id, double v, char *buf, uint32_t n) {
+  if (id >= P_COUNT || !std::isfinite(v)) return false; const PDef &d = PD[id]; v = std::max(d.lo, std::min(d.hi, v));
+  if (d.names) { int k = (int)std::lround(v); if (k < 0) k = 0; if (k >= d.nn) k = d.nn - 1; std::snprintf(buf, n, "%s", d.names[k]); return true; }
+  const etl::Parts p; const etl::Est e;
+  switch (id) {
+    case P_PER: { const double r = tsnum::rnd(v, 2), h = lfoHz(r / 10); std::snprintf(buf, n, h >= 1 ? "%.2f (%.2f Hz)" : "%.2f (%.3f Hz)", r, h); break; }
+    case P_MOD: { const double r = tsnum::rnd(v, 2); std::snprintf(buf, n, r <= 0 ? "%.2f (dry)" : r >= 10 ? "%.2f (wet, vibrato)" : "%.2f (phasing)", r); break; }
+    case P_RESO: { const double r = tsnum::rnd(v, 0), th = p.r66 * (p.r62 + p.r63) / (p.r66 - (p.r62 + p.r63)) / 1e3; std::snprintf(buf, n, r >= th ? "%.0f kOhm (self-osc. at feedback 10)" : "%.0f kOhm", r); break; }
+    case P_RANGE: std::snprintf(buf, n, "%.0f Ohm", tsnum::rnd(v, 0)); break;
+    case P_LOWLIM: { const double r = tsnum::rnd(v, 2); std::snprintf(buf, n, "%.2f (%.2f V)", r, p.vcc * p.r18 * r / 10 / (p.r19 + p.r18)); break; }
+    case P_OUT: std::snprintf(buf, n, "%+.1f dB", tsnum::rnd(v, 1)); break;
+    case P_LEVEL: { const double r = tsnum::rnd(v, 1); std::snprintf(buf, n, "%+.1f dBu (%.2f V peak)", r, vinOf(r)); break; }
+    default: std::snprintf(buf, n, "%.2f", tsnum::rnd(v, 2)); }
+  (void)e; return true; }
+static bool par_t2v(const clap_plugin_t *, clap_id id, const char *txt, double *out) {
+  if (id >= P_COUNT) return false; const PDef &d = PD[id];
+  // Namen: zuerst genau gleich, sonst der längste Name, mit dem der Text beginnt („1/16“ vor „1/1“), sonst einer, der mit dem Text beginnt („2/1“ → „2/1 (breve)“)
+  if (d.names) { for (int k = 0; k < d.nn; k++) if (std::strcmp(txt, d.names[k]) == 0) { *out = k; return true; }
+    int best = -1; size_t bl = 0; for (int k = 0; k < d.nn; k++) { size_t l = std::strlen(d.names[k]); if (std::strncmp(txt, d.names[k], l) == 0 && l > bl) { best = k; bl = l; } }
+    if (best < 0 && *txt) { const size_t tl = std::strlen(txt); for (int k = 0; k < d.nn; k++) if (std::strncmp(txt, d.names[k], tl) == 0) { best = k; break; } }
+    if (best >= 0) { *out = best; return true; } }
+  const double v = tsnum::parse(txt); if (!std::isfinite(v)) return false; *out = std::max(d.lo, std::min(d.hi, v)); return true; }
+
+// Ein Parameterereignis übernehmen
+static void apply_one(Plugin *pl, const clap_event_header_t *h) {
+  if (h->space_id != CLAP_CORE_EVENT_SPACE_ID || h->type != CLAP_EVENT_PARAM_VALUE) return; const clap_event_param_value_t *e = (const clap_event_param_value_t*)h;
+  if (e->param_id >= P_COUNT || !std::isfinite(e->value)) return; const double v = std::max(PD[e->param_id].lo, std::min(PD[e->param_id].hi, e->value));
+  pl->val[e->param_id].store(v); pl->dirty = true; }
+static void apply_events(Plugin *pl, const clap_input_events_t *in) { if (!in) return; const uint32_t n = in->size(in); for (uint32_t i = 0; i < n; i++) apply_one(pl, in->get(in, i)); }
+static void emit_gui(Plugin *pl, const clap_output_events_t *out) {
+  std::lock_guard<std::mutex> lk(pl->qm);
+  while (!pl->guiQ.empty()) { auto q = pl->guiQ.front(); pl->guiQ.pop_front(); if (!out) continue;
+    if (q.kind) { clap_event_param_gesture_t g{}; g.header.size = sizeof g; g.header.type = q.kind == 1 ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END; g.header.space_id = CLAP_CORE_EVENT_SPACE_ID; g.param_id = q.id; out->try_push(out, &g.header); continue; }
+    clap_event_param_value_t e{}; e.header.size = sizeof e; e.header.type = CLAP_EVENT_PARAM_VALUE; e.header.space_id = CLAP_CORE_EVENT_SPACE_ID; e.param_id = q.id; e.value = q.v; e.note_id = -1; e.port_index = -1; e.channel = -1; e.key = -1; out->try_push(out, &e.header); }
+}
+static void par_flush(const clap_plugin_t *p, const clap_input_events_t *in, const clap_output_events_t *out) { Plugin *pl = P(p); apply_events(pl, in); emit_gui(pl, out); }
+static const clap_plugin_params_t EXT_PARAMS = {par_count, par_info, par_value, par_v2t, par_t2v, par_flush};
+
+// ---- Audio-Ports ----
+static uint32_t ap_count(const clap_plugin_t *, bool) { return 1; }
+static bool ap_get(const clap_plugin_t *p, uint32_t i, bool is_input, clap_audio_port_info_t *info) { return portInfo(P(p)->ports, i, is_input, info); }
+static bool cap_can(const clap_plugin_t *, const clap_audio_port_configuration_request *r, uint32_t n) { return portReqOk(r, n); }
+static bool cap_apply(const clap_plugin_t *p, const clap_audio_port_configuration_request *r, uint32_t n) { if (!portReqOk(r, n)) return false; portApply(P(p)->ports, r, n); return true; }
+static const clap_plugin_configurable_audio_ports_t EXT_CAP = {cap_can, cap_apply};
+static const clap_plugin_audio_ports_t EXT_PORTS = {ap_count, ap_get};
+
+// ---- Zustand ----
+static bool st_save(const clap_plugin_t *p, const clap_ostream_t *s) { char buf[4096]; int len = 0; for (int i = 0; i < P_COUNT; i++) len += std::snprintf(buf + len, sizeof buf - len, "%d=%.17g\n", i, P(p)->val[i].load());
+  tsnum::fixDot(buf, len); int done = 0; while (done < len) { int64_t w = s->write(s, buf + done, len - done); if (w <= 0) return false; done += (int)w; } return true; }
+// Nach dem Laden des Zustands (ab 2026-11-27): dem Host melden, dass sich Parameterwerte geändert haben (CLAP_PARAM_RESCAN_VALUES) – sonst zeigt er
+// bis zur nächsten Änderung die alten Werte (clap-validator state-reproducibility-*); clap-wrapper gibt das an VST3 als kParamValuesChanged weiter
+static void rescanValues(Plugin *pl) { auto *hp = (const clap_host_params_t*)pl->host->get_extension(pl->host, CLAP_EXT_PARAMS); if (hp && hp->rescan) hp->rescan(pl->host, CLAP_PARAM_RESCAN_VALUES); }
+static bool st_load(const clap_plugin_t *p, const clap_istream_t *s) { std::string all; char buf[256]; while (true) { int64_t r = s->read(s, buf, sizeof buf); if (r <= 0) break; all.append(buf, (size_t)r); if (all.size() > 65536) return false; }
+  if (all.empty()) return false;   // leerer Zustand (ab 2026-11-27): nichts laden, Fehler melden (clap-validator state-invalid-empty)
+  bool seen[P_COUNT] = {}, any = false; double got[P_COUNT] = {};
+  size_t pos = 0; while (pos < all.size()) { size_t e = all.find('\n', pos); if (e == std::string::npos) e = all.size(); std::string line = all.substr(pos, e - pos); pos = e + 1;
+    // Zeile „Nummer=Wert“: die Nummer muss ganz aus Ziffern bestehen; unlesbare Zeilen überspringen
+    size_t q = line.find('='); if (q == std::string::npos || q == 0) continue; const std::string ns = line.substr(0, q); char *end = nullptr; const long id = std::strtol(ns.c_str(), &end, 10);
+    if (!end || *end != 0) continue; double v = tsnum::parse(line.substr(q + 1).c_str()); if (id >= 0 && id < P_COUNT && std::isfinite(v)) { got[id] = std::max(PD[id].lo, std::min(PD[id].hi, v)); seen[id] = true; any = true; } }
+  if (!any) return false;   // nichts Lesbares: Zustand ablehnen, die Einstellung bleibt
+  for (int i = 0; i < P_COUNT; i++) P(p)->val[i].store(seen[i] ? got[i] : PD[i].def);
+  P(p)->dirty = true; rescanValues(P(p)); return true; }
+static const clap_plugin_state_t EXT_STATE = {st_save, st_load};
+
+// ---- Plugin ----
+static bool pl_init(const clap_plugin_t *) { return true; }
+static void pl_destroy(const clap_plugin_t *p) { Plugin *pl = P(p);
+#if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
+  { auto *ht = (const clap_host_timer_support_t*)pl->host->get_extension(pl->host, CLAP_EXT_TIMER_SUPPORT); if (ht && pl->timerId != CLAP_INVALID_ID) { ht->unregister_timer(pl->host, pl->timerId); pl->timerId = CLAP_INVALID_ID; } }
+#endif
+#ifndef TS_NO_GUI
+  { TSX_GUARD; std::lock_guard<std::recursive_mutex> glk(pl->gm); if (pl->gui) { pl->gui->destroy(); delete pl->gui; pl->gui = nullptr; }
+#ifndef TS_OWNVIEW
+  tsx::close(pl->dpy); pl->dpy = nullptr;
+#endif
+  }
+#endif
+  delete pl; }
+static bool pl_activate(const clap_plugin_t *p, double sr, uint32_t, uint32_t maxf) { Plugin *pl = P(p); pl->fs = sr; pl->set = pl->target(); pl->unit.vin = vinOf(pl->val[P_LEVEL]); pl->unit.init(sr, 0, etl::Parts(), etl::Est(), pl->set); pl->publish();
+  pl->m1.assign(maxf + 16, 0); pl->m2.assign(maxf + 16, 0); pl->fresh = true; pl->active = true; return true; }
+static void pl_deactivate(const clap_plugin_t *p) { P(p)->active = false; }
+static bool pl_start(const clap_plugin_t *p) { P(p)->fresh = true; return true; }
+static void pl_stop(const clap_plugin_t *) {}
+static void pl_reset(const clap_plugin_t *p) { P(p)->fresh = true; }
+static void zeroOut(const clap_process_t *pr) { for (uint32_t k = 0; k < pr->audio_outputs_count; k++) { clap_audio_buffer_t &o = pr->audio_outputs[k]; for (uint32_t c = 0; c < o.channel_count; c++) { if (o.data32) std::memset(o.data32[c], 0, pr->frames_count * sizeof(float)); else if (o.data64) std::memset(o.data64[c], 0, pr->frames_count * sizeof(double)); } } }
+// Zielwerte übernehmen, wenn sich Parameter geändert haben (auch mitten im Block, an der Stelle des Ereignisses)
+static void take_params(Plugin *pl) {
+  if (pl->dirty.exchange(false)) { pl->set = pl->target(); pl->unit.setTarget(pl->set); pl->unit.vin = vinOf(pl->val[P_LEVEL]); pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->quiet = 0; pl->sleeping = false; } }
+static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_process_t *pr) {
+  Plugin *pl = P(p); const clap_input_events_t *ev = pr->in_events; const uint32_t ne = ev ? ev->size(ev) : 0; uint32_t ei = 0;
+  uint32_t n = pr->frames_count; if (!pl->active || pr->audio_inputs_count < 1 || pr->audio_outputs_count < 1 || n == 0) { apply_events(pl, ev); emit_gui(pl, pr->out_events); zeroOut(pr); return CLAP_PROCESS_CONTINUE; }
+  // Ereignisse zum Zeitpunkt 0 vorab (Neubeginn und Schlafen sehen sie)
+  while (ei < ne && ev->get(ev, ei)->time == 0) apply_one(pl, ev->get(ev, ei++));
+  const clap_audio_buffer_t &in = pr->audio_inputs[0]; clap_audio_buffer_t &out = pr->audio_outputs[0];
+  if (pl->m1.size() < n) { pl->m1.assign(n + 16, 0); pl->m2.assign(n + 16, 0); }
+  float *a = pl->m1.data(), *b = pl->m2.data();
+  // Neubeginn (activate, start, reset): Zustände leeren, Regler sofort am Ziel
+  if (pl->fresh.exchange(false)) { pl->dirty = false; pl->set = pl->target(); pl->unit.vin = vinOf(pl->val[P_LEVEL]); pl->unit.setTarget(pl->set); pl->unit.reset(); pl->unit.snap();
+    pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->outCur = -1; pl->quiet = 0; pl->sleeping = false; }
+  take_params(pl);
+  // Eingang; nicht endliche Werte (Fehler im Host) als Stille
+  const uint32_t nin = (in.data32 || in.data64) ? in.channel_count : 0;
+  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (nin > 0) { if (in.data32) { x = in.data32[0][i]; x2 = nin > 1 ? in.data32[1][i] : x; } else { x = in.data64[0][i]; x2 = nin > 1 ? in.data64[1][i] : x; } }
+    a[i] = std::isfinite(x) ? (float)x : 0.f; b[i] = std::isfinite(x2) ? (float)x2 : 0.f; }
+  float inPk = 0; for (uint32_t i = 0; i < n; i++) inPk = std::max(inPk, std::max(std::fabs(a[i]), std::fabs(b[i])));
+  if (pl->sleeping && (inPk >= 1e-6f || ei < ne)) { pl->sleeping = false; pl->quiet = 0; }
+  if (pl->sleeping) { pl->unit.idle((int)n); pl->publish();   // LFO und Lampen laufen im Schlaf weiter
+    for (uint32_t c = 0; c < out.channel_count; c++) { if (out.data32) std::memset(out.data32[c], 0, n * sizeof(float)); else if (out.data64) std::memset(out.data64[c], 0, n * sizeof(double)); }
+    emit_gui(pl, pr->out_events); return CLAP_PROCESS_CONTINUE; }
+  auto t0 = std::chrono::steady_clock::now();
+  // Block an den Ereignissen teilen: Parameter und Transport wirken genau an ihrem Abtastwert
+  uint32_t pos = 0;
+  while (pos < n) { uint32_t next = n;
+    while (ei < ne) { const clap_event_header_t *h = ev->get(ev, ei); if (h->time > pos) { next = std::min(n, h->time); break; }
+      apply_one(pl, h); ei++; }
+    take_params(pl); pl->unit.process(a + pos, b + pos, (int)(next - pos)); pos = next; }
+  while (ei < ne) apply_one(pl, ev->get(ev, ei++));
+  emit_gui(pl, pr->out_events);
+  { double q[2]; pl->unit.takePeaks(q); for (int k = 0; k < 2; k++) if (q[k] > pl->pk[k].load()) pl->pk[k].store(q[k]); }
+  pl->publish(); pl->blocks.fetch_add(1);
+  double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), ratio = dt / (n / pl->fs); pl->load = pl->load * 0.9 + ratio * 0.1;
+  double outPk = 0; const bool monoOut = out.channel_count < 2;
+  { double g = pl->outCur < 0 ? pl->outg : pl->outCur, gt = pl->outg, k = 1 - std::exp(-1.0 / (0.02 * pl->fs));
+    for (uint32_t i = 0; i < n; i++) { g += (gt - g) * k; if (monoOut) a[i] = 0.5f * (a[i] + b[i]); a[i] = (float)(a[i] * g); b[i] = (float)(b[i] * g); outPk = std::max(outPk, std::max(std::fabs((double)a[i]), std::fabs((double)b[i]))); } pl->outCur = g; }
+  for (uint32_t c = 0; c < out.channel_count; c++) { const float *src = c == 1 ? b : a; if (out.data32) for (uint32_t i = 0; i < n; i++) out.data32[c][i] = src[i]; else if (out.data64) for (uint32_t i = 0; i < n; i++) out.data64[c][i] = src[i]; }
+  // Schlafen: Eingang still (< −120 dBFS) und Ausgang abgeklungen (< −90 dBFS) für 2 s (schwingt die Rückkopplung von selbst, klingt nichts ab);
+  // aufwachen bei Eingang oder Reglerbewegung. Im Schlaf laufen LFO und Lampen weiter (Unit::idle)
+  if (inPk < 1e-6f && outPk < 3e-5) pl->quiet += n; else pl->quiet = 0;
+  if (pl->quiet >= (long)(2 * pl->fs) && !pl->sleeping) { pl->sleeping = true; pl->load = 0; }
+  return CLAP_PROCESS_CONTINUE;
+}
+static clap_process_status pl_process(const clap_plugin_t *p, const clap_process_t *pr) {
+  DenormGuard dg; clap_process_status r;
+  try { r = pl_process_impl(p, pr); } catch (...) { zeroOut(pr); r = CLAP_PROCESS_CONTINUE; }
+  return r; }
+static void pl_main(const clap_plugin_t *) {}
+#ifndef TS_NO_GUI
+static void gui_tick(Plugin *pl);
+static void gui_setp(Plugin *pl, int id, double v) { if (!std::isfinite(v)) return; v = std::max(PD[id].lo, std::min(PD[id].hi, v)); if (pl->val[id].load() == v) return;
+  pl->val[id].store(v); pl->dirty = true;
+  { std::lock_guard<std::mutex> lk(pl->qm); bool g = pl->gestId == id; if (!g) pl->guiQ.push_back({id, 0, 1}); pl->guiQ.push_back({id, v, 0}); if (!g) pl->guiQ.push_back({id, 0, 2}); }
+  auto *hp = (const clap_host_params_t*)pl->host->get_extension(pl->host, CLAP_EXT_PARAMS); if (hp) hp->request_flush(pl->host); }
+static void gui_gesture(Plugin *pl, int id, bool begin) { if (id < 0 || id >= P_COUNT) return;
+  { std::lock_guard<std::mutex> lk(pl->qm); if (begin) { if (pl->gestId >= 0) pl->guiQ.push_back({pl->gestId, 0, 2}); pl->gestId = id; pl->guiQ.push_back({id, 0, 1}); } else if (pl->gestId == id) { pl->gestId = -1; pl->guiQ.push_back({id, 0, 2}); } else return; }
+  auto *hp = (const clap_host_params_t*)pl->host->get_extension(pl->host, CLAP_EXT_PARAMS); if (hp) hp->request_flush(pl->host); }
+static bool g_supported(const clap_plugin_t *, const char *api, bool floating) { return !std::strcmp(api, TS_WINAPI) && !floating; }
+static bool g_preferred(const clap_plugin_t *, const char **api, bool *floating) { *api = TS_WINAPI; *floating = false; return true; }
+static bool g_create(const clap_plugin_t *p, const char *api, bool floating) { Plugin *pl = P(p); TSX_GUARD; if (std::strcmp(api, TS_WINAPI) || floating) return false;
+  { std::lock_guard<std::recursive_mutex> glk(pl->gm);
+#ifndef TS_OWNVIEW
+  if (!pl->dpy) pl->dpy = tsx::open(); if (!pl->dpy) return false;
+#endif
+  if (!pl->gui) { pl->gui = new etgui::Gui(); pl->gui->peaks = [pl](double *o) { for (int k = 0; k < 2; k++) { double p = pl->pk[k].exchange(0); pl->pkHold[k] = std::max(p, pl->pkHold[k] * 0.85); o[k] = pl->pkHold[k]; } }; pl->gui->getP = [pl](int i) { return pl->val[i].load(); }; pl->gui->setP = [pl](int i, double v) { gui_setp(pl, i, v); }; pl->gui->gesture = [pl](int i, bool b) { gui_gesture(pl, i, b); }; pl->gui->diag = [pl]() { return pl->diagTxt; };
+    pl->gui->live = [pl](etgui::Live &l) { const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); const uint32_t b = pl->blocks.load();
+      if (b != pl->guiBlocks) { pl->guiBlocks = b; pl->guiSeen = now; }
+      l.running = !pl->sleeping && pl->active && now - pl->guiSeen < 0.3;   // Audio-Teil rechnet (nicht schlafend, nicht angehalten)
+      l.light = pl->liveLight; for (int k = 0; k < 8; k++) l.ldr[k] = pl->liveLdr[k]; }; }
+  pl->guiH = pl->guiW * etgui::TOTALH / etgui::FW;
+  }
+#ifdef TS_OWNVIEW
+  { std::lock_guard<std::recursive_mutex> glk(pl->gm); if (pl->gui) pl->gui->onTick = [pl]() { gui_tick(pl); }; }
+#else
+  auto *ht = (const clap_host_timer_support_t*)pl->host->get_extension(pl->host, CLAP_EXT_TIMER_SUPPORT); if (ht && pl->timerId == CLAP_INVALID_ID) ht->register_timer(pl->host, 33, &pl->timerId);
+#endif
+  return true; }
+static void g_destroy(const clap_plugin_t *p) { Plugin *pl = P(p); TSX_GUARD; if (pl->gestId >= 0) gui_gesture(pl, pl->gestId, false); auto *ht = (const clap_host_timer_support_t*)pl->host->get_extension(pl->host, CLAP_EXT_TIMER_SUPPORT); if (ht && pl->timerId != CLAP_INVALID_ID) { ht->unregister_timer(pl->host, pl->timerId); pl->timerId = CLAP_INVALID_ID; }
+  std::lock_guard<std::recursive_mutex> glk(pl->gm); if (pl->gui) { pl->gui->destroy(); delete pl->gui; pl->gui = nullptr; }
+#ifndef TS_OWNVIEW
+  if (pl->dpy) { XSync(pl->dpy, False); }
+#endif
+  }
+static void upd_diag(Plugin *pl) { char b[160]; std::snprintf(b, sizeof b, "CPU %.1f %% of one core · %.0f Hz%s", pl->load.load() * 100, pl->fs, pl->sleeping ? " · idle (silent input)" : "");
+  { const char *m = std::strstr(b, " · "); std::string mode = m ? m : ""; if (++pl->diagCnt < 15 && mode == pl->diagMode && !pl->diagTxt.empty()) return; pl->diagCnt = 0; pl->diagMode = mode; pl->diagTxt = b; } }
+static void gui_tick(Plugin *pl) { std::unique_lock<std::recursive_mutex> glk(pl->gm, std::try_to_lock); if (!glk.owns_lock() || !pl->gui) return; upd_diag(pl); }
+#ifdef _WIN32   // bei 150 % Anzeigeskalierung startet die Oberfläche 1,5-mal so groß (CLAP: Größen unter Windows in Gerätepixeln)
+static bool g_set_scale(const clap_plugin_t *p, double s) { Plugin *pl = P(p); if (!(s >= 0.5 && s <= 4)) return false; double k = s / pl->guiScale; if (k == 1) return true; pl->guiScale = s; pl->guiW *= k; pl->guiH *= k;
+  // Fenster schon offen (z. B. auf einen Monitor mit anderer Skalierung gezogen): neue Größe beim Host anfordern, er antwortet mit set_size
+  bool open; { std::lock_guard<std::recursive_mutex> glk(pl->gm); open = pl->gui && pl->gui->win; }
+  if (open) { auto *hg = (const clap_host_gui_t*)pl->host->get_extension(pl->host, CLAP_EXT_GUI); if (hg && hg->request_resize) hg->request_resize(pl->host, (uint32_t)std::lround(pl->guiW), (uint32_t)std::lround(pl->guiH)); }
+  return true; }
+static double gscale(const clap_plugin_t *p) { return P(p)->guiScale; }   // Größengrenzen in Gerätepixeln wachsen mit der Skalierung
+#else
+static double gscale(const clap_plugin_t *) { return 1; }
+static bool g_set_scale(const clap_plugin_t *, double) { return false; }
+#endif
+static bool g_get_size(const clap_plugin_t *p, uint32_t *w, uint32_t *h) { Plugin *pl = P(p); *w = (uint32_t)std::lround(pl->guiW); *h = (uint32_t)std::lround(pl->guiH); return true; }
+static bool g_can_resize(const clap_plugin_t *) { return true; }
+static bool g_resize_hints(const clap_plugin_t *, clap_gui_resize_hints_t *h) { h->can_resize_horizontally = true; h->can_resize_vertically = true; h->preserve_aspect_ratio = true; h->aspect_ratio_width = (uint32_t)etgui::FW; h->aspect_ratio_height = (uint32_t)etgui::TOTALH; return true; }
+static bool g_adjust_size(const clap_plugin_t *p, uint32_t *w, uint32_t *h) { double ww = std::max(900.0 * gscale(p), std::min(2800.0 * gscale(p), (double)*w)); *w = (uint32_t)std::lround(ww); *h = (uint32_t)std::lround(ww * etgui::TOTALH / etgui::FW); return true; }
+static bool g_set_size(const clap_plugin_t *p, uint32_t w, uint32_t h) { Plugin *pl = P(p); TSX_GUARD; std::lock_guard<std::recursive_mutex> glk(pl->gm); pl->guiW = w; pl->guiH = h; if (pl->gui && pl->gui->win) { pl->gui->resize((int)w, (int)h); pl->gui->draw(); } return true; }
+static bool g_set_parent(const clap_plugin_t *p, const clap_window_t *win) { Plugin *pl = P(p); TSX_GUARD; std::lock_guard<std::recursive_mutex> glk(pl->gm); if (!pl->gui) return false; if (pl->gui->win) pl->gui->destroy();
+#ifdef TS_OWNVIEW
+  return pl->gui->attach(win->ptr, (int)std::lround(pl->guiW), (int)std::lround(pl->guiH)); }
+#else
+  if (!pl->dpy) return false; return pl->gui->init(pl->dpy, (Window)win->x11, (int)std::lround(pl->guiW), (int)std::lround(pl->guiH)); }
+#endif
+static bool g_set_transient(const clap_plugin_t *, const clap_window_t *) { return false; }
+static void g_suggest_title(const clap_plugin_t *, const char *) {}
+static bool g_show(const clap_plugin_t *p) { Plugin *pl = P(p); TSX_GUARD; std::lock_guard<std::recursive_mutex> glk(pl->gm); if (!pl->gui) return false; pl->gui->show(); pl->gui->draw(); return true; }
+static bool g_hide(const clap_plugin_t *p) { Plugin *pl = P(p); TSX_GUARD; std::lock_guard<std::recursive_mutex> glk(pl->gm); if (!pl->gui) return false; pl->gui->hide(); return true; }
+static const clap_plugin_gui_t EXT_GUI = {g_supported, g_preferred, g_create, g_destroy, g_set_scale, g_get_size, g_can_resize, g_resize_hints, g_adjust_size, g_set_size, g_set_parent, g_set_transient, g_suggest_title, g_show, g_hide};
+#endif
+static uint32_t g_latency(const clap_plugin_t *) { return etl::Unit::LAT; }   // Überabtastfilter (bei 1x als Verzögerung), fest
+static const clap_plugin_latency_t EXT_LATENCY = {g_latency};
+#if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
+static void on_timer(const clap_plugin_t *p, clap_id) { Plugin *pl = P(p); TSX_GUARD; std::unique_lock<std::recursive_mutex> glk(pl->gm, std::try_to_lock); if (!glk.owns_lock()) return;
+  try { if (pl->gui) { gui_tick(pl); pl->gui->pump(); } } catch (...) {} }
+static const clap_plugin_timer_support_t EXT_TIMER = {on_timer};
+#endif
+
+static const void *pl_ext(const clap_plugin_t *, const char *id) {
+#ifndef TS_NO_GUI
+  if (!std::strcmp(id, CLAP_EXT_GUI)) return &EXT_GUI;
+#endif
+#if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
+  if (!std::strcmp(id, CLAP_EXT_TIMER_SUPPORT)) return &EXT_TIMER;
+#endif
+  if (!std::strcmp(id, CLAP_EXT_LATENCY)) return &EXT_LATENCY; if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &EXT_PARAMS; if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &EXT_PORTS; if (!std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS) || !std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS_COMPAT)) return &EXT_CAP; if (!std::strcmp(id, CLAP_EXT_STATE)) return &EXT_STATE; return nullptr; }
+static const char *FEATURES[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_PHASER, CLAP_PLUGIN_FEATURE_STEREO, nullptr};
+static const clap_plugin_descriptor_t DESC = {CLAP_VERSION_INIT, "de.tonestack.etlusch", "Etlusch Phaser (after Haible / Schulte Compact Phasing)", "tonestack", "", "", "", TS_VERSION, "Lamp and photocell phaser simulated from J. Haible's Krautrock Phaser schematic (a clone of the Schulte Compact Phasing A): LFO with Schmitt trigger and integrator, lamp driver, two incandescent lamps as thermal model, eight LDR allpass stages, feedback after two stages, dry/wet MODULATION mix; lamps and photocells estimated", FEATURES};
+static const clap_plugin_t *create(const clap_plugin_factory_t *, const clap_host_t *host, const char *id) {
+  if (std::strcmp(id, DESC.id)) return nullptr; Plugin *pl = new Plugin(); pl->host = host; for (int i = 0; i < P_COUNT; i++) pl->val[i].store(PD[i].def); for (auto &x : pl->pk) x.store(0); for (auto &x : pl->liveLdr) x.store(0);
+  pl->plug = {&DESC, pl, pl_init, pl_destroy, pl_activate, pl_deactivate, pl_start, pl_stop, pl_reset, pl_process, pl_ext, pl_main}; return &pl->plug; }
+static uint32_t fac_count(const clap_plugin_factory_t *) { return 1; }
+static const clap_plugin_descriptor_t *fac_desc(const clap_plugin_factory_t *, uint32_t i) { return i == 0 ? &DESC : nullptr; }
+static const clap_plugin_factory_t FACTORY = {fac_count, fac_desc, create};
+static bool entry_init(const char *) { return true; } static void entry_deinit() {}
+static const void *entry_factory(const char *id) { return std::strcmp(id, CLAP_PLUGIN_FACTORY_ID) ? nullptr : &FACTORY; }
+#ifdef TONESTACK_CLAP_FIRST
+extern "C" bool etlusch_entry_init(const char *p) { return entry_init(p); }
+extern "C" void etlusch_entry_deinit() { entry_deinit(); }
+extern "C" const void *etlusch_entry_factory(const char *id) { return entry_factory(id); }
+#else
+extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry = {CLAP_VERSION_INIT, entry_init, entry_deinit, entry_factory};
+#endif

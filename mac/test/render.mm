@@ -15,6 +15,9 @@ template <class G> static void setM(G &, double, ...) {}   // ohne Anzeige (Wien
 // AmpFett 76: Gain Reduction beider Stufen, VU-Nadel und Verlauf
 template <class G> static auto setGR(G &g, double v, int) -> decltype(g.gr2, void()) { g.meterOn = true; g.gr = 4 + 8 * v; g.gr2 = 2 + 5 * v; g.needle = -g.gr; g.hist.push_back(g.gr); g.hist2.push_back(g.gr2); }
 template <class G> static void setGR(G &, double, ...) {}
+// Etlusch: Lampe und Fotowiderstände wie bei laufendem LFO (Glühen im Fenster, Kerben im Frequenzgang)
+template <class G> static auto setLamp(G &g, int) -> decltype(g.lv.ldr[0], g.lv.light, void()) { g.lv.light = 0.12; g.lv.running = true; for (int k = 0; k < 8; k++) g.lv.ldr[k] = 2500 * (1 + 0.05 * k); }
+template <class G> static void setLamp(G &, ...) {}
 int main(int argc, char **argv) {
   const char *out = argc > 1 ? argv[1] : "render.png"; double vals[64]; for (double &v : vals) v = 5;
   for (int i = 2; i < argc; i++) { int id; double v; if (std::sscanf(argv[i], "%d=%lf", &id, &v) == 2 && id >= 0 && id < 64) vals[id] = v; }
@@ -24,6 +27,7 @@ int main(int argc, char **argv) {
   g.computeCurves = [](std::vector<double> &cur, std::vector<double> &ref) { cur.assign(NF, 0); ref.assign(NF, 0); for (int i = 0; i < NF; i++) { double f = freqAt(i); cur[i] = 6 * std::sin(std::log(f) * 1.3); ref[i] = 3 * std::cos(std::log(f)); } };
 #endif
   int W = 1200, H = (int)std::lround(W * TOTALH / TS_FW); g.W = W; g.H = H; g.loadImg();
+  setLamp(g, 0);
   // Maus: Doppelklick auf einen Knopf setzt ihn auf Mitte, Mausrad dreht (Prüfung der Ereignisse)
   g.onMouse(1, W * 0.5, 40, 0, 0);
   int sc = 2; CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();

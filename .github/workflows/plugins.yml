@@ -4,7 +4,7 @@
 # Parameter, Lintian, Installieren/Entfernen des Pakets; im Job „validatoren“ pluginval und clap-validator gegen das installierte Paket; im Job
 # „nachbau“ ein zweiter, unabhängiger Bau je Architektur, der Byte für Byte dieselben Plugins ergeben muss.
 # Start: von Hand (Actions → Plugins → Run workflow) oder bei jedem Push auf main mit Änderungen an Quellen oder Bau.
-# Ergebnis: Artefakte "tonestack-linux", "tonestack-linux-arm64", "tonestack-windows" und "tonestack-mac"; auf main das GitHub-Release laney-<V>_b100ii-<V>_b15nf-<V>_gk800rb-<V>_g100-<V>_b100iii-<V>_svtcl-<V>_wieneq-<V>_ampfett76-<V>_loldano-<V>_kaiserin-<V>_blech140-<V>_wisent-<V>_viereck34-<V>_cultec-<V>_svt3pro-<V>_fakeei-<V> (ältere werden gelöscht).
+# Ergebnis: Artefakte "tonestack-linux", "tonestack-linux-arm64", "tonestack-windows" und "tonestack-mac"; auf main das GitHub-Release laney-<V>_b100ii-<V>_b15nf-<V>_gk800rb-<V>_g100-<V>_b100iii-<V>_svtcl-<V>_wieneq-<V>_ampfett76-<V>_loldano-<V>_kaiserin-<V>_blech140-<V>_wisent-<V>_viereck34-<V>_cultec-<V>_svt3pro-<V>_fakeei-<V>_etlusch-<V> (ältere werden gelöscht).
 # Sicherheit: Die Bau-Jobs (fremde Werkzeuge und SDKs) laufen nur mit Leserechten und ohne gespeicherte Zugangsdaten.
 # Nur der kleine Veröffentlichungsschritt darf schreiben, und nur Releases und Herkunftsnachweise (GitHub-Attestierungen, schlüssellos über Sigstore);
 # ins Repo wird nichts geschrieben. Die apt-Paketquelle signiert er nur, wenn das Geheimnis APT_SIGNING_KEY eingerichtet ist (docs/APT.md).
@@ -42,7 +42,7 @@ jobs:
       - name: Linux-Plugins prüfen (Wert ↔ Text, Härtung, Exporte, glibc, moduleinfo, Steinberg-Validator)
         run: |
           set -euo pipefail
-          for p in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A AmpFett_SVT3PRO FakeEi_MFC42; do ./engine/build/paramtext engine/build/$p.clap; done
+          for p in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A AmpFett_SVT3PRO FakeEi_MFC42 Etlusch; do ./engine/build/paramtext engine/build/$p.clap; done
           VALIDATOR=engine/build/vst3tools/bin/Release/validator bash scripts/check-linux-plugins.sh engine/build engine/build/vst3
       - name: Windows bauen (MinGW-w64, Cairo statisch)
         run: |
@@ -115,7 +115,7 @@ jobs:
       - name: Linux-Plugins prüfen (Wert ↔ Text, Härtung, Exporte, glibc, moduleinfo, Steinberg-Validator)
         run: |
           set -euo pipefail
-          for p in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A AmpFett_SVT3PRO FakeEi_MFC42; do ./engine/build/paramtext engine/build/$p.clap; done
+          for p in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A AmpFett_SVT3PRO FakeEi_MFC42 Etlusch; do ./engine/build/paramtext engine/build/$p.clap; done
           VALIDATOR=engine/build/vst3tools/bin/Release/validator bash scripts/check-linux-plugins.sh engine/build engine/build/vst3
       - name: Packen
         run: |
@@ -256,7 +256,7 @@ jobs:
             clang++ -O2 -std=c++17 -arch arm64 -arch x86_64 -Iengine/third_party engine/tests/rtcheck.cpp -o /tmp/rtcheck
             clang++ -O2 -std=c++17 -fobjc-arc -arch arm64 -arch x86_64 -Iengine/third_party mac/test/guicheck.mm -framework Cocoa -o /tmp/guicheck
             echo "== $(sysctl -n machdep.cpu.brand_string) · $(sysctl -n hw.ncpu) Kerne · Rosetta: $(arch -x86_64 /usr/bin/true 2>/dev/null && echo ja || echo nein)"
-            for NAME in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A AmpFett_SVT3PRO FakeEi_MFC42; do
+            for NAME in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_B100III AmpFett_SVTCL Wien_EQ AmpFett_76 Loldano_SLO100 Kaiserin_Reverb Blech_140 Wisent_Echoreck Viereck_34 Cultec_EQ1A AmpFett_SVT3PRO FakeEi_MFC42 Etlusch; do
               CL="$(find build-mac -maxdepth 3 -name "$NAME.clap" -type d | head -1)"; BIN="$CL/Contents/MacOS/$NAME"; lipo -info "$BIN"
               for A in arm64 x86_64; do
                 echo "== $NAME $A rtcheck"; SPIKELOG=12 arch -$A /tmp/rtcheck "$BIN" 8 128
@@ -271,7 +271,7 @@ jobs:
             SAN="-fsanitize=address,undefined -fno-omit-frame-pointer -g -O1"
             clang++ $SAN -std=c++17 -Iengine/third_party engine/tests/rtcheck.cpp -o /tmp/rtcheck_asan
             clang++ $SAN -std=c++17 -fobjc-arc -Iengine/third_party mac/test/guicheck.mm -framework Cocoa -o /tmp/guicheck_asan
-            for spec in "plugin.cpp laney" "yplugin.cpp yamaha" "b15plugin.cpp b15" "gkplugin.cpp gk" "g100plugin.cpp g100" "b3plugin.cpp b3" "svtplugin.cpp svt" "weqplugin.cpp weq" "u76plugin.cpp u76" "sloplugin.cpp slo" "kaiplugin.cpp kai" "blechplugin.cpp blech" "wisentplugin.cpp wisent" "viereckplugin.cpp viereck" "cultecplugin.cpp cultec" "svt3plugin.cpp svt3" "fakeeiplugin.cpp fakeei"; do set -- $spec
+            for spec in "plugin.cpp laney" "yplugin.cpp yamaha" "b15plugin.cpp b15" "gkplugin.cpp gk" "g100plugin.cpp g100" "b3plugin.cpp b3" "svtplugin.cpp svt" "weqplugin.cpp weq" "u76plugin.cpp u76" "sloplugin.cpp slo" "kaiplugin.cpp kai" "blechplugin.cpp blech" "wisentplugin.cpp wisent" "viereckplugin.cpp viereck" "cultecplugin.cpp cultec" "svt3plugin.cpp svt3" "fakeeiplugin.cpp fakeei" "etluschplugin.cpp etlusch"; do set -- $spec
               clang++ $SAN -std=c++17 -fobjc-arc -fvisibility=hidden -DTS_VIEW_CLASS=TSView_$2 -Iengine/clap -c engine/clap/macview.mm -o /tmp/macview_$2.o
               clang++ $SAN -std=c++17 -fvisibility=hidden -shared -fPIC -Iengine/src -Iengine/gen -Iengine/third_party engine/clap/$1 /tmp/macview_$2.o -framework Cocoa -framework CoreGraphics -framework CoreText -o /tmp/$2_asan.dylib
               echo "== $2 asan rtcheck"; UBSAN_OPTIONS=print_stacktrace=1 /tmp/rtcheck_asan /tmp/$2_asan.dylib 3 128
@@ -286,21 +286,21 @@ jobs:
         run: |
           set -o pipefail
           { set -e; bash mac/make_pkg.sh build-mac out
-            rm -rf ~/Library/Audio/Plug-Ins/Components/Laney_AOR50.component ~/Library/Audio/Plug-Ins/Components/Lametta_B100II.component ~/Library/Audio/Plug-Ins/Components/AmpFett_B15NF.component ~/Library/Audio/Plug-Ins/Components/GK_800RB.component ~/Library/Audio/Plug-Ins/Components/Lametta_G100.component ~/Library/Audio/Plug-Ins/Components/Lametta_B100III.component ~/Library/Audio/Plug-Ins/Components/AmpFett_SVTCL.component ~/Library/Audio/Plug-Ins/Components/Wien_EQ.component ~/Library/Audio/Plug-Ins/Components/AmpFett_76.component ~/Library/Audio/Plug-Ins/Components/Loldano_SLO100.component ~/Library/Audio/Plug-Ins/Components/Kaiserin_Reverb.component ~/Library/Audio/Plug-Ins/Components/Blech_140.component ~/Library/Audio/Plug-Ins/Components/Wisent_Echoreck.component ~/Library/Audio/Plug-Ins/Components/Viereck_34.component ~/Library/Audio/Plug-Ins/Components/Cultec_EQ1A.component ~/Library/Audio/Plug-Ins/Components/AmpFett_SVT3PRO.component ~/Library/Audio/Plug-Ins/Components/FakeEi_MFC42.component
+            rm -rf ~/Library/Audio/Plug-Ins/Components/Laney_AOR50.component ~/Library/Audio/Plug-Ins/Components/Lametta_B100II.component ~/Library/Audio/Plug-Ins/Components/AmpFett_B15NF.component ~/Library/Audio/Plug-Ins/Components/GK_800RB.component ~/Library/Audio/Plug-Ins/Components/Lametta_G100.component ~/Library/Audio/Plug-Ins/Components/Lametta_B100III.component ~/Library/Audio/Plug-Ins/Components/AmpFett_SVTCL.component ~/Library/Audio/Plug-Ins/Components/Wien_EQ.component ~/Library/Audio/Plug-Ins/Components/AmpFett_76.component ~/Library/Audio/Plug-Ins/Components/Loldano_SLO100.component ~/Library/Audio/Plug-Ins/Components/Kaiserin_Reverb.component ~/Library/Audio/Plug-Ins/Components/Blech_140.component ~/Library/Audio/Plug-Ins/Components/Wisent_Echoreck.component ~/Library/Audio/Plug-Ins/Components/Viereck_34.component ~/Library/Audio/Plug-Ins/Components/Cultec_EQ1A.component ~/Library/Audio/Plug-Ins/Components/AmpFett_SVT3PRO.component ~/Library/Audio/Plug-Ins/Components/FakeEi_MFC42.component ~/Library/Audio/Plug-Ins/Components/Etlusch.component
             mkdir -p ~/Library/Audio/Plug-Ins/VST3/AmpFett_B15NF.vst3   # Attrappe einer alten Handinstallation: soll im Papierkorb landen
             echo "::notice title=Konsolenbenutzer::$(stat -f%Su /dev/console) / $(whoami)"
             sudo installer -pkg out/*.pkg -target /
             if [ -e ~/Library/Audio/Plug-Ins/VST3/AmpFett_B15NF.vst3 ]; then echo "::notice title=Altfassung::nicht verschoben (kein angemeldeter Benutzer?)"; rm -rf ~/Library/Audio/Plug-Ins/VST3/AmpFett_B15NF.vst3; else echo "::notice title=Altfassung::in den Papierkorb verschoben: $(ls ~/.Trash | tr '\n' ' ')"; fi
             ls -la /Library/Audio/Plug-Ins/Components /Library/Audio/Plug-Ins/VST3
             killall -9 AudioComponentRegistrar 2>/dev/null || true; sleep 3
-            for sub in Lany B100 AFB1 GK8R YG10 YB3A AFSV WEQ5 AF76 LSLO KAIR BL14 WSEC VR34 CEQ1 AFS3 FEMC; do auval -v aufx $sub Tnst | tail -5; auval -v aufx $sub Tnst | grep -q "AU VALIDATION SUCCEEDED" || { echo "FEHLER: auval $sub nach Installation"; exit 1; }; echo "::notice title=auval $sub Kanäle::$(auval -v aufx $sub Tnst | grep -i -A2 "channel capabilities" | tr '\n' ' ')"; done
+            for sub in Lany B100 AFB1 GK8R YG10 YB3A AFSV WEQ5 AF76 LSLO KAIR BL14 WSEC VR34 CEQ1 AFS3 FEMC ETLS; do auval -v aufx $sub Tnst | tail -5; auval -v aufx $sub Tnst | grep -q "AU VALIDATION SUCCEEDED" || { echo "FEHLER: auval $sub nach Installation"; exit 1; }; echo "::notice title=auval $sub Kanäle::$(auval -v aufx $sub Tnst | grep -i -A2 "channel capabilities" | tr '\n' ' ')"; done
           } 2>&1 | tee pkg.log || { python3 mac/annot.py Installerpaket pkg.log; exit 1; }
       - name: Audio-Unit-Prüfung wie in Logic (nativ und Rosetta)
         run: |
           set -o pipefail
           { set -e
             clang++ -O2 -std=c++17 -arch arm64 -arch x86_64 mac/test/aucheck.cpp -framework AudioToolbox -framework CoreFoundation -o /tmp/aucheck
-            for sub in Lany B100 AFB1 GK8R YG10 YB3A AFSV WEQ5 AF76 LSLO KAIR BL14 WSEC VR34 CEQ1 AFS3 FEMC; do for A in arm64 x86_64; do echo "== $sub $A aucheck"; arch -$A /tmp/aucheck $sub 8 128; done; done
+            for sub in Lany B100 AFB1 GK8R YG10 YB3A AFSV WEQ5 AF76 LSLO KAIR BL14 WSEC VR34 CEQ1 AFS3 FEMC ETLS; do for A in arm64 x86_64; do echo "== $sub $A aucheck"; arch -$A /tmp/aucheck $sub 8 128; done; done
           } 2>&1 | tee au.log || r=1; python3 mac/rtnotice.py AudioUnit au.log || r=1; exit ${r:-0}
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4   # v5.0.0
         if: always()
@@ -405,7 +405,7 @@ jobs:
           n=$(ls win-bilder/win-*.png | wc -l); w=$(grep -c "^[^#]" scripts/plugins.txt); [ "$n" = "$w" ] || { echo "::error::$w Windows-Prüfbilder erwartet (scripts/plugins.txt), gefunden: $n"; exit 1; }
           cp win-art/* win-bilder/win-*.png rel/
           n=$(ls mac-art/tonestack-Plugins-Mac*.pkg | wc -l); [ "$n" = 1 ] || { echo "::error::genau ein Installerpaket erwartet, gefunden: $n"; exit 1; }
-          cp mac-art/*.pkg rel/; cp mac-art/laney.png rel/mac-laney.png; cp mac-art/b100ii.png rel/mac-b100ii.png; cp mac-art/b15nf.png rel/mac-b15nf.png; cp mac-art/gk.png rel/mac-gk.png; cp mac-art/g100.png rel/mac-g100.png; cp mac-art/b3.png rel/mac-b100iii.png; cp mac-art/svt.png rel/mac-svtcl.png; cp mac-art/weq.png rel/mac-wieneq.png; cp mac-art/u76.png rel/mac-ampfett76.png; cp mac-art/slo.png rel/mac-loldano.png; cp mac-art/kaiserin.png rel/mac-kaiserin.png; cp mac-art/blech.png rel/mac-blech140.png; cp mac-art/wisent.png rel/mac-wisent.png; cp mac-art/viereck.png rel/mac-viereck.png; cp mac-art/cultec.png rel/mac-cultec.png; cp mac-art/svt3pro.png rel/mac-svt3pro.png; cp mac-art/fakeei.png rel/mac-fakeei.png
+          cp mac-art/*.pkg rel/; cp mac-art/laney.png rel/mac-laney.png; cp mac-art/b100ii.png rel/mac-b100ii.png; cp mac-art/b15nf.png rel/mac-b15nf.png; cp mac-art/gk.png rel/mac-gk.png; cp mac-art/g100.png rel/mac-g100.png; cp mac-art/b3.png rel/mac-b100iii.png; cp mac-art/svt.png rel/mac-svtcl.png; cp mac-art/weq.png rel/mac-wieneq.png; cp mac-art/u76.png rel/mac-ampfett76.png; cp mac-art/slo.png rel/mac-loldano.png; cp mac-art/kaiserin.png rel/mac-kaiserin.png; cp mac-art/blech.png rel/mac-blech140.png; cp mac-art/wisent.png rel/mac-wisent.png; cp mac-art/viereck.png rel/mac-viereck.png; cp mac-art/cultec.png rel/mac-cultec.png; cp mac-art/svt3pro.png rel/mac-svt3pro.png; cp mac-art/fakeei.png rel/mac-fakeei.png; cp mac-art/etlusch.png rel/mac-etlusch.png
           (cd rel && sha256sum *.pkg > SHA256SUMS-mac.txt)
       - name: apt-Paketquelle signieren (nur mit dem Geheimnis APT_SIGNING_KEY, docs/APT.md)
         env:

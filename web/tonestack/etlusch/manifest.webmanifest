@@ -1,0 +1,29 @@
+{
+  "name": "Etlusch",
+  "short_name": "Etlusch",
+  "description": "Etlusch: Phaser mit Glühlampen und Fotowiderständen nach Jürgen Haibles Krautrock Phaser (Nachbau des Schulte Compact Phasing A), aus der Schaltung gerechnet; mit Anhören eigener Audiodateien.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#EEF1EC",
+  "theme_color": "#EEF1EC",
+  "icons": [
+    {
+      "src": "../assets/icons/etlusch-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "../assets/icons/etlusch-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "../assets/icons/etlusch-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
