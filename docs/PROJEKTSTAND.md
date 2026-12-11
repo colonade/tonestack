@@ -78,6 +78,11 @@ Bericht „Akai MFC42 Modellprüfung Bauteile“). Der Nutzer gab die Umsetzung 
   Phaser-Pegel an/aus, TRIGGER kurz) ergänzt.
 - Geprüft: mfc42test (neu [resonanz], [phaser] gegen Formel, [review]), fakeeiwasm bitgleich, fakeeiguitest 3× (neu QUALITY, TRIGGER schaltet LFO ab),
   Playwright (Seite, Übernahme, alle 20 Seiten ohne Fehler, Wiedergabe auf 5 Seiten), Ring-Simulation.
+- Release geprüft: CI grün (erster Lauf: Mac ohne Runner abgebrochen, dann auval-Fehler → Nachbesserung; zweiter Lauf: Validator amd64 an apt
+  „403 Forbidden“ von packages.microsoft.com gescheitert, Job neu gestartet); Release …_svt3pro-1.3_fakeei-1.3 mit 102 Dateien, Größe und Prüfsumme
+  jeder Datei gegen die API und SHA256SUMS-*.txt; dist/ aktualisiert (52 Dateien ersetzt), verify 204 „identisch“ (auch Wisent 1.9 unverändert);
+  Prüfbilder mac-/win-fakeei.png angesehen.
+- Vorgemerkt (Wunsch des Nutzers, für später): im FakeEi die Frequenzgang-Ansicht für beide Cutoffs zeigen können, also Stereo- und Monokanal.
 
 ## FakeEi MFC42 1.2: zweites Code-Review über das ganze Plugin (2026-12-11, DEB 1.19247-1, Web 2026-12-11-2)
 Geprüft: Rechenkern mfc42_core.hpp, Plugin, Oberfläche, Parameter, WebAssembly-Schnittstelle, Seite (Hauptskript, Worklet, Rechen-Thread). Vier Befunde,
