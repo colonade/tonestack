@@ -1,6 +1,6 @@
 // Lametta B100-II = Nachbau des Yamaha B100-115II (PA-Board, Endstufe, Lautsprecher) als CLAP-Plugin (Linux x86-64; auf dem Mac über clap-wrapper als VST3/Audio Unit)
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.28"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.29"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "yamaha_core.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -149,7 +149,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   if (pl->fresh.exchange(false)) { pl->eng->restart(); pl->eng2->restart(); pl->outCur = -1; pl->quiet = 0; pl->sleeping = false; }
   if (stereo && !pl->eng2Has) { pl->eng2->setTarget(YParts::orig(), pl->lastT); pl->eng2Has = true; }   // zweite Engine nur bei Stereo mitführen
   auto t0 = std::chrono::steady_clock::now();
-  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.data32) { x = in.data32[0][i]; x2 = in.channel_count > 1 ? in.data32[1][i] : x; } else if (in.data64) { x = in.data64[0][i]; x2 = in.channel_count > 1 ? in.data64[1][i] : x; } m[i] = (float)x; m2[i] = (float)x2; }
+  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.channel_count > 0 && in.data32) { x = in.data32[0][i]; x2 = in.channel_count > 1 ? in.data32[1][i] : x; } else if (in.channel_count > 0 && in.data64) { x = in.data64[0][i]; x2 = in.channel_count > 1 ? in.data64[1][i] : x; } m[i] = (float)x; m2[i] = (float)x2; }
   float inPk = 0; for (uint32_t i = 0; i < n; i++) inPk = std::max(inPk, std::max(std::fabs(m[i]), std::fabs(m2[i])));
   if (pl->sleeping && inPk >= 1e-6f) { pl->sleeping = false; pl->quiet = 0; }
   if (pl->sleeping) {   // Schlaf auch ohne Mitwirkung des Hosts: lineares Netz ist abgeklungen, Stille ausgeben

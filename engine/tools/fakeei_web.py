@@ -50,7 +50,7 @@ rep('.fbtn .fbdown{opacity:0;pointer-events:none}.fbtn.an .fbdown{opacity:1}',
     '#drive{grid-template-columns:repeat(2,minmax(120px,1fr))}')
 rep('<h1>Viereck 34: Tilt-Klangregelung nach dem Quad 34</h1>', '<h1>FakeEi MFC42: Filtermodul nach dem Akai MFC42</h1>')
 rep(line_starting('  <p>Der Klangteil des Vorverstärkers Quad 34'),
-    '  <p>Das analoge Filtermodul Akai MFC42 (1999) aus dem Werksschaltplan gerechnet: vier gleiche Zustandsvariablen-Filter mit SSM2164-VCAs, als Monokanal mit 2, 4 oder 8 Polen '
+    '  <p>Das analoge Filtermodul Akai MFC42 (2001) aus dem Werksschaltplan gerechnet: vier gleiche Zustandsvariablen-Filter mit SSM2164-VCAs, als Monokanal mit 2, 4 oder 8 Polen '
     'und als Stereokanal mit 2 oder 4 Polen, je Tiefpass, Hochpass, Bandpass oder Kerbfilter, mit Resonanz bis zur Selbstoszillation; dazu der Groove-Modulator (LFO mit vier Wellenformen '
     'oder Hüllkurve, nach Tempo oder frei), der Phaser mit LM13700, die Dioden-Distortion und der Ausgangs-EQ. Die Analogschaltung stammt aus dem Plan; die Kennlinien der Firmware '
     '(welcher Reglerwert welche Frequenz, welche Zeit) sind geschätzt, bis Messungen am Gerät vorliegen.</p>')
@@ -64,8 +64,10 @@ rep('.frontbox{position:relative;min-width:720px;line-height:0}', '.frontbox{pos
 rep(line_starting('  <div class="kipp" id="kipp"'),
     '  <div class="kipp" id="kipp" role="group" aria-label="Modell-Schalter"><div class="kipp2"><div class="kgrp"><label class="kt" for="alevel">LEVEL</label><select id="alevel" class="ksel"></select>'
     '<span class="ks">0 dBFS der Datei entspricht diesem Pegel an den Eingangsbuchsen (Spitzenwert eines Sinus); höher = Filter und Distortion stärker ausgesteuert</span></div>'
+    '<div class="kgrp"><label class="kt" for="aqual">QUALITÄT</label><select id="aqual" class="ksel"><option value="0">2× Überabtastung</option><option value="1">4× Überabtastung</option></select>'
+    '<span class="ks">4×: weniger Spiegelfrequenzen der Distortion und genauere Höhen, doppelte Rechenlast (für schwache Geräte 2×)</span></div>'
     '<div class="kgrp drive" id="drive"><span class="kt">DRIVE</span>'
-    + ''.join(f'<div class="stg"><span class="sn">{n}</span><span class="sb"><i></i></span><span class="sv">–</span></div>' for n in ['Filterzellen', 'Ausgang IC2'])
+    + ''.join(f'<div class="stg"><span class="sn">{n}</span><span class="sb"><i></i></span><span class="sv">–</span></div>' for n in ['Filter und Summen', 'Ausgang IC1/IC2'])
     + '<span class="ks">Spitzenwert, 100 % = Grenze der Operationsverstärker (±7,5 V, Strich); beim Abspielen</span></div></div></div>')
 rep(line_starting('  <figcaption>Knopf nach oben oder unten ziehen'),
     '  <figcaption>Knopf nach oben oder unten ziehen = drehen; seitliches Wischen dreht nie. Am Rechner auch Mausrad, Pfeiltasten (mit Umschalt in großen Schritten) und Doppelklick = Grundstellung. '
@@ -101,25 +103,28 @@ a = out.index('<p class="note">Gerechnet wird der linke Kanal vom Koppelkondensa
 b = out.index('</section>', a)
 out = out[:a] + '''<p class="note">Gerechnet wird je Kanal der Signalweg des Werksschaltplans (PC FILTER/JACK/PHASER BLK, PC OPERATION BLK): Eingänge (Stereo invertierend 47K/47K, Mono als Folger), INPUT-Potis, die vier gleichen Filterzellen
 (Summierer NJM4558 mit 47K, Integratoren NJM2082 mit 180 pF, SSM2164 mit 30K davor, Resonanz-VCA in der Rückführung des Bandpasses), Pegel und PAN über weitere SSM2164,
-Summen, Phaser (Hochpass, vier Allpässe mit LM13700 und 3300 pF, Mischung 27K/47K/18K), Distortion (Verstärkung 21, zwei Dioden 1SS133 gegen Masse, VCA für OUTPUT) und der
-Baxandall-EQ der Bedienplatine mit MAIN VOLUME. Jede Filterzelle wird je Steuertakt der Firmware exakt diskretisiert (Matrixexponential), mit zweifacher Überabtastung.</p>
+Summen, Phaser (Summierer IC16A mit fester Mitkopplung über einen Hochpass, vier Allpässe mit LM13700 und 3300 pF, Mischung 27K/47K/18K; eingeschaltet im breiten Band
+etwa 9 dB lauter und invertiert, wie im Plan), Distortion (Verstärkung etwa 21 – der Rückkopplungswiderstand ist im Scan nicht sicher lesbar –, 10 µF und 2,2K in Reihe, zwei Dioden 1SS133 gegen Masse,
+VCA für OUTPUT) und der Baxandall-EQ der Bedienplatine mit MAIN VOLUME. Jede Filterzelle wird je Steuertakt der Firmware exakt diskretisiert (Matrixexponential), mit zweifacher
+Überabtastung (im Plugin wahlweise vierfach: weniger Spiegelfrequenzen der Distortion, genauere Höhen).</p>
 <table class="chk">
   <thead><tr><th>Prüfpunkt</th><th>Bezug</th><th>Hier</th></tr></thead>
   <tbody>
     <tr><td>Filterzelle: Zustandsmodell</td><td>Netz aus den Bauteilwerten des Plans (Operationsverstärker, VCAs als gesteuerte Stromquellen)</td><td>gleich bis 6·10⁻⁵ (relativ), alle vier Ausgänge</td></tr>
     <tr><td>Eckfrequenz und Güte</td><td>f0 = g · 1/(2π · 30 kΩ · 180 pF) = g · 29,5 kHz, Q = 30K/(47K · Resonanz-VCA)</td><td>exakt (ohne Laufzeit der Bauteile)</td></tr>
     <tr><td>Diskretisierung</td><td>Kleinsignal der Zelle</td><td>höchstens 0,25 dB bis 5 kHz bei 96 kHz, Fehler fällt mit der Abtastzeit im Quadrat</td></tr>
-    <tr><td>Selbstoszillation</td><td>Anleitung: „It even oscillates when the knob is turned up too high“</td><td>schwingt bei hoher RESONANCE; Tonhöhe = Eckfrequenz (0,13 % Abweichung bei 20 kHz)</td></tr>
-    <tr><td>EQ</td><td>Baxandall der Bedienplatine (3,3k/0,1 µ/10K B/1,8k/8,2 nF), 1K davor (R314)</td><td>Mitte −2,3 dB flach; LOW +9/−11 dB bei 30 Hz, HIGH +9/−10 dB bei 10 kHz</td></tr>
-    <tr><td>Phaser</td><td>Mischung trocken 27K, Allpässe 47K, Rückkopplung 18K</td><td>Kerbe −10 dB an der Allpass-Frequenz (theoretisch −10,9 dB)</td></tr>
+    <tr><td>Selbstoszillation</td><td>Anleitung: „It even oscillates when the knob is turned up too high“</td><td>schwingt bei hoher RESONANCE, Tonhöhe = Eckfrequenz (0,13 % bei 20 kHz); der Einsatz hängt von CUTOFF ab (RES 83 bei 19 kHz … RES 127 bei 140 Hz), darunter keine Schwingung – das folgt aus der geschätzten Laufzeit der Bauteile und wird am Gerät gemessen</td></tr>
+    <tr><td>EQ</td><td>Baxandall der Bedienplatine (3,3k/0,1 µ/10K B/1,8k/8,2 nF), 1K davor (R314)</td><td>Mitte −2,5 / −3,1 / −3,5 dB bei 50 Hz / 1 kHz / 10 kHz (durch R314); LOW +9,1/−10,9 dB bei 50 Hz, HIGH +9,4/−10,4 dB bei 10 kHz</td></tr>
+    <tr><td>Phaser</td><td>Formel des Aufbaus laut Scan (Summierer, Mitkopplung 22K/47K, vier Allpässe, Mischung 27K/47K/18K)</td><td>höchstens 0,1 dB Abweichung; Kerben bei 0,41 und 2,41 × Allpass-Frequenz (−9,5 / −10,9 dB), breites Band +8,4 dB</td></tr>
     <tr><td>WebAssembly gegen C++</td><td>gleicher Ablauf, Stereo, 2 s</td><td>bitgleich</td></tr>
   </tbody>
 </table>
 <p class="note"><b>Geschätzt</b> (die Firmware steckt im Maskenspeicher der CPU und ist nicht verfügbar): CUTOFF 20 Hz bis 20 kHz logarithmisch über 0 … 127; RESONANCE bis −76 dB am Resonanz-VCA
-(der ganze Bereich des 12-Bit-DAC), quadratisch über dem Weg; LEVEL, PAN, DISTORTION OUTPUT; LFO-Rate 0,05 … 20 Hz, Hüllkurvenzeiten 2 ms … 5 s, Phaser 0,05 … 10 Hz mit bis zu fünf Oktaven Hub;
+(der ganze Bereich des 12-Bit-DAC), quadratisch über dem Weg; LEVEL, PAN, DISTORTION OUTPUT; LFO-Rate 0,05 … 20 Hz, Hüllkurvenzeiten 2 ms … 5 s, Phaser 0,05 … 10 Hz mit bis zu 2,6 Oktaven Hub ab 340 Hz (aus dem Steuerweg im Scan grob abgeschätzt);
 Steuertakt 1 kHz. Dazu die Laufzeit der Operationsverstärker (wie ein Tiefpass bei 1 MHz je Integrator), die bestimmt, ab welcher RESONANCE eine Zelle von selbst schwingt,
 die Ausgangsgrenze ±7,5 V und die Dioden (wie 1N4148). Messungen am Gerät nach dem Messplan (docs/mfc42/MESSPLAN.md) ersetzen diese Werte.</p>
-<p class="note"><b>Abweichungen vom Gerät</b>: kein MIDI (kein MIDI-Clock, kein Notenauslöser – im Plugin Host-Tempo und der automatisierbare Parameter Trigger); keine Eingangsstufe für Plattenspieler.</p>
+<p class="note"><b>Abweichungen vom Gerät</b>: kein MIDI (kein MIDI-Clock, kein Notenauslöser – im Plugin Host-Tempo und der automatisierbare Parameter Trigger); beim Host-Takt folgt
+der LFO der Songposition (am Gerät laut einem Nutzerbericht nur die Rate); PHASER und DISTORTION blenden über 5 ms um, statt hart (mit Knacken) zu schalten; keine Eingangsstufe für Plattenspieler.</p>
 ''' + out[b:]
 rep(line_starting('<footer class="note panel">Nachbau nach dem Schaltplan des Quad 34'),
     '<footer class="note panel">Nachbau nach dem Schaltplan des Akai MFC42; Frontplatte eigene Gestaltung (kein Foto, kein Logo, keine Nachbildung der Akai-Frontplatte). '

@@ -3,7 +3,7 @@
 // Neue Impulsantworten (DECAY gedreht) rechnet ein Hilfsfaden (etwa 0,7 s), der Audio-Faden zerlegt sie stückweise und blendet über (wie die
 // motorgetriebene Dämpfungsplatte des Geräts: der Hall folgt dem Regler mit Verzögerung, Lampe MOTOR).
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.9"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.10"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "blech_core.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -180,7 +180,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   if (wk.state.load(std::memory_order_acquire) == 1) { rv.offer(wk.boxL, wk.boxR, wk.boxT); wk.state.store(0, std::memory_order_release); }   // Puffer getauscht, nichts freigegeben
   const double tgt = pl->val[P_DECAY].load(); const bool moving = rv.changing() || wk.busy.load() || std::fabs(tgt - rv.t500Act) > 0.005;
   pl->motor = moving;
-  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.data32) { x = in.data32[0][i]; x2 = stIn ? in.data32[1][i] : x; } else if (in.data64) { x = in.data64[0][i]; x2 = stIn ? in.data64[1][i] : x; } a[i] = (float)x; b[i] = (float)x2; }
+  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.channel_count > 0 && in.data32) { x = in.data32[0][i]; x2 = stIn ? in.data32[1][i] : x; } else if (in.channel_count > 0 && in.data64) { x = in.data64[0][i]; x2 = stIn ? in.data64[1][i] : x; } a[i] = (float)x; b[i] = (float)x2; }
   float inPk = 0; for (uint32_t i = 0; i < n; i++) inPk = std::max(inPk, std::max(std::fabs(a[i]), std::fabs(b[i])));
   if (pl->sleeping && (inPk >= 1e-6f || rv.changing())) { pl->sleeping = false; pl->quiet = 0; }   // auch zum Einbauen einer neuen Platte aufwachen
   if (pl->sleeping) { pl->shown = rv.decayShown(); zeroOut(pr); return CLAP_PROCESS_CONTINUE; }

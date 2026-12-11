@@ -718,7 +718,7 @@ async function ensureCtx() {
     A.node = new AudioWorkletNode(A.ctx, 'b15nf-amp', {numberOfInputs:1, numberOfOutputs:1, outputChannelCount:[2], channelCount:2, channelCountMode:'explicit', channelInterpretation:'speakers', processorOptions:{params: params(), bypass: A.mode === 'off', match: $('amatch').checked}});
     A.node.port.onmessage = e => { if (e.data.peaks) showPeaks(e.data.peaks); if (e.data.xrun) status(`Das Gerät kam kurz nicht nach; der Rechenvorlauf ist jetzt ${Math.round(e.data.xrun * 1000)} ms (Regler wirken entsprechend später).`); };
     A.node.connect(A.gain);
-    const bin = wasmBin(); let okW; A.wasmReady = new Promise(r => { okW = r; });
+    const bin = wasmBin(); if (!bin) throw new Error('Der Rechenkern (WebAssembly) dieser Seite ist nicht lesbar; bitte die Seite neu laden.'); let okW; A.wasmReady = new Promise(r => { okW = r; });
     const direct = () => { A.node.port.addEventListener('message', ev => { if (ev.data && 'wasm' in ev.data) okW(!!ev.data.wasm); }); A.node.port.start(); A.node.port.postMessage({ wasm: bin.buffer.slice(0) }); };
     let w = null; try { if (window.Worker && window.MessageChannel && !/[?&]noworker\b/.test(location.search)) w = new Worker('b15nf-render.js'); } catch (e) { w = null; }
     if (!w) direct(); else { let settled = false;
@@ -728,7 +728,7 @@ async function ensureCtx() {
           w.postMessage({ link: ch.port1 }, [ch.port1]); A.node.port.postMessage({ link: ch.port2, prefill: Math.round(A.ctx.sampleRate * (0.06 + 2 * (A.ctx.baseLatency || 0.02))) }, [ch.port2]); A.worker = w; send(); okW(true); }
         if (d.peaks) showPeaks(d.peaks); };
       w.onerror = fail; w.postMessage({ params: params(), wasm: bin.buffer.slice(0), fs: A.ctx.sampleRate }); }
-    status('Rechenkern startet (Netzteil schwingt ein) …'); await A.wasmReady; status('Bereit.');
+    status('Rechenkern startet (Netzteil schwingt ein) …'); if (!(await A.wasmReady)) throw new Error('Der Rechenkern (WebAssembly) lässt sich in diesem Browser nicht starten.'); status('Bereit.');
     send();
   })();
   return A.ready;

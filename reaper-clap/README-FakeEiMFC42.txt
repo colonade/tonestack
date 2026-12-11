@@ -1,5 +1,5 @@
 FakeEi MFC42 Filter (after Akai MFC42) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.2
+Version 1.3
 
 Two formats, one engine
   FakeEi_MFC42.clap and FakeEi_MFC42.vst3 contain the same code and sound
@@ -26,7 +26,7 @@ Installation (VST3)
   (FakeEi_MFC42.vst3 is a folder - copy it as a whole.) Then "Re-scan".
 
 What it is
-  The analog filter module Akai MFC42 (1999), computed from the factory
+  The analog filter module Akai MFC42 (2001), computed from the factory
   schematic (PC FILTER/JACK/PHASER BLK, PC OPERATION BLK, block diagram):
     - four identical state-variable filter cells: summing amps NJM4558 with
       47k, integrators NJM2082 with 180 pF, SSM2164 VCAs with 30k in front of
@@ -40,17 +40,22 @@ What it is
       resonance up to self-oscillation.
     - level and pan of the mono channel and level of the stereo channel
       through further SSM2164, summing amps.
-    - phaser: high pass (0.033 uF / 22k), four all-pass stages with LM13700
-      (27k / 1k / 27k divider, 3300 pF, tanh transfer of the OTA), mix of dry
-      (27k) and phase-shifted signal (47k) into 18k.
-    - distortion: gain 21 (4.7k / 100k), two diodes 1SS133 to ground behind
-      2.2k with 0.015 uF, VCA for DISTORTION OUTPUT.
+    - phaser (as read from the schematic scan): summing amp IC16A (input, and
+      a fixed positive feedback from the phaser output through a 219 Hz high
+      pass, 22k / 47k), four all-pass stages with LM13700 (27k / 1k / 27k
+      divider, 3300 pF, tanh transfer of the OTA), mix of dry (27k, taken after
+      IC16A) and phase-shifted signal (47k) into 18k; an analog switch selects
+      the phaser output or the plain input.
+    - distortion: gain about 21 (4.7k / 100k; the 100k is not clearly legible
+      in the scan), 10 uF and 2.2k in series, two diodes 1SS133 to ground with
+      0.015 uF, VCA for DISTORTION OUTPUT.
     - output EQ of the operation board (Baxandall: 3.3k, 0.1 uF, 10k lin,
       1.8k, 8.2 nF; 1k in front from the main board), MAIN VOLUME and the
       output amplifier (1 + 47k / 8.2k).
   Every filter cell is discretised exactly for each control tick of the
   firmware (matrix exponential, input linear between samples), at twice
-  the sample rate (at most about 200 kHz inside). "Akai" is a trademark of
+  or (parameter Quality) four times the sample rate (at most about 200 kHz
+  inside). "Akai" is a trademark of
   its owner; this plugin is independent. Details: docs/mfc42/SCHALTPLAN.md
   in the repository.
 
@@ -123,12 +128,41 @@ User interface
   without modulation). Window resizable. Needs libcairo2 and libX11.
 
 Latency and CPU
-  64 samples (oversampling filter), at all settings. About 3 % of one core
-  at 48 kHz with the default setting, about 15 % with all four cells, LFO,
-  phaser and distortion. After 2 s of silence at the input (and a silent
-  output) the plugin goes idle; any parameter change wakes it.
+  64 samples (oversampling filter), at all settings, also with Quality 4x.
+  About 3 % of one core at 48 kHz with the default setting, about 20 % with
+  all four cells, LFO, phaser and distortion (4x: about twice). After 2 s of
+  silence at the input (and a silent output) the plugin goes idle, but not
+  while a filter oscillates by itself; the LFO keeps running. Any parameter
+  change wakes it.
 
 Changes
+  1.3  Result of an independent review of every part, checked against the factory
+       schematic scan:
+       - Phaser rebuilt after the scan: IC16A sums the input and a fixed positive
+         feedback through a high-pass from the phaser output; dry signal taken after
+         IC16A. Notches at 0.41 and 2.41 x the all-pass frequency; switched on it is
+         about 9 dB louder in the wide band and inverted, as in the circuit. Sweep
+         range estimated from the control path (about 340 Hz ... 2 kHz). The sweep
+         glides between firmware updates instead of stepping.
+       - Distortion: 10 uF coupling capacitor in series (DC offsets shift the diodes
+         as in the circuit), solver always converges (before: errors up to 0.45 V).
+       - PHASER and DISTORTION cross-fade over 5 ms (the device clicks).
+       - New parameter Quality: 2x or 4x oversampling (4x: far less aliasing of
+         the distortion, more accurate treble; twice the CPU).
+       - Envelope: TRIGGER is a gate (release when let go, also during attack or
+         decay); TRIGGER switches LFO/ENVELOPE off (manual); a new trigger restarts
+         from zero; decay and release times shown are durations; sustain follows
+         the knob. Parameter changes and transport changes act at their sample
+         inside the block. Random wave repeatable (tied to the cycle number).
+       - DEPTH 64 = no modulation and PAN 64 = centre exactly. Firmware knobs work
+         in whole steps 0 ... 127 like the device.
+       - Host tempo limited to 30 ... 300 BPM; without host tempo the last one is
+         kept. The LFO keeps running while the plugin is idle.
+       - Robust against NaN/Inf input; no denormal slowdown in the web version.
+       - Curve shows resonance peaks and notches exactly, marks self-oscillation;
+         the plugin does not go idle while a filter oscillates.
+       - EQ computed at the oversampled rate (closer to the circuit in the treble),
+         IC1 output limited, drive meters include the summing amps and IC1.
   1.2  A TRIGGER press that is released within the same audio block still starts the
        envelope. With the host clock the LFO follows the song position to the sample (before:
        up to 1 ms offset per block). The display shows the free RATE as soon as the knob moves.

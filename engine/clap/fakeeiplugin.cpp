@@ -4,7 +4,7 @@
 // sind geschätzt. Abweichungen vom Gerät: MIDI-Clock → Tempo des Hosts (Songposition), MIDI-Note → Parameter „Trigger“ (automatisierbar).
 // Eingänge: Stereo-Eingang → Stereokanal, (L+R)/2 → Monokanal, wahlweise beide (Parameter „Input routing“). Modell: LEVEL (0 dBFS = x dBu), OUTPUT.
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.2"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.3"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "fakeei_params.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -37,7 +37,7 @@ struct Plugin {
   clap_plugin_t plug; const clap_host_t *host; double fs = 48000; mfc::Unit unit; std::atomic<double> val[P_COUNT]; std::atomic<bool> dirty{true}, fresh{true}, active{false}, trigPulse{false};
   std::atomic<double> load{0}; std::vector<float> m1, m2; double outg = 1, outCur = -1; long quiet = 0; std::atomic<bool> sleeping{false}; mfc::Setting set;
   std::atomic<double> pk[2]; double pkHold[2] = {0, 0};   // Aussteuerung Filterzellen / Ausgang (Anteil der Grenze)
-  std::atomic<double> liveTempo{120}, liveMod{0}, livePhase{0}; std::atomic<uint32_t> blocks{0}; uint32_t guiBlocks = 0; double guiSeen = 0;   // gerechnete Blöcke (läuft der Audio-Teil?)
+  std::atomic<double> liveTempo{120}, liveMod{0}, livePhase{0}, liveHz{2}, liveT{0}; std::atomic<uint32_t> blocks{0}; uint32_t guiBlocks = 0; double guiSeen = 0;   // gerechnete Blöcke (läuft der Audio-Teil?)
   fegui::Gui *gui = nullptr; Display *dpy = nullptr; clap_id timerId = CLAP_INVALID_ID; std::mutex qm; std::recursive_mutex gm; struct GuiEv { int id; double v; int kind; }; std::deque<GuiEv> guiQ; int gestId = -1; double guiW = 1400, guiH = 0;
 #ifdef _WIN32
   double guiScale = 1;   // Windows: Anzeigeskalierung des Hosts (set_scale); Fenstergrößen sind dort Gerätepixel
@@ -67,6 +67,7 @@ static bool par_v2t(const clap_plugin_t *, clap_id id, double v, char *buf, uint
       case P_RATE: { double h = law.fw.rate_lo * std::pow(law.fw.rate_hi / law.fw.rate_lo, x); std::snprintf(buf, n, "%.0f (%.2f Hz)", r, h); break; }
       case P_ATT: case P_DEC: case P_REL: { double t = law.tOf(x); std::snprintf(buf, n, t < 1 ? "%.0f (%.0f ms)" : "%.0f (%.2f s)", r, t < 1 ? t * 1000 : t); break; }
       case P_PHSPD: { double h = law.fw.ph_lo * std::pow(law.fw.ph_hi / law.fw.ph_lo, x); std::snprintf(buf, n, "%.0f (%.2f Hz)", r, h); break; }
+      case P_DISOUT: case P_MLEV: case P_SLEV: { const double g = law.gain(law.cvLev(x * x)); if (g < 1e-3) std::snprintf(buf, n, "%.0f (off)", r); else std::snprintf(buf, n, "%.0f (%.1f dB)", r, 20 * std::log10(g)); break; }
       default: std::snprintf(buf, n, "%.0f", r); }
     return true; }
   if (d.kind == 2) { std::snprintf(buf, n, "%.2f", tsnum::rnd(v, 2)); return true; }
@@ -77,18 +78,22 @@ static bool par_v2t(const clap_plugin_t *, clap_id id, double v, char *buf, uint
   return true; }
 static bool par_t2v(const clap_plugin_t *, clap_id id, const char *txt, double *out) {
   if (id >= P_COUNT) return false; const PDef &d = PD[id];
-  if (d.names) { int best = -1; size_t bl = 0; for (int k = 0; k < d.nn; k++) { size_t l = std::strlen(d.names[k]); if (std::strncmp(txt, d.names[k], l) == 0 && l > bl) { best = k; bl = l; } }   // längster passender Name („1/16“ vor „1/1“)
+  // Namen: zuerst genau gleich, sonst der längste Name, mit dem der Text beginnt („1/16“ vor „1/1“), sonst einer, der mit dem Text beginnt („2/1“ → „2/1 (breve)“)
+  if (d.names) { for (int k = 0; k < d.nn; k++) if (std::strcmp(txt, d.names[k]) == 0) { *out = k; return true; }
+    int best = -1; size_t bl = 0; for (int k = 0; k < d.nn; k++) { size_t l = std::strlen(d.names[k]); if (std::strncmp(txt, d.names[k], l) == 0 && l > bl) { best = k; bl = l; } }
+    if (best < 0 && *txt) { const size_t tl = std::strlen(txt); for (int k = 0; k < d.nn; k++) if (std::strncmp(txt, d.names[k], tl) == 0) { best = k; break; } }
     if (best >= 0) { *out = best; return true; } }
-  *out = tsnum::parse(txt); return std::isfinite(*out); }
+  const double v = tsnum::parse(txt); if (!std::isfinite(v)) return false; *out = std::max(d.lo, std::min(d.hi, v)); return true; }
 
-// Parameter aus dem Ereignisstrom (für den ganzen Block). TRIGGER: auch ein Druck, der im selben Block wieder losgelassen wird, startet die Hüllkurve (trigPulse).
-static void apply_events(Plugin *pl, const clap_input_events_t *in) {
-  if (!in) return; uint32_t n = in->size(in);
-  for (uint32_t i = 0; i < n; i++) { const clap_event_header_t *h = in->get(in, i);
-    if (h->space_id != CLAP_CORE_EVENT_SPACE_ID) continue;
-    if (h->type == CLAP_EVENT_PARAM_VALUE) { const clap_event_param_value_t *e = (const clap_event_param_value_t*)h; if (e->param_id < P_COUNT && std::isfinite(e->value)) { pl->val[e->param_id].store(std::max(PD[e->param_id].lo, std::min(PD[e->param_id].hi, e->value))); pl->dirty = true;
-      if (e->param_id == P_TRIG && e->value >= 0.5) pl->trigPulse = true; } } }
-}
+// Ein Parameterereignis übernehmen. TRIGGER: nur der Übergang von losgelassen nach gedrückt startet die Hüllkurve (trigPulse; so auch ein Druck, der im
+// selben Teilblock wieder losgelassen wird). Wie am Gerät schaltet TRIGGER LFO/ENVELOPE ab (Anleitung: „the control is cancelled“); der Host erfährt das.
+static void apply_one(Plugin *pl, const clap_event_header_t *h) {
+  if (h->space_id != CLAP_CORE_EVENT_SPACE_ID || h->type != CLAP_EVENT_PARAM_VALUE) return; const clap_event_param_value_t *e = (const clap_event_param_value_t*)h;
+  if (e->param_id >= P_COUNT || !std::isfinite(e->value)) return; const double v = std::max(PD[e->param_id].lo, std::min(PD[e->param_id].hi, e->value));
+  if (e->param_id == P_TRIG && v >= 0.5 && pl->val[P_TRIG].load() < 0.5) { pl->trigPulse = true;
+    if (pl->val[P_MODE].load() != 0) { pl->val[P_MODE].store(0); std::lock_guard<std::mutex> lk(pl->qm); pl->guiQ.push_back({P_MODE, 0, 0}); } }
+  pl->val[e->param_id].store(v); pl->dirty = true; }
+static void apply_events(Plugin *pl, const clap_input_events_t *in) { if (!in) return; const uint32_t n = in->size(in); for (uint32_t i = 0; i < n; i++) apply_one(pl, in->get(in, i)); }
 static void emit_gui(Plugin *pl, const clap_output_events_t *out) {
   std::lock_guard<std::mutex> lk(pl->qm);
   while (!pl->guiQ.empty()) { auto q = pl->guiQ.front(); pl->guiQ.pop_front(); if (!out) continue;
@@ -114,10 +119,13 @@ static bool st_save(const clap_plugin_t *p, const clap_ostream_t *s) { char buf[
 static void rescanValues(Plugin *pl) { auto *hp = (const clap_host_params_t*)pl->host->get_extension(pl->host, CLAP_EXT_PARAMS); if (hp && hp->rescan) hp->rescan(pl->host, CLAP_PARAM_RESCAN_VALUES); }
 static bool st_load(const clap_plugin_t *p, const clap_istream_t *s) { std::string all; char buf[256]; while (true) { int64_t r = s->read(s, buf, sizeof buf); if (r <= 0) break; all.append(buf, (size_t)r); if (all.size() > 65536) return false; }
   if (all.empty()) return false;   // leerer Zustand (ab 2026-11-27): nichts laden, Fehler melden (clap-validator state-invalid-empty)
-  bool seen[P_COUNT] = {};
+  bool seen[P_COUNT] = {}, any = false; double got[P_COUNT] = {};
   size_t pos = 0; while (pos < all.size()) { size_t e = all.find('\n', pos); if (e == std::string::npos) e = all.size(); std::string line = all.substr(pos, e - pos); pos = e + 1;
-    size_t q = line.find('='); if (q == std::string::npos) continue; int id = std::atoi(line.substr(0, q).c_str()); double v = tsnum::parse(line.substr(q + 1).c_str()); if (id >= 0 && id < P_COUNT && std::isfinite(v)) { P(p)->val[id].store(std::max(PD[id].lo, std::min(PD[id].hi, v))); seen[id] = true; } }
-  for (int i = 0; i < P_COUNT; i++) if (!seen[i]) P(p)->val[i].store(PD[i].def);
+    // Zeile „Nummer=Wert“: die Nummer muss ganz aus Ziffern bestehen; unlesbare Zeilen überspringen
+    size_t q = line.find('='); if (q == std::string::npos || q == 0) continue; const std::string ns = line.substr(0, q); char *end = nullptr; const long id = std::strtol(ns.c_str(), &end, 10);
+    if (!end || *end != 0) continue; double v = tsnum::parse(line.substr(q + 1).c_str()); if (id >= 0 && id < P_COUNT && std::isfinite(v)) { got[id] = std::max(PD[id].lo, std::min(PD[id].hi, v)); seen[id] = true; any = true; } }
+  if (!any) return false;   // nichts Lesbares: Zustand ablehnen, die Einstellung bleibt
+  for (int i = 0; i < P_COUNT; i++) P(p)->val[i].store(seen[i] ? got[i] : PD[i].def);
   P(p)->val[P_TRIG].store(0);   // TRIGGER ist eine gehaltene Taste: nie gedrückt aus einem gespeicherten Zustand übernehmen
   P(p)->dirty = true; rescanValues(P(p)); return true; }
 static const clap_plugin_state_t EXT_STATE = {st_save, st_load};
@@ -136,44 +144,64 @@ static void pl_destroy(const clap_plugin_t *p) { Plugin *pl = P(p);
   }
 #endif
   delete pl; }
-static bool pl_activate(const clap_plugin_t *p, double sr, uint32_t, uint32_t maxf) { Plugin *pl = P(p); pl->fs = sr; pl->set = pl->target(); pl->unit.vin = vinOf(pl->val[P_LEVEL]); pl->unit.init(sr, 2, mfc::Parts(), pl->set);
+static bool pl_activate(const clap_plugin_t *p, double sr, uint32_t, uint32_t maxf) { Plugin *pl = P(p); pl->fs = sr; pl->set = pl->target(); pl->unit.vin = vinOf(pl->val[P_LEVEL]); pl->unit.init(sr, 0, mfc::Parts(), pl->set);
   pl->m1.assign(maxf + 16, 0); pl->m2.assign(maxf + 16, 0); pl->fresh = true; pl->active = true; return true; }
 static void pl_deactivate(const clap_plugin_t *p) { P(p)->active = false; }
 static bool pl_start(const clap_plugin_t *p) { P(p)->fresh = true; return true; }
 static void pl_stop(const clap_plugin_t *) {}
 static void pl_reset(const clap_plugin_t *p) { P(p)->fresh = true; }
 static void zeroOut(const clap_process_t *pr) { for (uint32_t k = 0; k < pr->audio_outputs_count; k++) { clap_audio_buffer_t &o = pr->audio_outputs[k]; for (uint32_t c = 0; c < o.channel_count; c++) { if (o.data32) std::memset(o.data32[c], 0, pr->frames_count * sizeof(float)); else if (o.data64) std::memset(o.data64[c], 0, pr->frames_count * sizeof(double)); } } }
+// Zielwerte übernehmen, wenn sich Parameter geändert haben (auch mitten im Block, an der Stelle des Ereignisses)
+static void take_params(Plugin *pl) {
+  if (pl->dirty.exchange(false)) { pl->set = pl->target(); pl->unit.setTarget(pl->set); pl->unit.vin = vinOf(pl->val[P_LEVEL]); pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->quiet = 0; pl->sleeping = false; }
+  if (pl->trigPulse.exchange(false)) { pl->unit.trigger(); pl->quiet = 0; pl->sleeping = false; } }
+static void set_transport(Plugin *pl, const clap_event_transport_t *t) { bool ok = t && (t->flags & CLAP_TRANSPORT_HAS_TEMPO); double beats = 0; bool play = false;
+  if (t && (t->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE)) { beats = (double)t->song_pos_beats / CLAP_BEATTIME_FACTOR; play = (t->flags & CLAP_TRANSPORT_IS_PLAYING) != 0; }
+  pl->unit.transport(ok, ok ? t->tempo : 0, beats, play); }
 static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_process_t *pr) {
-  Plugin *pl = P(p); apply_events(pl, pr->in_events); emit_gui(pl, pr->out_events);
-  uint32_t n = pr->frames_count; if (!pl->active || pr->audio_inputs_count < 1 || pr->audio_outputs_count < 1) { zeroOut(pr); return CLAP_PROCESS_CONTINUE; }
-  if (n == 0) return CLAP_PROCESS_CONTINUE;
+  Plugin *pl = P(p); const clap_input_events_t *ev = pr->in_events; const uint32_t ne = ev ? ev->size(ev) : 0; uint32_t ei = 0;
+  uint32_t n = pr->frames_count; if (!pl->active || pr->audio_inputs_count < 1 || pr->audio_outputs_count < 1 || n == 0) { apply_events(pl, ev); emit_gui(pl, pr->out_events); zeroOut(pr); return CLAP_PROCESS_CONTINUE; }
+  // Ereignisse zum Zeitpunkt 0 vorab (Neubeginn und Schlafen sehen sie)
+  while (ei < ne && ev->get(ev, ei)->time == 0) apply_one(pl, ev->get(ev, ei++));
   const clap_audio_buffer_t &in = pr->audio_inputs[0]; clap_audio_buffer_t &out = pr->audio_outputs[0];
   if (pl->m1.size() < n) { pl->m1.assign(n + 16, 0); pl->m2.assign(n + 16, 0); }
   float *a = pl->m1.data(), *b = pl->m2.data();
-  if (pl->dirty.exchange(false)) { pl->set = pl->target(); pl->unit.setTarget(pl->set); pl->unit.vin = vinOf(pl->val[P_LEVEL]); pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->quiet = 0; pl->sleeping = false; }
   // Neubeginn (activate, start, reset): Zustände leeren, Regler sofort am Ziel
-  if (pl->fresh.exchange(false)) { pl->set = pl->target(); pl->unit.vin = vinOf(pl->val[P_LEVEL]); pl->unit.setTarget(pl->set); pl->unit.reset(); pl->unit.snap(); pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->outCur = -1; pl->quiet = 0; pl->sleeping = false; }
+  if (pl->fresh.exchange(false)) { pl->dirty = false; pl->set = pl->target(); pl->unit.vin = vinOf(pl->val[P_LEVEL]); pl->unit.setTarget(pl->set); pl->unit.reset(); pl->unit.snap();
+    pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->outCur = -1; pl->quiet = 0; pl->sleeping = false; }
+  take_params(pl);
   // Takt des Hosts (Tempo, Songposition in Viertelnoten, läuft)
-  { const clap_event_transport_t *t = pr->transport; bool ok = t && (t->flags & CLAP_TRANSPORT_HAS_TEMPO); double beats = 0; bool play = false;
-    if (t && (t->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE)) { beats = (double)t->song_pos_beats / CLAP_BEATTIME_FACTOR; play = (t->flags & CLAP_TRANSPORT_IS_PLAYING) != 0; }
-    pl->unit.transport(ok, ok ? t->tempo : 0, beats, play); }
-  if (pl->trigPulse.exchange(false)) { pl->unit.trigger(); pl->quiet = 0; pl->sleeping = false; }
-  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.data32) { x = in.data32[0][i]; x2 = in.channel_count > 1 ? in.data32[1][i] : x; } else if (in.data64) { x = in.data64[0][i]; x2 = in.channel_count > 1 ? in.data64[1][i] : x; } a[i] = (float)x; b[i] = (float)x2; }
+  set_transport(pl, pr->transport);
+  // Eingang; nicht endliche Werte (Fehler im Host) als Stille
+  const uint32_t nin = (in.data32 || in.data64) ? in.channel_count : 0;
+  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (nin > 0) { if (in.data32) { x = in.data32[0][i]; x2 = nin > 1 ? in.data32[1][i] : x; } else { x = in.data64[0][i]; x2 = nin > 1 ? in.data64[1][i] : x; } }
+    a[i] = std::isfinite(x) ? (float)x : 0.f; b[i] = std::isfinite(x2) ? (float)x2 : 0.f; }
   float inPk = 0; for (uint32_t i = 0; i < n; i++) inPk = std::max(inPk, std::max(std::fabs(a[i]), std::fabs(b[i])));
-  if (pl->sleeping && inPk >= 1e-6f) { pl->sleeping = false; pl->quiet = 0; }
-  if (pl->sleeping) { for (uint32_t c = 0; c < out.channel_count; c++) { if (out.data32) std::memset(out.data32[c], 0, n * sizeof(float)); else if (out.data64) std::memset(out.data64[c], 0, n * sizeof(double)); } return CLAP_PROCESS_CONTINUE; }
+  if (pl->sleeping && (inPk >= 1e-6f || ei < ne)) { pl->sleeping = false; pl->quiet = 0; }
+  if (pl->sleeping) { pl->unit.idle((int)n);   // die Firmware (LFO, Hüllkurve) läuft im Schlaf weiter
+    for (uint32_t c = 0; c < out.channel_count; c++) { if (out.data32) std::memset(out.data32[c], 0, n * sizeof(float)); else if (out.data64) std::memset(out.data64[c], 0, n * sizeof(double)); }
+    emit_gui(pl, pr->out_events); return CLAP_PROCESS_CONTINUE; }
   auto t0 = std::chrono::steady_clock::now();
-  pl->unit.process(a, b, (int)n);
+  // Block an den Ereignissen teilen: Parameter und Transport wirken genau an ihrem Abtastwert
+  uint32_t pos = 0;
+  while (pos < n) { uint32_t next = n;
+    while (ei < ne) { const clap_event_header_t *h = ev->get(ev, ei); if (h->time > pos) { next = std::min(n, h->time); break; }
+      if (h->space_id == CLAP_CORE_EVENT_SPACE_ID && h->type == CLAP_EVENT_TRANSPORT) set_transport(pl, (const clap_event_transport_t*)h); else apply_one(pl, h); ei++; }
+    take_params(pl); pl->unit.process(a + pos, b + pos, (int)(next - pos)); pl->unit.hostAdvance((int)(next - pos)); pos = next; }
+  while (ei < ne) apply_one(pl, ev->get(ev, ei++));
+  emit_gui(pl, pr->out_events);
   { double q[2]; pl->unit.takePeaks(q); for (int k = 0; k < 2; k++) if (q[k] > pl->pk[k].load()) pl->pk[k].store(q[k]); }
-  pl->liveTempo = pl->unit.tempoNow; pl->liveMod = pl->unit.modNow; pl->livePhase = pl->unit.beatPhase(); pl->blocks.fetch_add(1);
+  pl->liveTempo = pl->unit.tempoNow; pl->liveMod = pl->unit.modNow; pl->livePhase = pl->unit.beatPhase();
+  pl->liveHz = pl->set.clk == 0 ? pl->unit.clockHz() : pl->unit.tempoNow / 60; pl->liveT = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); pl->blocks.fetch_add(1);
   double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), ratio = dt / (n / pl->fs); pl->load = pl->load * 0.9 + ratio * 0.1;
   double outPk = 0; const bool monoOut = out.channel_count < 2;
   { double g = pl->outCur < 0 ? pl->outg : pl->outCur, gt = pl->outg, k = 1 - std::exp(-1.0 / (0.02 * pl->fs));
     for (uint32_t i = 0; i < n; i++) { g += (gt - g) * k; if (monoOut) a[i] = 0.5f * (a[i] + b[i]); a[i] = (float)(a[i] * g); b[i] = (float)(b[i] * g); outPk = std::max(outPk, std::max(std::fabs((double)a[i]), std::fabs((double)b[i]))); } pl->outCur = g; }
   for (uint32_t c = 0; c < out.channel_count; c++) { const float *src = c == 1 ? b : a; if (out.data32) for (uint32_t i = 0; i < n; i++) out.data32[c][i] = src[i]; else if (out.data64) for (uint32_t i = 0; i < n; i++) out.data64[c][i] = src[i]; }
-  // Schlafen: Eingang still (< −120 dBFS) und Ausgang abgeklungen (< −90 dBFS) für 2 s; aufwachen bei Eingang oder Reglerbewegung
+  // Schlafen: Eingang still (< −120 dBFS) und Ausgang abgeklungen (< −90 dBFS) für 2 s, nicht während eine Zelle von selbst schwingt (auch langsam anschwingend);
+  // aufwachen bei Eingang oder Reglerbewegung
   if (inPk < 1e-6f && outPk < 3e-5) pl->quiet += n; else pl->quiet = 0;
-  if (pl->quiet >= (long)(2 * pl->fs) && !pl->sleeping) { pl->sleeping = true; pl->load = 0; }
+  if (pl->quiet >= (long)(2 * pl->fs) && !pl->sleeping && !pl->unit.osc) { pl->sleeping = true; pl->load = 0; }
   return CLAP_PROCESS_CONTINUE;
 }
 static clap_process_status pl_process(const clap_plugin_t *p, const clap_process_t *pr) {
@@ -183,7 +211,10 @@ static clap_process_status pl_process(const clap_plugin_t *p, const clap_process
 static void pl_main(const clap_plugin_t *) {}
 #ifndef TS_NO_GUI
 static void gui_tick(Plugin *pl);
-static void gui_setp(Plugin *pl, int id, double v) { if (!std::isfinite(v)) return; v = std::max(PD[id].lo, std::min(PD[id].hi, v)); if (pl->val[id].load() == v) return; pl->val[id].store(v); pl->dirty = true;
+static void gui_setp(Plugin *pl, int id, double v) { if (!std::isfinite(v)) return; v = std::max(PD[id].lo, std::min(PD[id].hi, v)); if (pl->val[id].load() == v) return;
+  // TRIGGER aus der Oberfläche: der Druck zählt auch, wenn das Loslassen vor dem nächsten Audioblock kommt
+  if (id == P_TRIG && v >= 0.5 && pl->val[P_TRIG].load() < 0.5) pl->trigPulse = true;
+  pl->val[id].store(v); pl->dirty = true;
   { std::lock_guard<std::mutex> lk(pl->qm); bool g = pl->gestId == id; if (!g) pl->guiQ.push_back({id, 0, 1}); pl->guiQ.push_back({id, v, 0}); if (!g) pl->guiQ.push_back({id, 0, 2}); }
   auto *hp = (const clap_host_params_t*)pl->host->get_extension(pl->host, CLAP_EXT_PARAMS); if (hp) hp->request_flush(pl->host); }
 static void gui_gesture(Plugin *pl, int id, bool begin) { if (id < 0 || id >= P_COUNT) return;
@@ -195,9 +226,12 @@ static bool g_preferred(const clap_plugin_t *, const char **api, bool *floating)
 // Kurve: Stereokanal (bei „Mono channel“ der Monokanal); Bezug: bei „Both channels“ der Monokanal, sonst Filter aus (EQ wie eingestellt)
 static void curves(Plugin *pl, std::vector<double> &cur, std::vector<double> &ref) { mfc::Setting s = pl->target(); mfc::Parts v; mfc::Fw fw; cur.resize(fegui::NF); ref.resize(fegui::NF);
   const double e0 = std::abs(mfc::Eq::resp(v, 0.5, 0.5, 1000)); const bool refMono = s.route == 2; const int ch = s.route == 1 ? 0 : 1;
-  for (int i = 0; i < fegui::NF; i++) { double f = fegui::freqAt(i); double e = std::abs(mfc::Eq::resp(v, s.hi, s.lo, f)) / e0;
-    cur[i] = 20 * std::log10(std::max(1e-12, std::abs(mfc::response(v, fw, s, ch, f)) * e));
-    ref[i] = 20 * std::log10(std::max(1e-12, (refMono ? std::abs(mfc::response(v, fw, s, 0, f)) : 1.0) * e)); } }
+  // Raster mit dem Punkt genau auf der Polfrequenz (Resonanzspitze, Kerbe), je Kurve eigenes
+  std::vector<double> fc(fegui::NF), fr(fegui::NF); for (int i = 0; i < fegui::NF; i++) fc[i] = fr[i] = fegui::freqAt(i);
+  mfc::snapPole(fc.data(), fegui::NF, mfc::channelPole(v, fw, s, ch)); if (refMono) mfc::snapPole(fr.data(), fegui::NF, mfc::channelPole(v, fw, s, 0));
+  for (int i = 0; i < fegui::NF; i++) { const double f = fc[i], g = fr[i];
+    cur[i] = 20 * std::log10(std::max(1e-12, std::abs(mfc::response(v, fw, s, ch, f)) * std::abs(mfc::Eq::resp(v, s.hi, s.lo, f)) / e0));
+    ref[i] = 20 * std::log10(std::max(1e-12, (refMono ? std::abs(mfc::response(v, fw, s, 0, g)) : 1.0) * std::abs(mfc::Eq::resp(v, s.hi, s.lo, g)) / e0)); } }
 static bool g_create(const clap_plugin_t *p, const char *api, bool floating) { Plugin *pl = P(p); TSX_GUARD; if (std::strcmp(api, TS_WINAPI) || floating) return false;
   { std::lock_guard<std::recursive_mutex> glk(pl->gm);
 #ifndef TS_OWNVIEW
@@ -207,7 +241,9 @@ static bool g_create(const clap_plugin_t *p, const char *api, bool floating) { P
     pl->gui->live = [pl](fegui::Live &l) { const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); const uint32_t b = pl->blocks.load();
       if (b != pl->guiBlocks) { pl->guiBlocks = b; pl->guiSeen = now; }
       l.running = !pl->sleeping && pl->active && now - pl->guiSeen < 0.3;   // Audio-Teil rechnet (nicht schlafend, nicht angehalten)
-      l.tempo = pl->liveTempo; l.mod = l.running ? pl->liveMod.load() : 0; l.phase = pl->livePhase; };
+      // Taktphase zwischen den Audioblöcken mit dem Tempo fortschreiben (wie die Webseite), höchstens 0,5 s
+      const double ph = pl->livePhase + std::min(0.5, std::max(0.0, now - pl->liveT.load())) * pl->liveHz.load();
+      l.tempo = pl->liveTempo; l.mod = l.running ? pl->liveMod.load() : 0; l.phase = ph - std::floor(ph); l.hz = pl->liveHz; };
     pl->gui->computeCurves = [pl](std::vector<double> &cur, std::vector<double> &ref) { curves(pl, cur, ref); }; }
   pl->guiH = pl->guiW * fegui::TOTALH / fegui::FW;
   }

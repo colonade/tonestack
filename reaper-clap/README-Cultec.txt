@@ -1,5 +1,5 @@
 Cultec EQ-1A Program Equalizer (after Pultec EQP-1A) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.5
+Version 1.6
 
 Two formats, one engine
   Cultec_EQ1A.clap and Cultec_EQ1A.vst3 contain the same code and sound
@@ -153,6 +153,8 @@ CPU
   plugin computes it once. After 2 s of silence it goes idle.
 
 Changes
+  1.6  No crash when a host passes an input port with no channels (a pathological case);
+       sound unchanged.
   1.5  Values typed into the host in its units are read back correctly, and
        the values derived in the parameter text (dBu, Hz, decay at other
        frequencies) are computed from the shown value. After loading a

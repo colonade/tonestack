@@ -1,5 +1,5 @@
 AmpFett SVT-3PRO Bass Amp - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.2
+Version 1.3
 
 Two formats, one engine
   AmpFett_SVT3PRO.clap and AmpFett_SVT3PRO.vst3 contain the same code and
@@ -176,6 +176,10 @@ CPU
   only the part of the circuit it belongs to (preamp, graphic EQ or power
   amp): while a knob glides, the load rises by about 2-3 % of one core
   (1.0: 6-7 %); an EQ slider with the EQ switched off costs nothing.
+
+1.3
+  No crash when a host passes an input port with no channels (a pathological case);
+  sound unchanged.
 
 1.2
   - PEAK LED as on the amp (see "PEAK LED").

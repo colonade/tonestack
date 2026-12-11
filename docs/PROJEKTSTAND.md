@@ -37,6 +37,46 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
+## FakeEi MFC42 1.3: unabhängige Prüfung aller Bauteile, Phaser nach Scan, Quality 2×/4× (2026-12-11, DEB 1.19263-1, Web 2026-12-11-3)
+Sechs unabhängige Prüfer (je /engineering:code-review, jeder Befund mit eigenem Messprogramm, Repository unverändert): Resonanz, Phaser, Distortion,
+Ein-/Ausgang mit EQ, Firmware/Groove-Modulator, Überabtastung/Plugin-Rahmen/Web; dazu /deep-research (Datenblätter, Bedienungsanleitung, Nutzerberichte;
+Bericht „Akai MFC42 Modellprüfung Bauteile“). Der Nutzer gab die Umsetzung frei, dazu „Quality 2×/4×“ als neuen Regler und die Rahmenfehler „überall“.
+- Phaser am Scan nachgezogen (Abschrift war falsch): IC16A Summierer 1,468·Eingang − 0,468·U16B, IC16B invertierender Hochpass 219 Hz vom TR7-Emitter
+  (feste Mitkopplung über die Allpasskette), trocken ab X1 hinter IC16A. Schleife ohne Verzögerung linearisiert gelöst (Kette einmal mit Schätzwert,
+  Ableitung mitgeführt, Zustände linear nachgeführt). Kerben bei 0,414/2,414 × f_AP (−9,5/−10,9 dB), breites Band +8,4 dB; Test gegen die Formel 0,08 dB.
+  PHASER an/aus über IC48 BU4053 (Blockeingang oder IC18A): eingeschaltet etwa +9 dB und invertiert wie im Plan. Steuerweg IC21A/B (R336 „12K“?) →
+  Hub-Schätzung 340 Hz … 2 kHz (2,6 Oktaven) statt 180 Hz/5 Oktaven. iabc gleitet geometrisch zwischen den Firmware-Takten; setFreq vorverzerrt;
+  innere Knoten begrenzt; Denormale geleert; R412/R414 getrennt (kx, ky).
+- Distortion: C279 10 µ in Reihe (Trapez-Begleitquelle), C307 Rückwärts-Euler, Newton mit Startwert aus dem linearen Knoten (±0,75 V) – gegen
+  Bisektion 3·10⁻¹⁶ V (vorher bis 0,45 V Fehler); y19 begrenzt; NaN → reset. Scan: R342 „10?K“ (100K wahrscheinlich), 47P sicher, Nummer C29? unlesbar.
+- PHASER/DISTORTION blenden über 5 ms um (am Gerät harte Schalter), Zustände beim Ausschalten geleert; dokumentiert als Abweichung.
+- Resonanz (freigegebene Punkte): Cell::unstable (Hurwitz für s²(1+sτ)² + kωs + ω²; gegen Spektralradius der diskreten Zelle 1920 Einstellungen ohne
+  Widerspruch), Unit::osc → kein Schlaf während der Schwingung; Kurve mit Rasterpunkt genau auf der Polfrequenz (snapPole, nur in dichtem Raster),
+  „(self-osc.)“ bzw. „schwingt von selbst“; Hochpassknoten IC9B begrenzt (über die Eingangskorrektur, nur J1 sieht u); expm mit Ähnlichkeitsskalierung
+  (Ströme als J·R). Offen bis zur Messung: Einsatz der Selbstoszillation hängt an lag_bw (RES 83 bei 19 kHz … RES 127 bei 140 Hz, darunter keine).
+- Firmware: DEPTH 64 = 0 und PAN 64 = Mitte exakt; Firmware-Regler ganzzahlig (settingOf rundet); Hüllkurve als Tor (Loslassen → Release auch im
+  Attack/Decay), Neustart bei null, Decay/Release-Zeiten sind Dauern (0,1 %/0,01 %), Sustain folgt dem Regler; TRIGGER schaltet LFO/ENV ab (Anleitung;
+  Oberfläche, Web und Host-Automation); TRIGGER nur auf der Flanke (trigPulse auch aus der Oberfläche; WebAssembly in fe_set_target); Zufall aus der
+  Umlaufnummer (hashU, wiederholbar, L-R PHASE versetzt); Host-Tempo 30 … 300, ohne Tempo das zuletzt empfangene; LFO läuft im Schlaf weiter (Unit::idle);
+  beim Umschalten auf LFO Hüllkurve geleert; noteOn/noteOff entfernt.
+- Plugin-Rahmen: Block an Parameter- und Transportereignissen geteilt (abtastgenau, hostAdvance); nicht endliche Eingänge → 0, Notbremse reset();
+  channel_count 0 kein Absturz; st_load ohne lesbare Zeile → false, Nummern streng; par_t2v genaue Namen zuerst („2/1“), Zahlen begrenzt;
+  TAP-Leuchte im Plugin mit fortgeschriebener Phase und mindestens 70 ms; Texte DISTORTION OUTPUT/LEVEL in dB.
+- Ausgang: EQ mit der hohen Rate (weniger Frequenzverzerrung), IC1 begrenzt; Anzeige „filter + mix“ (Zellen und Summen IC13B/IC14) und „output IC1/IC2“.
+  Gegen Denormale ±1e−15 V im Wechsel am Eingang (WebAssembly). reset() setzt Rauschgenerator, LFO und Hüllkurve zurück (wiederholbare Bounces).
+- Neuer Parameter 43 „Quality“ (2×/4× Überabtastung, hinten angefügt): je Faktor ein Os beim Start angelegt, Umschalten mit 2 ms Aus-/Einblenden,
+  Laufzeit bleibt 64 (geprüft); Plugin unten rechts, Seite in der Leiste.
+- Webseite: Übernahme der „kaskade-42“-Voreinstellungen einmal zusammengeführt (Merker fakeei-mfc42-merged); vclean nur Zahlen; Import meldet Gekürztes.
+- Alle Seiten (16 Worklets): Ring nach Abtastrate (2,6·fs Werte) – kein Stillstand mehr ab 176,4 kHz (Simulation: 0,61 s statt 4,1 s);
+  14 Seiten melden einen nicht startbaren Kern statt „Bereit.“. Alle 15 übrigen Plugins: channel_count 0 ohne Absturz, je neue Version
+  (Laney 3.55, B100-II 1.29, B-15NF 1.35, GK 1.15, G100 1.20, B100-III 1.16, SVT-CL 1.20, Wien EQ 1.11, AmpFett 76 1.9, Loldano 1.13, Kaiserin 1.5,
+  Blech 1.10, Viereck 1.4, Cultec 1.6, SVT-3PRO 1.3; Wisent liest anders und war nicht betroffen).
+- Recherche: Gerät erschien 2001 (nicht 1999, korrigiert); TRIGGER wirkt laut Anleitung ohne LFO/ENV und schaltet sie ab; Eingänge 47 kΩ, max +16 dBm;
+  keine veröffentlichten Messungen. SCHALTPLAN.md (Phaser, Distortion, EQ-Bereiche, Firmware-Verhalten) und MESSPLAN.md (Bass-Selbstoszillation,
+  Phaser-Pegel an/aus, TRIGGER kurz) ergänzt.
+- Geprüft: mfc42test (neu [resonanz], [phaser] gegen Formel, [review]), fakeeiwasm bitgleich, fakeeiguitest 3× (neu QUALITY, TRIGGER schaltet LFO ab),
+  Playwright (Seite, Übernahme, alle 20 Seiten ohne Fehler, Wiedergabe auf 5 Seiten), Ring-Simulation.
+
 ## FakeEi MFC42 1.2: zweites Code-Review über das ganze Plugin (2026-12-11, DEB 1.19247-1, Web 2026-12-11-2)
 Geprüft: Rechenkern mfc42_core.hpp, Plugin, Oberfläche, Parameter, WebAssembly-Schnittstelle, Seite (Hauptskript, Worklet, Rechen-Thread). Vier Befunde,
 jeder vorher mit einem eigenen Prüfprogramm nachgewiesen und nach der Korrektur erneut gemessen:

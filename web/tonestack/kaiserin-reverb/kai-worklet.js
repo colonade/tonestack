@@ -34,7 +34,7 @@
       // Ausklang nach dem Ende des Eingangs in Abtastwerten (HOLD: unbegrenzt)
       tailN() { const p = this.last || {}; if (p.hold) return Infinity; const t = Number.isFinite(+p.tail) ? Math.min(60, Math.max(0.5, +p.tail)) : 5; return Math.round(t * sampleRate); }
       linkUp(port, prefill) {
-        const RING = 1 << 16; this.link = port; this.ringL = new Float32Array(RING); this.ringR = new Float32Array(RING); this.ringD = new Float32Array(RING); this.rmask = RING - 1;
+        const RING = 1 << Math.max(16, Math.ceil(Math.log2(2.6 * sampleRate))); this.link = port; this.ringL = new Float32Array(RING); this.ringR = new Float32Array(RING); this.ringD = new Float32Array(RING); this.rmask = RING - 1;
         this.nS = 0; this.nR = 0; this.nP = 0; this.running = false; this.fade = 0; this.prefill = Math.max(256, Math.round(prefill || 0.06 * sampleRate)); this.pool = []; this.inc = Math.round(0.04 * sampleRate); this.xrun = false;
         port.onmessage = ev => { const b = ev.data; if (!(b instanceof Float32Array)) return; const n = b.length >> 1, L = this.ringL, R = this.ringR, m = this.rmask;
           for (let i = 0; i < n; i++) { L[(this.nR + i) & m] = b[i]; R[(this.nR + i) & m] = b[n + i]; } this.nR += n; if (this.pool.length < 64) this.pool.push(b); };

@@ -1,5 +1,5 @@
 Loldano SLO-100 Guitar Amp - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.12
+Version 1.13
 
 Two formats, one engine
   Loldano_SLO100.clap and Loldano_SLO100.vst3 contain the same code and
@@ -380,6 +380,10 @@ Notes
   New test engine/tests/slothd: k2/k3 at V3B, V4A and the speaker
   (NORMAL clean, PREAMP 10, 100 and 140 mV, 400 Hz) must stay within
   0.3 dB of the values measured on 16 November 2026.
+
+1.13
+  No crash when a host passes an input port with no channels (a pathological case);
+  sound unchanged.
 
 1.12
   Values typed into the host in its units are read back correctly, and the

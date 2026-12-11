@@ -20,6 +20,8 @@ Vor der ersten Messung mit Messung 11 gegenprüfen.
 ## Messungen
 1. **Cutoff-Kennlinie (Selbstoszillation)**: kein Eingangssignal, MONO 2 Pole LP, RESONANCE CC 19 = 127, LEVEL CC 21 = 100.
    CC 17 = 0, 1, 2 … 127, je 1 s. Auswertung: Frequenz je Schritt. Wiederholen für STEREO (CC 18/20/22) und mit 4 und 8 Polen.
+   Wichtig: Schwingt das Filter auch im Bass (CUTOFF unter etwa 35, unter 140 Hz)? Im Modell nicht (Laufzeit der Bauteile geschätzt 1 MHz); bei welcher RESONANCE
+   setzt die Schwingung je CUTOFF ein, wie schnell schwingt sie an?
 2. **Cutoff ohne Resonanz (Übertragungsfunktion)**: Eingang Sinus-Gleitton 10 Hz – 40 kHz (−20 dBu), RESONANCE 0, CC 17 = 0, 16, 32 … 127 und 127.
    Für LP, HP, BP, Notch und 2/4/8 Pole. Auswertung: f0, Güte, Verstärkung je Einstellung → Vergleich mit dem Zellenmodell.
 3. **Resonanz-Kennlinie**: CC 17 = 64 fest, CC 19 = 0, 8, 16 … 127, Gleitton wie 2. Auswertung: Güte je Wert, Schwelle der Selbstoszillation,
@@ -29,10 +31,14 @@ Vor der ersten Messung mit Messung 11 gegenprüfen.
    dazu LEVEL CC 21 = 32, 64, 127 (laut Handbuch bestimmen INPUT und LEVEL den Grad). Einmal kalt (nach dem Einschalten) und warm.
 6. **Phaser**: rosa Rauschen oder wiederholte kurze Gleittöne (50 ms), PHASER an, CC 53 (SPEED) = 0, 32, 64, 96, 127, CC 54 (DEPTH) = 0, 64, 127,
    je 20 s. Auswertung: Lage der Kerben über der Zeit (Zahl der Stufen, Bereich, LFO-Form und -Takt).
+   Dazu Pegel an/aus: Sinus 1 kHz und 10 kHz, −20 dBu, CC 54 = 0, PHASER per CC 92 an und aus (Modell nach Scan: etwa +9 dB im breiten Band beim Einschalten,
+   Polarität umgekehrt). Bereich der Allpass-Frequenz: Kerben bei 0,41 und 2,41 × f_AP bei CC 54 = 0 und 127 (Modell: etwa 340 Hz … 2 kHz).
 7. **LFO**: Resonanz 127 (schwingt, kein Eingang), CC 17 = 64, LFO an, DEPTH CC 23 = 127 und 32, Wellenform Dreieck/Rechteck/Sägezahn/Zufall
    (CC 83), RATE CC 24 = 0, 32, 64, 96, 127; außerdem Tempo 120 BPM mit jedem BEAT-Wert. Auswertung: Tonhöhe über der Zeit = LFO-Form.
    Stereo mit L-R PHASE CC 25 = 0, 64, 127 (beide Ausgänge aufnehmen).
 8. **Hüllkurve**: wie 7, ENVELOPE an, A/D/S/R (CC 49–52) je 0, 32, 64, 96, 127 einzeln bei den anderen auf 64; Auslösen per Note-On und zyklisch.
+   Dazu: TRIGGER kurz (unter 50 ms) und lang drücken – endet die Hüllkurve beim Loslassen auch im Attack? Neustart bei null oder vom aktuellen Wert?
+   Rechteck- und Zufallswelle: springt die Steuerspannung hart oder wird sie geglättet?
 9. **Stufen und Takt**: wie 1, aber CC 17 in 10 s langsam von 40 auf 90 und dann ein Sprung 40 → 90. Auswertung: Stufen der Tonhöhe,
    Aktualisierungstakt und Glättung der Steuerspannung (Halteglied 0,1 µF).
 10. **Rauschen, Maximalpegel, EQ**: Stille aufnehmen (alle Einstellungen aus 2, LP offen); Sinus 1 kHz bis 1 % Klirr; EQ LOW und HIGH je links,

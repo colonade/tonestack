@@ -1,5 +1,5 @@
 Viereck 34 Tilt (after Quad 34) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.3
+Version 1.4
 
 Two formats, one engine
   Viereck_34.clap and Viereck_34.vst3 contain the same code and sound
@@ -107,6 +107,8 @@ CPU
   input the plugin goes idle.
 
 Changes
+  1.4  No crash when a host passes an input port with no channels (a pathological case);
+       sound unchanged.
   1.3  A tilt pivot typed as "1.2 kHz" now gives 1200 Hz (until 1.2: 1.2 Hz,
        the lower limit), and "center" can be typed for the balance. Values
        typed into the host in its units are read back correctly, and the

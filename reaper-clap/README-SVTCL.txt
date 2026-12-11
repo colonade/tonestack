@@ -1,5 +1,5 @@
 AmpFett SVT-CL Bass Amp - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.19
+Version 1.20
 
 Two formats, one engine
   AmpFett_SVTCL.clap and AmpFett_SVTCL.vst3 contain the same code and
@@ -359,6 +359,10 @@ Notes
 1.14
   Fixed: a double-click on INPUT set 292 mV instead of the default
   100 mV (since 1.13). Sound unchanged.
+
+1.20
+  No crash when a host passes an input port with no channels (a pathological case);
+  sound unchanged.
 
 1.19
   Values typed into the host in its units are read back correctly, and the

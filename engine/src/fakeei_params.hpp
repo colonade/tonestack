@@ -5,7 +5,7 @@
 namespace fakeei {
 enum { P_MCUT, P_MRES, P_MLEV, P_PAN, P_MPOLE, P_MTYPE, P_SCUT, P_SRES, P_SLEV, P_SPOLE, P_STYPE, P_LINK, P_INV,
        P_MODE, P_WAVE, P_DEST, P_TCUT, P_TRES, P_DEPTH, P_RATE, P_LRPH, P_ATT, P_DEC, P_SUS, P_REL, P_TRIG,
-       P_CLK, P_TEMPO, P_BEAT, P_TRIP, P_PHON, P_PHSPD, P_PHDEP, P_DISON, P_DISOUT, P_MINP, P_SINP, P_HIGH, P_LOW, P_MAIN, P_ROUTE, P_LEVEL, P_OUT, P_COUNT };
+       P_CLK, P_TEMPO, P_BEAT, P_TRIP, P_PHON, P_PHSPD, P_PHDEP, P_DISON, P_DISOUT, P_MINP, P_SINP, P_HIGH, P_LOW, P_MAIN, P_ROUTE, P_LEVEL, P_OUT, P_QUAL, P_COUNT };
 struct PDef { const char *name; double lo, hi, def; const char *const *names; int nn; int kind; };   // kind: 0 Zahl, 1 Firmware 0 … 127, 2 Poti 0 … 10
 static const char *N_ONOFF[] = {"Off", "On"};
 static const char *N_MPOLE[] = {"Off", "2-pole", "4-pole", "8-pole"};
@@ -17,6 +17,7 @@ static const char *N_DEST[] = {"Mono channel", "Stereo channel"};
 static const char *N_CLK[] = {"Rate (free)", "Tempo (BPM, tap)", "Host tempo"};
 static const char *N_BEAT[] = {"2/1 (breve)", "1/1", "1/2", "1/4", "1/8", "1/16"};
 static const char *N_ROUTE[] = {"Stereo channel", "Mono channel (L+R)/2", "Both channels"};
+static const char *N_QUAL[] = {"2x oversampling", "4x oversampling"};
 static const PDef PD[P_COUNT] = {
   {"Mono cutoff", 0, 127, 96, 0, 0, 1}, {"Mono resonance", 0, 127, 24, 0, 0, 1}, {"Mono level", 0, 127, 127, 0, 0, 1}, {"Mono pan", 0, 127, 64, 0, 0, 1},
   {"Mono poles", 0, 3, 1, N_MPOLE, 4, 0}, {"Mono filter type", 0, 3, 0, N_TYPE, 4, 0},
@@ -29,15 +30,17 @@ static const PDef PD[P_COUNT] = {
   {"Phaser", 0, 1, 0, N_ONOFF, 2, 0}, {"Phaser speed", 0, 127, 50, 0, 0, 1}, {"Phaser depth", 0, 127, 80, 0, 0, 1},
   {"Distortion", 0, 1, 0, N_ONOFF, 2, 0}, {"Distortion output", 0, 127, 80, 0, 0, 1},
   {"Mono input", 0, 10, 10, 0, 0, 2}, {"Stereo input", 0, 10, 10, 0, 0, 2}, {"EQ high", 0, 10, 5, 0, 0, 2}, {"EQ low", 0, 10, 5, 0, 0, 2}, {"Main volume", 0, 10, 6, 0, 0, 2},
-  {"Input routing", 0, 2, 0, N_ROUTE, 3, 0}, {"Level: 0 dBFS = dBu at the inputs", 0, 30, 16, 0, 0, 0}, {"Output level (dB)", -24, 24, 0, 0, 0, 0} };
+  {"Input routing", 0, 2, 0, N_ROUTE, 3, 0}, {"Level: 0 dBFS = dBu at the inputs", 0, 30, 16, 0, 0, 0}, {"Output level (dB)", -24, 24, 0, 0, 0, 0},
+  {"Quality", 0, 1, 0, N_QUAL, 2, 0} };
 // Parameterwerte (v(i) = Wert des Parameters i in seinen Einheiten) → Einstellung des Rechenkerns
-template <class F> inline mfc::Setting settingOf(F v) { mfc::Setting s; auto g = [&](int i, double k) { double x = v(i); if (!std::isfinite(x)) x = PD[i].def; return std::max(0.0, std::min(1.0, x / k)); }; auto f = [&](int i) { return g(i, 127); }; auto a = [&](int i) { return g(i, 10); };
+// Firmware-Regler werden auf ganze Werte 0 … 127 gerundet wie am Gerät (Anzeige und Rechnung stimmen dann überein)
+template <class F> inline mfc::Setting settingOf(F v) { mfc::Setting s; auto g = [&](int i, double k) { double x = v(i); if (!std::isfinite(x)) x = PD[i].def; return std::max(0.0, std::min(1.0, x / k)); }; auto f = [&](int i) { return std::round(g(i, 127) * 127) / 127; }; auto a = [&](int i) { return g(i, 10); };
   auto e = [&](int i) { double x = v(i); if (!std::isfinite(x)) x = PD[i].def; return std::max((int)PD[i].lo, std::min((int)PD[i].hi, (int)std::lround(x))); };
   s.mcut = f(P_MCUT); s.mres = f(P_MRES); s.mlev = f(P_MLEV); s.pan = f(P_PAN); s.mpole = e(P_MPOLE); s.mtype = e(P_MTYPE);
   s.scut = f(P_SCUT); s.sres = f(P_SRES); s.slev = f(P_SLEV); s.spole = e(P_SPOLE); s.stype = e(P_STYPE); s.link = e(P_LINK); s.inv = e(P_INV);
   s.mode = e(P_MODE); s.wave = e(P_WAVE); s.dest = e(P_DEST); s.tcut = e(P_TCUT); s.tres = e(P_TRES); s.depth = f(P_DEPTH); s.rate = f(P_RATE); s.lrph = f(P_LRPH);
   s.a = f(P_ATT); s.d = f(P_DEC); s.s = f(P_SUS); s.r = f(P_REL); s.trig = e(P_TRIG); s.clk = e(P_CLK); { double t = v(P_TEMPO); s.tempo = std::isfinite(t) ? std::max(30.0, std::min(300.0, t)) : 120; } s.beat = e(P_BEAT); s.trip = e(P_TRIP);
   s.phon = e(P_PHON); s.phspd = f(P_PHSPD); s.phdep = f(P_PHDEP); s.dison = e(P_DISON); s.disout = f(P_DISOUT);
-  s.minp = a(P_MINP); s.sinp = a(P_SINP); s.hi = a(P_HIGH); s.lo = a(P_LOW); s.main = a(P_MAIN); s.route = e(P_ROUTE); return s; }
+  s.minp = a(P_MINP); s.sinp = a(P_SINP); s.hi = a(P_HIGH); s.lo = a(P_LOW); s.main = a(P_MAIN); s.route = e(P_ROUTE); s.qual = e(P_QUAL); return s; }
 inline double vinOf(double dbu) { return 0.7746 * std::pow(10.0, dbu / 20) * std::sqrt(2.0); }   // 0 dBFS in Volt Spitze an den Eingangsbuchsen
 }

@@ -43,10 +43,14 @@ constexpr double STRIPU = 150;
 constexpr double PLOTU = 300;
 static const double TOTALH = FH + (STRIPU + PLOTU) * FW / tsw::UW;
 constexpr double LV_X = 900, OUT_X = 1100, KN_Y = 62;   // LEVEL, OUTPUT im Modellstreifen
+// Schalter QUALITY (2×/4× Überabtastung) im Modellstreifen: Rechteck in UI-Einheiten
+constexpr double QX = 1010, QY = 124, QW = 180, QH = 20;
 constexpr int NF = 160;
 inline double freqAt(int i) { return 20 * std::pow(1000.0, (double)i / (NF - 1)); }
 // Anzeige der Firmware (Zustand vom Audiofaden): Tempo (für den Takt des Hosts), Modulation 0 … 1, Taktphase, ob gerechnet wird
-struct Live { double tempo = 120, mod = 0, phase = 0; bool running = false; };
+struct Live { double tempo = 120, mod = 0, phase = 0, hz = 2; bool running = false; };
+// TAP-Leuchte an: im ersten Teil des Schlags, mindestens 70 ms lang (sonst sähe der 33-ms-Takt der Oberfläche schnelle Schläge nicht)
+inline bool tapOn(const Live &l) { return l.running && l.phase < std::max(0.15, 0.07 * l.hz); }
 
 #ifdef TS_OWNVIEW
 struct Gui : tsmac::Client {
@@ -113,7 +117,7 @@ struct Gui {
       case KL_LINK: return b(ip(P_LINK)); case KL_INV: return ip(P_INV) ? (ip(P_LINK) ? 1 : -1) : 0;
       case KL_LFO: return b(ip(P_MODE) == 1); case KL_ENV: return b(ip(P_MODE) == 2);
       case KL_TCUT: return b(ip(P_TCUT)); case KL_TRES: return b(ip(P_TRES)); case KL_TRIG: return b(ip(P_TRIG) || held == KB_TRIG);
-      case KL_TAP: return lv.running && lv.phase < 0.15 ? 1 : 0;   // blinkt im Takt, nur solange gerechnet wird
+      case KL_TAP: return tapOn(lv) ? 1 : 0;
       case KL_B0: case KL_B1: case KL_B2: case KL_B3: case KL_B4: case KL_B5: return b(ip(P_BEAT) == i - KL_B0);
       case KL_TRIP: return b(ip(P_TRIP)); case KL_PHON: return b(ip(P_PHON)); case KL_DISON: return b(ip(P_DISON));
       case KL_WTRI: case KL_WSQR: case KL_WSAW: case KL_WRND: return b(ip(P_WAVE) == i - KL_WTRI);
@@ -170,17 +174,23 @@ struct Gui {
     setrgb(c, 0x191b1f); cairo_rectangle(c, 0, 0, tsw::UW, STRIPU); cairo_fill(c); setrgb(c, 0x2a2d33); cairo_rectangle(c, 0, 0, tsw::UW, 1); cairo_fill(c);
     setrgb(c, 0x6c7079); tsw::text(c, "PLUGIN VERSION " TS_VERSION, 16, 20, 12, false);
     if (diag) { std::string d = diag(); setrgb(c, 0x8d919a); tsw::text(c, d.c_str(), tsw::UW - 16, 20, 12, false, 2); }
-    { setrgb(c, 0xdcdee2); tsw::text(c, "DRIVE", 30, 52, 13, true); const char *nm[2] = {"filter cells", "output IC2"};
+    { setrgb(c, 0xdcdee2); tsw::text(c, "DRIVE", 30, 52, 13, true); const char *nm[2] = {"filter + mix", "output IC1/IC2"};
       for (int k = 0; k < 2; k++) { double y = 66 + k * 30, x0 = 140, w = 260, a = std::min(1.2, pk[k]); setrgb(c, 0x9a9ea6); tsw::text(c, nm[k], 30, y + 13, 12, false);
         setrgb(c, 0x23262b); cairo_rectangle(c, x0, y, w, 16); cairo_fill(c); setrgb(c, a >= 0.99 ? 0xff5040 : a > 0.6 ? 0xf2c14e : 0x5cc46a); cairo_rectangle(c, x0, y, w * std::min(1.0, a), 16); cairo_fill(c);
         char t[32]; std::snprintf(t, 32, a < 0.001 ? "–" : "%.0f %%", a * 100); setrgb(c, 0xcfd1d6); tsw::text(c, t, x0 + w + 12, y + 13, 12, false); } }
     { int m = effM(), st = effS(); const char *pn[4] = {"off", "2-pole", "4-pole", "8-pole"}, *tn[4] = {"LP", "HP", "BP", "notch"};
-      char t[200]; std::snprintf(t, sizeof t, "mono %s %s %.0f Hz · stereo %s %s %.0f Hz", pn[m], m ? tn[ip(P_MTYPE)] : "", fOf(v[P_MCUT]), pn[st], st ? tn[ip(P_STYPE)] : "", fOf(ip(P_LINK) ? (ip(P_INV) ? 127 - v[P_MCUT] : v[P_MCUT]) : v[P_SCUT]));
+      // schwingt ein Kanal von selbst (ohne Modulation)? Die Kurve zeigt dann nur eine endliche Spitze, das Gerät schwingt mit voller Aussteuerung
+      const mfc::Setting cs = settingOf([&](int i) { return v[i]; }); bool om = false, os = false; mfc::channelPole(mfc::Parts(), mfc::Fw(), cs, 0, &om); mfc::channelPole(mfc::Parts(), mfc::Fw(), cs, 1, &os);
+      char t[240]; std::snprintf(t, sizeof t, "mono %s %s %.0f Hz%s · stereo %s %s %.0f Hz%s", pn[m], m ? tn[ip(P_MTYPE)] : "", fOf(v[P_MCUT]), om ? " (self-osc.)" : "", pn[st], st ? tn[ip(P_STYPE)] : "",
+        fOf(ip(P_LINK) ? (ip(P_INV) ? 127 - v[P_MCUT] : v[P_MCUT]) : v[P_SCUT]), os ? " (self-osc.)" : "");
       setrgb(c, 0xdcdee2); tsw::text(c, t, 470, 72, 12, false);
       setrgb(c, 0x9a9ea6); tsw::text(c, "input: ", 470, 96, 12, false); tsw::text(c, N_ROUTE[std::max(0, std::min(2, ip(P_ROUTE)))], 515, 96, 12, false);
       tsw::text(c, "cutoff in Hz and firmware curves estimated (no measurements yet)", 470, 120, 11, false); }
     tsw::smallKnobV(c, LV_X, KN_Y, v[P_LEVEL] / 30, "LEVEL (0 dBFS)", vl, drag == 50 || hover == 50, false);
     tsw::smallKnobV(c, OUT_X, KN_Y, (v[P_OUT] + 24) / 48, "OUTPUT", vo, drag == 51 || hover == 51, false);
+    { const bool q4 = ip(P_QUAL) == 1; setrgb(c, hover == 60 ? 0x2f333a : 0x23262b); tsw::rrect(c, QX, QY, QW, QH, 4); cairo_fill(c);
+      setrgb(c, 0x9a9ea6); tsw::text(c, "QUALITY", QX + 8, QY + 14, 11, true); setrgb(c, q4 ? 0x9a9ea6 : 0xffb347); tsw::text(c, "2x", QX + 100, QY + 14, 12, true);
+      setrgb(c, q4 ? 0xffb347 : 0x9a9ea6); tsw::text(c, "4x", QX + 140, QY + 14, 12, true); }
     { char kb[600]; int kn = 0; for (int id = 0; id < P_COUNT; id++) if (id != P_OUT && id != P_LEVEL && id != P_TRIG && id != P_TEMPO) sapp(kb, sizeof kb, kn, "%.4g|", v[id]);
       std::string key(kb, kn); if (computeCurves && key != curveKey) { computeCurves(curve, refCurve); curveKey = key; } }
     { cairo_save(c); cairo_translate(c, 0, STRIPU); setrgb(c, 0x14161a); cairo_rectangle(c, 0, 0, tsw::UW, PLOTU); cairo_fill(c);
@@ -192,6 +202,7 @@ struct Gui {
   // ---- Treffer ----
   int hitKnob(double px, double py) const { double s = scale(), x = px / s, y = py / s; for (int i = 0; i < KK_N; i++) { double dx = x - FEKNOB[i][0], dy = y - FEKNOB[i][1]; if (dx*dx + dy*dy <= FEKNOB[i][2] * FEKNOB[i][2] * 1.6) return i; }
     double lx, ly; toLower(px, py, lx, ly); { double dx = lx - LV_X, dy = ly - KN_Y; if (dx*dx + dy*dy <= 32 * 32) return 50; } { double dx = lx - OUT_X, dy = ly - KN_Y; if (dx*dx + dy*dy <= 32 * 32) return 51; } return -1; }
+  int hitQual(double px, double py) const { double lx, ly; toLower(px, py, lx, ly); return lx >= QX && lx <= QX + QW && ly >= QY && ly <= QY + QH ? 60 : -1; }
   int hitBtn(double px, double py) const { double s = scale(), x = px / s, y = py / s; for (int b = 0; b < KB_N; b++) { const double *B = FEBTN[b]; if (std::fabs(x - B[0]) <= B[2] / 2 + 3 && std::fabs(y - B[1]) <= B[3] / 2 + 3) return 100 + b; } return -1; }
   void flip(int id) { setP(id, ip(id) ? 0 : 1); }
   // Tasten wie am Gerät (Anleitung): Polzahl nochmals drücken schaltet den Kanal ab; Mono 8 Pole und Stereo 4 Pole belegen dieselben Zellen – die zuletzt gewählte gilt
@@ -205,7 +216,8 @@ struct Gui {
       case KB_LFO: setP(P_MODE, ip(P_MODE) == 1 ? 0 : 1); break; case KB_ENV: setP(P_MODE, ip(P_MODE) == 2 ? 0 : 2); break;
       case KB_WAVE: setP(P_WAVE, (ip(P_WAVE) + 1) % 4); break; case KB_DEST: flip(P_DEST); break;
       case KB_TCUT: flip(P_TCUT); break; case KB_TRES: flip(P_TRES); break;
-      case KB_TRIG: held = b; if (gesture) gesture(P_TRIG, true); setP(P_TRIG, 1); break;   // gehalten wie die Taste am Gerät
+      // gehalten wie die Taste am Gerät; laut Anleitung schaltet TRIGGER LFO/ENVELOPE ab („the control is cancelled“) und startet die Hüllkurve
+      case KB_TRIG: held = b; if (gesture) gesture(P_TRIG, true); if (ip(P_MODE) != 0) setP(P_MODE, 0); setP(P_TRIG, 1); break;
       case KB_TAP: { if (!taps.empty() && now - taps.back() > 2.0) taps.clear(); taps.push_back(now); if (taps.size() > 5) taps.erase(taps.begin());
         if (taps.size() >= 2) { double bpm = 60 * (taps.size() - 1) / (taps.back() - taps.front()); if (bpm >= 30 && bpm <= 300) { setP(P_TEMPO, std::round(bpm * 10) / 10); if (ip(P_CLK) != 1) setP(P_CLK, 1); } } break; }
       case KB_CLK: setP(P_CLK, (ip(P_CLK) + 1) % 3); break;
@@ -239,11 +251,12 @@ struct Gui {
         if (button != 1) return false;
         int k = hitKnob(x, y);
         if (k >= 0) { if (k == lastClickId && now - lastClick < 0.35) setKnob(k, knobDefault(k)); else { drag = k; dragY0 = y; dragV0 = knobVal(k); if (gesture) gesture(knobParam(k), true); } lastClick = now; lastClickId = k; return true; }
+        if (hitQual(x, y) == 60) { setP(P_QUAL, ip(P_QUAL) ? 0 : 1); return true; }
         int b = hitBtn(x, y); if (b >= 100) { if (b - 100 != KB_TRIG) held = b - 100; press(b - 100, now > 0 ? now : std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()); return true; }
         return false; }
       case 1: {
         if (drag >= 0) { setKnob(drag, dragV0 + (dragY0 - y) * (drag >= 50 ? 10.0 / 200 / uscale() : 10.0 / 250 / scale())); return true; }
-        int h = hitKnob(x, y); if (h < 0) h = hitBtn(x, y);
+        int h = hitKnob(x, y); if (h < 0) h = hitBtn(x, y); if (h < 0) h = hitQual(x, y);
         bool changed = h != hover; hover = h; return changed; }
       case 2: { bool r = false;
         if (held == KB_TRIG) { setP(P_TRIG, 0); if (gesture) gesture(P_TRIG, false); r = true; }
@@ -255,7 +268,7 @@ struct Gui {
   }
   std::string lastSig;
   std::string signature() { if (peaks) peaks(pk); if (live) live(lv); char b[900]; int n = 0; for (int i = 0; i < P_COUNT; i++) sapp(b, sizeof b, n, "%.4g|", getP(i));
-    sapp(b, sizeof b, n, "%d|%d|%d|%d|%.0f|%.0f|%.0f|%.0f|%d", drag, hover, held, W, pk[0] * 50, pk[1] * 50, lv.tempo * 10, lv.mod * 40, lv.running && lv.phase < 0.15); std::string s(b, n); if (diag) s += diag(); return s; }
+    sapp(b, sizeof b, n, "%d|%d|%d|%d|%.0f|%.0f|%.0f|%.0f|%d", drag, hover, held, W, pk[0] * 50, pk[1] * 50, lv.tempo * 10, lv.mod * 40, tapOn(lv)); std::string s(b, n); if (diag) s += diag(); return s; }
 #ifndef TS_OWNVIEW
   void gone() { if (xs) { cairo_surface_destroy(xs); xs = nullptr; } win = 0; }
   void pump() { if (!dpy) return; bool redraw = false; while (XPending(dpy)) { XEvent ev; XNextEvent(dpy, &ev); if (win && ev.type == DestroyNotify && ev.xdestroywindow.window == win) { gone(); continue; } if (win && ev.xany.window == win && handle(ev)) redraw = true; }

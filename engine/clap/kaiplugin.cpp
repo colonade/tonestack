@@ -2,7 +2,7 @@
 // veröffentlichten Verfahren, kaiserin_core.hpp, docs/kaiserin/ENTWURF.md) als CLAP-Plugin (Linux x86-64; auf dem Mac über clap-wrapper als VST3/Audio Unit).
 // Eingang mono (bei Stereo die Summe für den Hall, trocken je Kanal), Ausgang stereo; keine Latenz.
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.4"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.5"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "kaiserin_core.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -138,7 +138,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   float *a = pl->a.data(), *b = pl->b.data(), *oa = pl->oa.data(), *ob = pl->ob.data(); bool stIn = in.channel_count > 1;
   if (pl->dirty.exchange(false)) { pl->set = pl->target(); pl->quiet = 0; }
   if (pl->fresh.exchange(false)) { pl->set = pl->target(); pl->rev->reset(); pl->quiet = 0; pl->sleeping = false; }   // Neubeginn (activate, start, reset): Hall leeren
-  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.data32) { x = in.data32[0][i]; x2 = stIn ? in.data32[1][i] : x; } else if (in.data64) { x = in.data64[0][i]; x2 = stIn ? in.data64[1][i] : x; } a[i] = (float)x; b[i] = (float)x2; }
+  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.channel_count > 0 && in.data32) { x = in.data32[0][i]; x2 = stIn ? in.data32[1][i] : x; } else if (in.channel_count > 0 && in.data64) { x = in.data64[0][i]; x2 = stIn ? in.data64[1][i] : x; } a[i] = (float)x; b[i] = (float)x2; }
   float inPk = 0; for (uint32_t i = 0; i < n; i++) inPk = std::max(inPk, std::max(std::fabs(a[i]), std::fabs(b[i])));
   if (pl->sleeping && (inPk >= 1e-6f || pl->set.hold)) { pl->sleeping = false; pl->quiet = 0; }
   if (pl->sleeping) { zeroOut(pr); return CLAP_PROCESS_CONTINUE; }

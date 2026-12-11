@@ -1,5 +1,5 @@
 Lametta B100-III Bass Amp - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.15
+Version 1.16
 
 Two formats, one engine
   Lametta_B100III.clap and Lametta_B100III.vst3 contain the same code and
@@ -154,6 +154,10 @@ Input level (INPUT, since 1.4)
   voltage at 0 dBFS of the track) and sound as before; the line then reads
   "at 0 dBFS (old)", a click switches to the new behaviour (parameter
   "Input reference").
+
+1.16
+  No crash when a host passes an input port with no channels (a pathological case);
+  sound unchanged.
 
 1.15
   Values typed into the host in its units are read back correctly, and the

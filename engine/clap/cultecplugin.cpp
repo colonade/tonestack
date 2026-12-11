@@ -2,7 +2,7 @@
 // (engine/src/cultec_core.hpp, docs/cultec/SCHALTPLAN.md) als CLAP-Plugin (Linux, Windows; auf dem Mac über clap-wrapper als VST3/Audio Unit).
 // Ein Regler-Satz für beide Kanäle; MODEL wählt ab 1.1 zwischen EQP-1A und EQP-1R (eigene Wahlschalter-Parameter, Neubau des Paars wie bei OVERSAMPLING). Modell: LEVEL (0 dBFS = x dBu an der Eingangsklemme), OVERSAMPLING (intern höchstens etwa 200 kHz), OUTPUT.
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.5"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.6"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "cultec_core.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -169,7 +169,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   if (pl->dirty.exchange(false)) { pl->set = pl->target(pr2.model); for (int k = 0; k < 2; k++) { pr2.ch[k].setTarget(pl->set); pr2.ch[k].vin = pl->vin(); } pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->quiet = 0; }
   // Neubeginn (activate, start, reset): Zustände aus der Ruhe, Regler sofort am Ziel
   if (pl->fresh.exchange(false)) { pl->set = pl->target(pr2.model); for (int k = 0; k < 2; k++) { pr2.ch[k].vin = pl->vin(); pr2.ch[k].c = pr2.ch[k].c0; pr2.ch[k].setTarget(pl->set); pr2.ch[k].snap(); } pr2.linked = true; pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->outCur = -1; pl->quiet = 0; pl->sleeping = false; }
-  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.data32) { x = in.data32[0][i]; x2 = in.channel_count > 1 ? in.data32[1][i] : x; } else if (in.data64) { x = in.data64[0][i]; x2 = in.channel_count > 1 ? in.data64[1][i] : x; } a[i] = (float)x; b[i] = (float)x2; }
+  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.channel_count > 0 && in.data32) { x = in.data32[0][i]; x2 = in.channel_count > 1 ? in.data32[1][i] : x; } else if (in.channel_count > 0 && in.data64) { x = in.data64[0][i]; x2 = in.channel_count > 1 ? in.data64[1][i] : x; } a[i] = (float)x; b[i] = (float)x2; }
   float inPk = 0; for (uint32_t i = 0; i < n; i++) inPk = std::max(inPk, std::max(std::fabs(a[i]), std::fabs(b[i])));
   if (pl->sleeping && inPk >= 1e-6f) { pl->sleeping = false; pl->quiet = 0; }
   if (pl->sleeping && pl->fadeFrom) { pl->old.store(pl->fadeFrom); pl->fadeFrom = nullptr; pl->host->request_callback(pl->host); }

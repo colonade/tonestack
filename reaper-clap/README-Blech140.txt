@@ -1,5 +1,5 @@
 Blech 140 (after EMT 140 plate reverb) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.9
+Version 1.10
 
 Two formats, one engine
   Blech_140.clap and Blech_140.vst3 contain the same code and sound
@@ -90,6 +90,8 @@ Interface
   BASS CUT: click a position; clicking the centre steps on; mouse wheel.
 
 Changes
+  1.10  No crash when a host passes an input port with no channels (a pathological case);
+       sound unchanged.
   1.9  Faster activation: the first plate impulse response for a sample rate
        and DECAY setting is computed once (0.7 to 1 s) and then copied when
        the plugin is activated again, for further instances with the same

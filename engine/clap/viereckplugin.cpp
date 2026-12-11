@@ -2,7 +2,7 @@
 // (engine/src/viereck_core.hpp, docs/viereck/SCHALTPLAN.md) als CLAP-Plugin (Linux x86-64; auf dem Mac über clap-wrapper als VST3/Audio Unit).
 // Ein Regler-Satz für beide Kanäle; BALANCE wirkt gegensinnig (RV4 A links, RV4 B rechts). Modell: TILT stufenlos, Drehpunkt 80 Hz … 4 kHz, LEVEL, OUTPUT.
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.3"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.4"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "viereck_core.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -147,7 +147,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   if (pl->dirty.exchange(false)) { for (int k = 0; k < 2; k++) { pl->set[k] = pl->target(k); pl->ch[k].setTarget(pl->set[k]); pl->ch[k].vin = vinOf(pl->val[P_LEVEL]); } pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->quiet = 0; }
   // Neubeginn (activate, start, reset): Zustände leeren, Regler sofort am Ziel
   if (pl->fresh.exchange(false)) { for (int k = 0; k < 2; k++) { pl->set[k] = pl->target(k); pl->ch[k].vin = vinOf(pl->val[P_LEVEL]); pl->ch[k].c = pl->ch[k].c0; pl->ch[k].setTarget(pl->set[k]); pl->ch[k].snap(); } pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->outCur = -1; pl->quiet = 0; pl->sleeping = false; }
-  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.data32) { x = in.data32[0][i]; x2 = in.channel_count > 1 ? in.data32[1][i] : x; } else if (in.data64) { x = in.data64[0][i]; x2 = in.channel_count > 1 ? in.data64[1][i] : x; } a[i] = (float)x; b[i] = (float)x2; }
+  for (uint32_t i = 0; i < n; i++) { double x = 0, x2 = 0; if (in.channel_count > 0 && in.data32) { x = in.data32[0][i]; x2 = in.channel_count > 1 ? in.data32[1][i] : x; } else if (in.channel_count > 0 && in.data64) { x = in.data64[0][i]; x2 = in.channel_count > 1 ? in.data64[1][i] : x; } a[i] = (float)x; b[i] = (float)x2; }
   float inPk = 0; for (uint32_t i = 0; i < n; i++) inPk = std::max(inPk, std::max(std::fabs(a[i]), std::fabs(b[i])));
   if (pl->sleeping && inPk >= 1e-6f) { pl->sleeping = false; pl->quiet = 0; }
   if (pl->sleeping) { for (uint32_t c = 0; c < out.channel_count; c++) { if (out.data32) std::memset(out.data32[c], 0, n * sizeof(float)); else if (out.data64) std::memset(out.data64[c], 0, n * sizeof(double)); } return CLAP_PROCESS_CONTINUE; }

@@ -117,7 +117,7 @@ if [ -x "$WASI/bin/clang++" ]; then
   $W -Wl,--export=s3_buffer -Wl,--export=s3_target_buffer -Wl,--export=s3_peaks_buffer -Wl,--export=s3_freq_buffer -Wl,--export=s3_resp_buffer -Wl,--export=s3_init \
      -Wl,--export=s3_latency -Wl,--export=s3_set_target -Wl,--export=s3_process -Wl,--export=s3_take_peaks -Wl,--export=s3_plot_init -Wl,--export=s3_plot -Wl,--initial-memory=16777216 wasm/svt3_wasm.cpp -o build/svt3pro-core.wasm
   $W -Wl,--export=fe_buffer_l -Wl,--export=fe_buffer_r -Wl,--export=fe_target_buffer -Wl,--export=fe_peaks_buffer -Wl,--export=fe_live_buffer -Wl,--export=fe_freq_buffer -Wl,--export=fe_resp_buffer \
-     -Wl,--export=fe_defaults -Wl,--export=fe_init -Wl,--export=fe_latency -Wl,--export=fe_set_target -Wl,--export=fe_reset -Wl,--export=fe_process -Wl,--export=fe_take_peaks -Wl,--export=fe_plot -Wl,--initial-memory=8388608 wasm/fakeei_wasm.cpp -o build/fakeei-core.wasm
+     -Wl,--export=fe_defaults -Wl,--export=fe_init -Wl,--export=fe_latency -Wl,--export=fe_set_target -Wl,--export=fe_reset -Wl,--export=fe_process -Wl,--export=fe_take_peaks -Wl,--export=fe_plot -Wl,--export=fe_osc -Wl,--initial-memory=8388608 wasm/fakeei_wasm.cpp -o build/fakeei-core.wasm
   echo "WebAssembly: build/laney-core.wasm, build/b100ii-core.wasm, build/b15nf-core.wasm, build/gk800rb-core.wasm, build/g100-core.wasm, build/b100iii-core.wasm, build/svtcl-core.wasm, build/wieneq-core.wasm, build/ampfett76-core.wasm, build/loldano-core.wasm, build/kaiserin-core.wasm, build/blech-core.wasm, build/wisent-core.wasm, build/viereck-core.wasm, build/cultec-core.wasm, build/svt3pro-core.wasm, build/fakeei-core.wasm"
 else echo "wasi-sdk nicht gefunden ($WASI): WebAssembly übersprungen"; fi
 g++ -O3 -std=c++17 -Isrc -Igen tests/harness.cpp -o build/harness

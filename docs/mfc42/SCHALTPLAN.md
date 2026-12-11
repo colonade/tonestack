@@ -115,22 +115,38 @@ die CPU (Anzeige 000–127 im Testmodus) und setzt sie über DAC und Schalter um
 - Danach R328 30K → IC34B (LEVCON2) → IC14A, Summierer links (R330 30K ∥ C283 47P); R329 30K → IC34C (LEVCON3) → IC14B, Summierer rechts.
   LEVCON2/3 sind die beiden Seiten von PAN; LEVCON1 ist LEVEL.
 - Stereo: IC35A/B (beide LEVCON4) → IC14A/B.
-- Vorzeichen: Mono zweimal invertiert (IC13B, IC14), Stereo einmal (IC14).
+- Vorzeichen: Mono zweimal invertiert (IC13B, IC14), Stereo einmal (IC14). Jede Stufe aus SSM2164 und Strom-Spannungs-Wandler invertiert (SSI2164-Datenblatt).
+- Modell: LEVEL Verstärkung = Weg² (geschätzt); PAN gleiche Leistung (cos/sin), 64 = Mitte; über den 12-Bit-DAC und −33 mV/dB.
 
-## Phaser (Seite 1 unten, je Kanal)
-- IC16B invertierend: C297 0,033 µF und R389 22K in Reihe zur virtuellen Masse, Rückkopplung 22K ∥ 47P → Hochpass 219 Hz, Verstärkung −1.
-- IC16A etwa Verstärkung 1.
-- Vier Allpässe mit LM13700 (IC36–IC39): Eingang X → R412 27K → (−)-Eingang des OTA; R343 1K vom (−)-Eingang nach Masse; R414 27K vom Ausgang Y
-  (Darlington-Puffer) zurück, also V− = (X + Y)/29. C299 3300 pF zwischen X und dem OTA-Ausgang; R283 10K Last des Puffers.
+## Phaser (Seite 1 oben, je Kanal; ab 2026-12-11 am Scan nachgezogen, vorher falsch abgeschrieben)
+Ecken von Leitungen sind im Scan eindeutig; Kreuzungen sind nicht von Verbindungspunkten zu unterscheiden und wurden elektrisch entschieden
+(eine Verbindung würde Eingang und Ausgang einer Stufe kurzschließen). Bauteilnummern mit „?“ sind verwaschen.
+- Eingang: Ausgang IC14A → über W11 an C170 und IC16A (+); derselbe Knoten an IC48 (BU4053) Pin 5 „0Z“.
+- IC16A Summierer: (+) über C170 10 µ vom Blockeingang, R362 100K nach Masse; (−) über R470 47K vom Ausgang IC16B; Rückkopplung „R395“(?) 22K ∥ C193 47P.
+  X1 = (1 + 22/47)·Eingang − (22/47)·U16B = 1,468·Eingang − 0,468·U16B.
+- IC16B invertierender Hochpass: C297 0,033 µF und R389 22K in Reihe, Rückkopplung 22K ∥ C191 47P, 219 Hz. Sein Eingang kommt vom Emitter von TR7,
+  also vom Phaser-Ausgang: eine feste Mitkopplung über die Allpasskette, Schleifenverstärkung höchstens 0,468.
+- IC16A → C172 10 µ → Knoten N1 (R398 100K nach Masse): Eingang der Allpasskette und Abgriff des Trockenwegs.
+- Vier Allpässe mit LM13700 (IC36–IC39): Eingang X → R412 27K → (−)-Eingang des OTA; R343 1K vom (−)- zum (+)-Eingang, (+) an Masse; R414 27K vom Ausgang Y
+  (Darlington-Puffer) zurück, also V− = (X + Y)/29. C299 3300 pF zwischen X und dem OTA-Ausgang; Puffer mit 10K Last.
   Kleinsignal: Y/X = (sC − gm·k)/(sC + gm·k) mit k = 1/29; Allpass-Frequenz f = gm·k/(2πC), gm = Iabc/(2 VT).
-- Steuerstrom Iabc vom PHASER-LFO: Netz nicht sicher nachgezogen; im Modell aus der gewünschten Allpass-Frequenz gerechnet (geschätzt).
-- TR7 2SC3330 als Folger (R385/R386 100K, C174/C176 10 µF).
-- Mischung IC18A: trocken über R420 27K, Phaser über R392 47K, Rückkopplung R395 18K ∥ 47P → Ausgang −(0,667 · trocken + 0,383 · Phaser).
-  Kerbtiefe theoretisch 20·log10(0,667 − 0,383) − 20·log10(0,667 + 0,383) ≈ −11 dB unter dem Durchlass.
+- Nassweg: Puffer der vierten Stufe → C174 10 µ → TR7 2SC3330 Emitterfolger (Basisteiler 100K/100K, Emitter R410 4,7K) → C176 10 µ → 47K (gelesen „R430“?).
+- Mischung IC18A: trocken (N1) über 27K (gelesen „R429“?), nass über 47K, Rückkopplung 18K ∥ C195 47P → Ausgang −(0,667 · X1 + 0,383 · nass).
+  Mit der Mitkopplung: Kerben bei 0,414 und 2,414 × Allpass-Frequenz (etwa −9,5 und −10,9 dB), breites Band etwa +9 dB über dem Eingang.
+- PHASER an/aus: IC48 BU4053 Teil Z wählt zwischen Blockeingang (0Z, aus) und IC18A-Ausgang (1Z, an, über W11); Z-COM → R351 → Distortion.
+  Der Phaser läuft immer mit; beim Einschalten springt der Pegel im breiten Band um etwa +9 dB, die Polarität kehrt sich um. Steuerung von der CPU („IC48 C“).
+- Steuerstrom: nicht über W11, sondern auf der Phaser-Platine: IC42 BU4051 (X6) → Halteglied 0,1 µ → IC21B (R293 10K ∥ 0,01 µ, R401 4,7K; etwa ×3,13, Tiefpass 1,6 kHz)
+  → IC21A (R292 10K, Rückkopplung R336 „1,2K oder 12K“, (+) an Teiler R256 47K / 10K) → R391 22K → gemeinsame Leitung mit C178 10 µ und C301 0,1 µ
+  → Iabc-Eingänge aller acht OTAs ohne eigene Vorwiderstände. Mit R336 = 12K grob 340 Hz … 2 kHz Allpass-Frequenz (geschätzt, im Modell übernommen).
+- Rechter Kanal (untere Zeile, IC17, IC37, IC39, IC18B) gleich aufgebaut: R439 27K, R431 47K, R396 18K, C196 47p.
 
 ## Distortion (Seite 1 oben rechts, je Kanal)
-- IC19A NJM4558: R351 4,7K Eingang, R342 100K (?) ∥ C297 (?) 47P Rückkopplung → Verstärkung −21,3 (die Nummer C297 steht auch am Phaser-Hochpass; eine der beiden Lesungen ist falsch).
-- C279 10 µF → R432 2,2K → Knoten mit D11/D13 1SS133 gegensinnig nach Masse und C307 0,015 µF.
+- IC19A NJM4558: R351 4,7K Eingang (vom Phaser-Umschalter IC48 Z-COM), Rückkopplung „R342“ ∥ 47P: der Widerstand liest sich in beiden Kanälen „10?K“ (100K am
+  wahrscheinlichsten, 150K oder 180K nicht auszuschließen), der Kondensator ist sicher 47P, seine Nummer „C29?“ unlesbar (nicht C297) → Verstärkung etwa −21,3.
+  Bezeichner doppelt im Plan gelesen: R342 auch an TR4, C279 auch als 180p in VCF4 – Lesefehler in einer der Stellen.
+- C279 10 µF (gepolt) → R432 2,2K → Knoten mit D11/D13 1SS133 gegensinnig nach Masse und C307 0,015 µF. Der Kondensator bildet mit 2,2K + 22K einen Hochpass
+  bei 0,66 Hz, bei leitenden Dioden bei 7,2 Hz; ein Gleichanteil verschiebt die Dioden (im Modell nachgebildet).
+- Am VCA-Eingang R316/R317 470 + 560P (?) (nicht nachgebildet). Der VCA-Ausgang geht über den Umschalter IC46 BU4053 (mit R397/R398 22K): Weg „aus“ mit −1.
 - R438 22K → IC35D (VCA, Steuerung LEV/DIS = DISTORTION OUTPUT) → IC20A Strom-Spannungs-Wandler (R399 22K ∥ C199 47P).
 - IC20A → R314 1K → Stummschalt-Transistoren TR3/TR4 (2SC3330, R341/R342 470) gegen Masse → zur Bedienplatine (EQ).
 
@@ -143,21 +159,35 @@ die CPU (Anzeige 000–127 im Testmodus) und setzt sie über DAC und Schalter um
 - Invertierender Baxandall IC1B (links) / IC1A (rechts), NJM4558M: C7 10 µF Eingang; R1 3,3k zum oberen Ende des BASS-Potis VR3 (10K B),
   C1 0,1 µF oberes Ende ↔ Schleifer, C3 0,1 µF unteres Ende ↔ Schleifer, R3 3,3k vom unteren Ende zum Ausgang; Schleifer → R4 1,8k → (−).
   TREBLE VR4 (10K B) mit den Enden an Eingang (hinter C7) und Ausgang, Schleifer → C21 8,2 nF → (−); (+) an AGND (mit den Gehäuseanschlüssen 7/8 der Potis).
-  Davor R314 1K (Hauptplatine): Grundverstärkung −3,3k/(3,3k + 1k) = −2,3 dB.
+  Davor R314 1K (Hauptplatine): in Mittelstellung −2,5 / −3,1 / −3,5 dB bei 50 Hz / 1 kHz / 10 kHz (leichte Neigung durch R314).
+  Bereiche: LOW +9,1 / −10,9 dB bei 50 Hz, HIGH +9,4 / −10,4 dB bei 10 kHz (Netzanalyse, geprüft gegen eine unabhängige Knotenanalyse).
+  Ausgangsbuchse über R378 1K mit 470P (1 kΩ Ausgangsimpedanz; nicht nachgebildet, an 10 kΩ Last −0,8 dB). Der Kopfhörerverstärker hängt an IC1, nicht an IC2.
 - C9 22 µF → MAIN VOLUME VR5 (20K A) → IC2B nicht invertierend, 1 + R18 47K / R17 8,2K = 6,73 (+16,6 dB).
 - PHONES: VR6 → IC5 NJM4556, 1 + 56K/8,2K, R45 82 Ω (nicht nachgebildet).
 
 ## Polzahl (Firmware, aus Anleitung und Zellenbelegung; Umschalter IC49/IC50 BU4052 nicht nachgezogen)
 - Mono 2 Pole = VCF1, 4 Pole = VCF1–VCF2, 8 Pole = VCF1–VCF4 (Stereokanal dann ohne Filter).
 - Stereo 2 Pole: links VCF3, rechts VCF4; 4 Pole: links VCF3–VCF1, rechts VCF4–VCF2 (Monokanal dann ohne Filter).
-- Filtertyp: Abgriff LP (IC11B), HP (IC9B), BP (IC11A) oder Kerbe (IC9A, invertiert); MIDI CC78: LP = 0, Notch = 1, HP = 2, BP = 3.
+- Filtertyp: Abgriff LP (IC11B), HP (IC9B), BP (IC11A) oder Kerbe (IC9A, invertiert); MIDI CC78/79: LP = 0, Notch = 1, HP = 2, BP = 3.
+- Mono 8 Pole und Stereo 4 Pole schließen sich aus (Vintage Synth Explorer; die Anleitung sagt dazu nichts).
 
 ## Nachbildung (engine/src/mfc42_core.hpp) und Schätzungen
 - Filterzelle als Zustandsmodell (BP, LP und die Ströme der drei VCAs), je Steuertakt exakt diskretisiert (Matrixexponential, Eingang linear zwischen den Abtastwerten);
   geprüft gegen ein Netz aus den obigen Werten (engine/tests/mfc42test.cpp).
 - Geschätzt: Kennlinien der Firmware (CUTOFF 20 Hz … 20 kHz logarithmisch; RESONANCE bis −76 dB am Resonanz-VCA, quadratisch; LEVEL/PAN/DISTORTION OUTPUT
-  Verstärkung = Weg²; LFO 0,05 … 20 Hz; Hüllkurve 2 ms … 5 s; Phaser 0,05 … 10 Hz, 180 Hz mit bis zu 5 Oktaven Hub; Steuertakt 1 kHz),
+  Verstärkung = Weg²; LFO 0,05 … 20 Hz; Hüllkurve 2 ms … 5 s (angezeigt als Dauer: Decay bis 0,1 %, Release bis 0,01 %); Phaser 0,05 … 10 Hz,
+  340 Hz mit bis zu 2,6 Oktaven Hub (aus dem Steuerweg im Scan grob abgeschätzt); Steuertakt 1 kHz),
   Laufzeit der Operationsverstärker (Tiefpass 1 MHz je Integratorzweig; bestimmt die Schwelle der Selbstoszillation), Ausgangsgrenze ±7,5 V,
   Dioden wie 1N4148 (Is 2,52 nA, n 1,752), MAIN-Kennlinie „A“ mit 15 % in der Mitte, 0 dBFS = +16 dBu an den Buchsen.
 - Aus dem Datenblatt: SSM2164 −33 mV/dB, Rauschen −94 dBu (20 kHz, 0 dB).
+- Firmware-Verhalten im Modell (aus der Bedienungsanleitung, soweit dort beschrieben):
+  - Hüllkurve ADSR. TRIGGER ist ein Tor: gedrückt → Attack, Decay, Sustain; losgelassen → Release, auch mitten im Attack oder Decay. TRIGGER schaltet LFO/ENVELOPE ab
+    („the control is cancelled“); die Hüllkurve wirkt dann über DEPTH auf CUTOFF/RES. Neuer Auslöser startet bei null („resets the previous one“).
+  - ENVELOPE (zyklisch): je BEAT-Takt ein Auslöser, Sustain 0, Attack und Decay laufen ganz durch.
+  - LFO unipolar 0 … 1, DEPTH 0 … 127 mit 64 = keine Modulation; L-R PHASE versetzt den rechten Stereozweig um bis zu 180° (auch die Zufallswelle).
+  - Zufallswelle: ein Wert je Umlauf, aus der Nummer des Umlaufs (wiederholbar; bei Host-Takt an die Songposition gebunden).
+  - WAVE-Reihenfolge im Plugin Dreieck, Rechteck, Säge, Zufall; am Gerät CC83: Dreieck 0, Säge 1, Rechteck 2, Zufall 3.
+  - Host-Takt: Tempo auf 30 … 300 BPM begrenzt; ohne Tempo vom Host gilt das zuletzt empfangene. Die LFO-Phase folgt der Songposition (Abweichung: am Gerät
+    synchronisiert MIDI-Clock laut einem Nutzerbericht nur die Rate).
+- Bewusste Abweichungen: PHASER und DISTORTION blenden über 5 ms um (am Gerät harte Analogschalter mit Knacken); der Phaser wird nur gerechnet, solange er an ist.
 - Messungen nach MESSPLAN.md ersetzen die Schätzungen.

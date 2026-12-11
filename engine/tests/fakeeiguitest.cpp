@@ -1,7 +1,7 @@
 // GUI-Test (FakeEi MFC42): Plugin laden, Fenster in ein Elternfenster einbetten (Xvfb), Audio rechnen, Mausereignisse senden, Bild speichern.
 //   fakeeiguitest FakeEi_MFC42.clap bild.png
 // Prüft: CUTOFF ziehen (ganze Werte 0 … 127), Doppelklick, Mausrad auf RESONANCE, Poltasten (nochmals drücken = aus; Mono 8 und Stereo 4 lösen einander ab),
-// Typtasten, LFO/ENV, WAVE, CLOCK, TAP (Tempo aus dem Abstand), BEAT, TRIGGER (gehalten), INPUT ROUTING, LEVEL, OUTPUT. Rückgabe 1 bei Abweichung.
+// Typtasten, LFO/ENV, WAVE, CLOCK, TAP (Tempo aus dem Abstand), BEAT, TRIGGER (gehalten), INPUT ROUTING, LEVEL, OUTPUT, QUALITY. Rückgabe 1 bei Abweichung.
 #include "clap-1.2.2/include/clap/clap.h"
 #include <X11/Xlib.h>
 #include <cairo/cairo.h>
@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
   auto pv = [&](int id) { for (int i = 0; i < 3; i++) { usleep(10000); tick(); } double v; params->get_value(p, id, &v); return v; };
   int bad = 0; auto chk = [&](const char *what, double got, double want, double tol = 1e-6) { bool ok = std::fabs(got - want) <= tol; if (!ok) bad++; printf("%-46s %g (Soll %g)%s\n", what, got, want, ok ? "" : "   ABWEICHUNG"); };
   // Parameter (fakeeiparams.hpp): 0 Mono cutoff, 1 Mono res, 4 Mono poles, 5 Mono type, 9 Stereo poles, 10 Stereo type, 13 Modulation, 14 Wave, 25 Trigger,
-  // 26 Clock, 27 Tempo, 28 Beat, 40 Routing, 41 LEVEL, 42 OUTPUT. Lage: engine/gen/fakeeigeo_gen.h
+  // 26 Clock, 27 Tempo, 28 Beat, 40 Routing, 41 LEVEL, 42 OUTPUT, 43 Quality. Lage: engine/gen/fakeeigeo_gen.h
   const int Y1 = 112, Y2 = 222, Y3 = 294;
   send(ButtonPress, kx(250), kx(Y1), 1); for (int i = 1; i <= 10; i++) { send(MotionNotify, kx(250), kx(Y1) - i * 6, 0); tick(); } send(ButtonRelease, kx(250), kx(Y1) - 60, 1); tick();
   { double t = pv(0); bool ok = t > 96 && t == std::round(t); if (!ok) bad++; printf("Mono CUTOFF hoch gezogen: %g (Soll ganze Zahl > 96)%s\n", t, ok ? "" : "   ABWEICHUNG"); }
@@ -72,10 +72,12 @@ int main(int argc, char **argv) {
   click(kx(1100), kx(Y3)); chk("CLOCK: Host → Rate", pv(26), 0);
   click(kx(1040), kx(Y3)); click(kx(1040), kx(Y3)); chk("TAP zweimal (1 s Abstand): 60 BPM", pv(27), 60); chk("TAP schaltet auf Tempo", pv(26), 1);
   click(kx(1390), kx(Y3)); chk("BEAT 1/16", pv(28), 5);
-  send(ButtonPress, kx(1452), kx(Y2), 1); tick(); chk("TRIGGER gehalten", pv(25), 1); send(ButtonRelease, kx(1452), kx(Y2), 1); tick(); chk("TRIGGER losgelassen", pv(25), 0);
+  click(kx(1128), kx(Y2)); chk("LFO vor TRIGGER", pv(13), 1);
+  send(ButtonPress, kx(1452), kx(Y2), 1); tick(); chk("TRIGGER gehalten", pv(25), 1); chk("TRIGGER schaltet LFO/ENV ab (Anleitung)", pv(13), 0); send(ButtonRelease, kx(1452), kx(Y2), 1); tick(); chk("TRIGGER losgelassen", pv(25), 0);
   click(kx(116), kx(Y3 - 4)); chk("INPUT ROUTING: Mono", pv(40), 1); click(kx(116), kx(Y3 - 4)); click(kx(116), kx(Y3 - 4)); chk("INPUT ROUTING: zurück auf Stereo", pv(40), 0);
   send(ButtonPress, ux(900), uy(62), 1); for (int i = 1; i <= 5; i++) { send(MotionNotify, ux(900), uy(62) - i * 6, 0); tick(); } send(ButtonRelease, ux(900), uy(32), 1); tick(); { double l = pv(41); bool ok = l > 16; if (!ok) bad++; printf("LEVEL hoch: %g (Soll > 16)%s\n", l, ok ? "" : "   ABWEICHUNG"); }
   send(ButtonPress, ux(1100), uy(62), 1); for (int i = 1; i <= 5; i++) { send(MotionNotify, ux(1100), uy(62) - i * 6, 0); tick(); } send(ButtonRelease, ux(1100), uy(32), 1); tick(); { double o = pv(42); bool ok = o > 0; if (!ok) bad++; printf("OUTPUT hoch: %g (Soll > 0)%s\n", o, ok ? "" : "   ABWEICHUNG"); }
+  click(ux(1150), uy(134)); chk("QUALITY 4x", pv(43), 1); click(ux(1150), uy(134)); chk("QUALITY zurück auf 2x", pv(43), 0);
   click(kx(840), kx(Y2)); chk("Stereo Tiefpass", pv(10), 0); click(kx(1128), kx(Y2)); click(kx(1560), kx(Y2));
   audio(80); printf("Ausgang Spitze: %.3f\n", outPk); if (!(outPk > 0.01 && outPk < 5)) bad++;
   send(MotionNotify, kx(250), kx(112), 0); for (int i = 0; i < 6; i++) tick(); usleep(200000);

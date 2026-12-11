@@ -5,11 +5,11 @@ const NS = 'http://www.w3.org/2000/svg';
 // k: 0 Zahl/Wahl, 1 Firmware-Regler 0 … 127, 2 Poti 0 … 10
 const PD = __PD__;
 const P = {}; ['MCUT','MRES','MLEV','PAN','MPOLE','MTYPE','SCUT','SRES','SLEV','SPOLE','STYPE','LINK','INV','MODE','WAVE','DEST','TCUT','TRES','DEPTH','RATE','LRPH','ATT','DEC','SUS','REL','TRIG',
-  'CLK','TEMPO','BEAT','TRIP','PHON','PHSPD','PHDEP','DISON','DISOUT','MINP','SINP','HIGH','LOW','MAIN','ROUTE','LEVEL','OUT'].forEach((k, i) => P[k] = i);
+  'CLK','TEMPO','BEAT','TRIP','PHON','PHSPD','PHDEP','DISON','DISOUT','MINP','SINP','HIGH','LOW','MAIN','ROUTE','LEVEL','OUT','QUAL'].forEach((k, i) => P[k] = i);
 const NPAR = PD.length;
 const DEF = PD.map(p => p.d); DEF[P.CLK] = 1;   // ohne Host: Takt aus TEMPO (BPM), Grundstellung 120
 const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
-function vclean(a) { a = Array.isArray(a) ? a : []; return PD.map((p, i) => { let v = +a[i]; if (!Number.isFinite(v)) v = DEF[i]; v = Math.max(p.lo, Math.min(p.hi, v));
+function vclean(a) { a = Array.isArray(a) ? a : []; return PD.map((p, i) => { let v = typeof a[i] === 'number' ? a[i] : typeof a[i] === 'string' && a[i].trim() !== '' ? +a[i] : NaN; if (!Number.isFinite(v)) v = DEF[i]; v = Math.max(p.lo, Math.min(p.hi, v));
   if (p.names || p.k === 1) v = Math.round(v); else if (p.k === 2) v = Math.round(v * 20) / 20; else if (i === P.TEMPO) v = Math.round(v * 10) / 10; else v = Math.round(v);
   if (i === P.CLK && v === 2) v = 1; if (i === P.TRIG) v = 0; return v; }); }
 // bis 1.0 hieß die Seite „Kaskade 42“: deren Einstellung und Voreinstellungen übernehmen, solange unter dem neuen Namen noch nichts gespeichert ist
@@ -22,6 +22,8 @@ const fmt = (x, d = 1) => (x >= 0 ? '+' : '−') + dec(Math.abs(x), d);
 const fmtHz = f => f >= 1000 ? dec(f / 1000, f >= 10000 ? 1 : 2).replace(/,?0+$/, '') + ' kHz' : Math.round(f) + ' Hz';
 const fOf = v => 20 * Math.pow(1000, v / 127);   // geschätzte Kennlinie CUTOFF (mfc::Fw)
 const tOf = v => 0.002 * Math.pow(2500, v / 127);   // A/D/R (geschätzt)
+// Pegel-VCA (SSM2164, −33 mV/dB, 12-Bit-DAC bis 2,5 V) bei Reglerweg v/127, Verstärkung = Weg² (wie mfc::Law::cvLev); null = praktisch aus
+const levDb = v => { const g = (v / 127) * (v / 127); if (g <= 0) return null; const st = 2.5 / 4096, cv = Math.min(2.5, Math.round(-20 * 0.033 * Math.log10(g) / st) * st), db = -cv / 0.033; return db < -60 ? null : db; };
 const live = { tempo: 120, mod: 0, phase: 0, rate: 1, pk: [0, 0] };
 window.FEQ = { current: () => S.v.slice(), snapshot: () => cmp ? cmp.slice() : null, onChange: null, peaks: null };
 
@@ -33,6 +35,8 @@ function plotCurve(v, ch) {   // dB je Frequenz: Kanal 0 Mono, 1 Stereo (mit EQ)
   const x = PX.x; if (!x) return null; x.fe_defaults(); new Float64Array(x.memory.buffer, x.fe_target_buffer(), 64).set(v);
   new Float64Array(x.memory.buffer, x.fe_freq_buffer(), NP).set(FREQS); x.fe_plot(NP, ch);
   return Array.from(new Float64Array(x.memory.buffer, x.fe_resp_buffer(), NP)); }
+// schwingen die Kanäle ohne Modulation von selbst? [Mono, Stereo]; null solange der Kern lädt
+function oscOf(v) { const x = PX.x; if (!x) return null; x.fe_defaults(); new Float64Array(x.memory.buffer, x.fe_target_buffer(), 64).set(v); return [x.fe_osc(0) === 1, x.fe_osc(1) === 1]; }
 setTimeout(async () => { try { const r = await WebAssembly.instantiate(wasmBin(), { wasi_snapshot_preview1: { fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0, proc_exit: () => {} } });
   const x = r.instance.exports; if (x._initialize) x._initialize(); PX.x = x; $('plotstatus').textContent = ''; render(); }
   catch (e) { $('plotstatus').textContent = 'Der Rechenkern (WebAssembly) lässt sich in diesem Browser nicht laden.'; } }, 30);
@@ -87,11 +91,11 @@ function render() {
   }
   hoverLine = el('line', {x1:0, x2:0, y1:T, y2:Ht - B, stroke:'var(--ink)', 'stroke-width':1, visibility:'hidden'});
   const ro = $('readout'); ro.textContent = '';
-  if (curC) { const m = effM(v), s = effS(v);
-    ro.insertAdjacentHTML('beforeend', `<div class="ro wide"><div class="f">Monokanal</div><div class="v">${m ? PN[m] + ' ' + TN[v[P.MTYPE]] + ', ' + fmtHz(fOf(v[P.MCUT])) : (v[P.MPOLE] ? 'gesperrt (Stereo 4 Pole)' : 'Filter aus')}</div></div>`);
-    ro.insertAdjacentHTML('beforeend', `<div class="ro wide"><div class="f">Stereokanal</div><div class="v">${s ? PN[s] + ' ' + TN[v[P.STYPE]] + ', ' + fmtHz(fOf(stCut(v))) : (v[P.SPOLE] ? 'gesperrt (Mono 8 Pole)' : 'Filter aus')}</div></div>`);
+  if (curC) { const m = effM(v), s = effS(v), osc = oscOf(v) || [false, false], so = ' – <b>schwingt von selbst</b> (die Kurve zeigt nur eine endliche Spitze)';
+    ro.insertAdjacentHTML('beforeend', `<div class="ro wide"><div class="f">Monokanal</div><div class="v">${m ? PN[m] + ' ' + TN[v[P.MTYPE]] + ', ' + fmtHz(fOf(v[P.MCUT])) + (osc[0] ? so : '') : (v[P.MPOLE] ? 'gesperrt (Stereo 4 Pole)' : 'Filter aus')}</div></div>`);
+    ro.insertAdjacentHTML('beforeend', `<div class="ro wide"><div class="f">Stereokanal</div><div class="v">${s ? PN[s] + ' ' + TN[v[P.STYPE]] + ', ' + fmtHz(fOf(stCut(v))) + (osc[1] ? so : '') : (v[P.SPOLE] ? 'gesperrt (Mono 8 Pole)' : 'Filter aus')}</div></div>`);
     let mx = -999; for (const d of curC) mx = Math.max(mx, d); ro.insertAdjacentHTML('beforeend', `<div class="ro"><div class="f">Größte Anhebung</div><div class="v">${fmt(mx)} dB</div></div>`); }
-  $('lgCmp').hidden = !cmp; $('unsnap').disabled = !cmp; $('alevel').value = String(v[P.LEVEL]);
+  $('lgCmp').hidden = !cmp; $('unsnap').disabled = !cmp; $('alevel').value = String(v[P.LEVEL]); $('aqual').value = String(v[P.QUAL]);
   $('lgRef').textContent = v[P.ROUTE] === 2 ? 'Monokanal (bei „beide Kanäle“)' : 'Filter aus (nur EQ)';
   save();
   if (window.FEQ.onChange) window.FEQ.onChange();
@@ -129,8 +133,9 @@ const kstep = (k, dir, big) => { const p = PD[KP[k]]; return kval(k) + dir * (p.
 function fval(k) { const i = KP[k], v = S.v[i];
   switch (k) { case 'mcut': case 'scut': return `${v} (etwa ${fmtHz(fOf(v))}, geschätzt)`; case 'pan': return v === 64 ? '64 (Mitte)' : `${v} (${v < 64 ? 'links' : 'rechts'})`;
     case 'depth': return `${v} (${v === 64 ? 'keine Modulation' : fmt(v - 64, 0)})`; case 'lrph': return `${v} (${Math.round(v * 180 / 127)}°)`;
-    case 'rate': return `${v} (${dec(0.05 * Math.pow(400, v / 127), 2)} Hz bei freiem Takt)`; case 'att': case 'dec': case 'rel': { const t = tOf(v); return `${v} (${t < 1 ? Math.round(t * 1000) + ' ms' : dec(t, 2) + ' s'})`; }
-    case 'phspd': return `${v} (${dec(0.05 * Math.pow(200, v / 127), 2)} Hz)`;
+    case 'rate': return `${v} (${dec(0.05 * Math.pow(400, v / 127), 2)} Hz bei freiem Takt, geschätzt)`; case 'att': case 'dec': case 'rel': { const t = tOf(v); return `${v} (${t < 1 ? Math.round(t * 1000) + ' ms' : dec(t, 2) + ' s'})`; }
+    case 'phspd': return `${v} (${dec(0.05 * Math.pow(200, v / 127), 2)} Hz, geschätzt)`;
+    case 'disout': case 'mlev': case 'slev': { const g = levDb(v); return g === null ? `${v} (aus)` : `${v} (${fmt(g)} dB)`; }
     default: return PD[i].k === 2 ? dec(v, 2) : String(v); } }
 const KDEF = k => DEF[KP[k]];
 // Tasten wie im Plugin (fakeeigui.hpp): Polzahl nochmals drücken schaltet den Kanal ab; Mono 8 und Stereo 4 belegen dieselben Zellen – die zuletzt gewählte gilt
@@ -155,7 +160,7 @@ function led(k) { const v = S.v, b = x => x ? 1 : 0;
   const mt = ['mlp', 'mhp', 'mbp', 'mnt'].indexOf(k), st = ['slp', 'shp', 'sbp', 'snt'].indexOf(k), bt = ['b0', 'b1', 'b2', 'b3', 'b4', 'b5'].indexOf(k), wv = ['wtri', 'wsqr', 'wsaw', 'wrnd'].indexOf(k), rt = ['rst', 'rmono', 'rboth'].indexOf(k), ck = ['crate', 'cbpm', 'chost'].indexOf(k);
   if (mt >= 0) return b(v[P.MTYPE] === mt); if (st >= 0) return b(v[P.STYPE] === st); if (bt >= 0) return b(v[P.BEAT] === bt); if (wv >= 0) return b(v[P.WAVE] === wv); if (rt >= 0) return b(v[P.ROUTE] === rt); if (ck >= 0) return b(v[P.CLK] === ck);
   switch (k) { case 'link': return b(v[P.LINK]); case 'inv': return v[P.INV] ? (v[P.LINK] ? 1 : -1) : 0; case 'lfo': return b(v[P.MODE] === 1); case 'env': return b(v[P.MODE] === 2);
-    case 'tcut': return b(v[P.TCUT]); case 'tres': return b(v[P.TRES]); case 'trig': return b(trigHeld); case 'tap': return live.playing && tapPhase() < 0.15 ? 1 : 0;
+    case 'tcut': return b(v[P.TCUT]); case 'tres': return b(v[P.TRES]); case 'trig': return b(trigHeld); case 'tap': return live.playing && tapPhase() < Math.max(0.15, 0.07 * (S.v[P.CLK] === 0 ? live.rate : live.tempo / 60)) ? 1 : 0;
     case 'trip': return b(v[P.TRIP]); case 'phon': return b(v[P.PHON]); case 'dison': return b(v[P.DISON]); case 'dmono': return b(v[P.DEST] === 0); case 'dster': return b(v[P.DEST] === 1);
     case 'mod': return live.playing && (v[P.MODE] || live.mod > 0.001) ? Math.max(0.1, live.mod) : 0; case 'pk': return live.pk[1] >= 0.99 ? 1 : 0; default: return 0; } }
 const btnOn = k => { const l = led(k); return l > 0; };
@@ -191,9 +196,9 @@ function makeView(box, svgV, xr) {
     const dn = el('rect', {class:'fbdown', x:x0, y:y0, width:g.w, height:g.h, rx:3, fill:'#000', 'fill-opacity':'0.35'}, sg);
     el('rect', {class:'fbring', x:x0 - 3, y:y0 - 3, width:g.w + 6, height:g.h + 6, rx:5}, sg); FBTN[b].push({sg, dn});
     if (b === 'trig') { const up = () => { if (!trigHeld) return; trigHeld = false; setV(P.TRIG, 0); sg.classList.remove('an'); requestRender(); };
-      sg.addEventListener('pointerdown', e => { if (e.button > 0) return; trigHeld = true; sg.setPointerCapture(e.pointerId); setV(P.TRIG, 1); sg.classList.add('an'); requestRender(); e.preventDefault(); });
+      sg.addEventListener('pointerdown', e => { if (e.button > 0) return; trigHeld = true; sg.setPointerCapture(e.pointerId); setV(P.MODE, 0); setV(P.TRIG, 1); sg.classList.add('an'); render(); e.preventDefault(); });
       sg.addEventListener('pointerup', up); sg.addEventListener('pointercancel', up);
-      sg.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !trigHeld) { trigHeld = true; setV(P.TRIG, 1); requestRender(); e.preventDefault(); } }); sg.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') up(); });
+      sg.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !trigHeld) { trigHeld = true; setV(P.MODE, 0); setV(P.TRIG, 1); render(); e.preventDefault(); } }); sg.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') up(); });
       continue; }
     sg.addEventListener('click', () => { press(b); requestRender(); }); sg.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { press(b); requestRender(); e.preventDefault(); } }); }
   for (const l of Object.keys(LED)) { const g = LED[l]; if (!inX(g.x, xr)) continue;
@@ -239,6 +244,7 @@ window.FEQ.peaks = p => { if (!p) { live.playing = false; live.pk = [0, 0]; live
 // ---------- Leiste, Einstellungen ----------
 { const sel = $('alevel'); for (let d = 30; d >= 0; d -= 2) { const o = document.createElement('option'); o.value = String(d); o.textContent = '+' + d + ' dBu' + (d === 16 ? ' (Grundstellung)' : ''); sel.appendChild(o); }
   if (S.v[P.LEVEL] % 2) S.v[P.LEVEL] = 16; sel.value = String(S.v[P.LEVEL]); sel.onchange = e => { setV(P.LEVEL, +e.target.value); render(); }; }
+$('aqual').value = String(S.v[P.QUAL]); $('aqual').onchange = e => { setV(P.QUAL, +e.target.value); render(); };
 $('showRef').checked = S.showRef; $('showRef').onchange = e => { S.showRef = e.target.checked; render(); };
 $('pMid').onclick = () => { const lv = S.v[P.LEVEL]; S.v = vclean(DEF); S.v[P.LEVEL] = lv; render(); };
 $('pFlat').onclick = () => { S.v[P.MPOLE] = 0; S.v[P.SPOLE] = 0; S.v[P.MODE] = 0; S.v[P.PHON] = 0; S.v[P.DISON] = 0; S.v[P.HIGH] = 5; S.v[P.LOW] = 5; render(); };
@@ -246,7 +252,12 @@ $('snap').onclick = () => { cmp = S.v.slice(); render(); };
 $('unsnap').onclick = () => { cmp = null; render(); };
 // Voreinstellungen mit Namen (im Browser)
 const PKEY = 'fakeei-mfc42-presets';
-let PRESETS; try { PRESETS = JSON.parse(localStorage.getItem(PKEY) || localStorage.getItem('kaskade-42-presets') || '[]'); if (!Array.isArray(PRESETS)) PRESETS = []; PRESETS = PRESETS.filter(q => q && typeof q === 'object' && typeof q.name === 'string' && q.name.trim() && Array.isArray(q.v)); } catch (e) { PRESETS = []; }
+const pok = q => q && typeof q === 'object' && typeof q.name === 'string' && q.name.trim() && Array.isArray(q.v);
+let PRESETS; try { PRESETS = JSON.parse(localStorage.getItem(PKEY) || '[]'); if (!Array.isArray(PRESETS)) PRESETS = []; PRESETS = PRESETS.filter(pok); } catch (e) { PRESETS = []; }
+// Voreinstellungen aus der Zeit als „Kaskade 42“ einmal dazunehmen (auch wenn unter dem neuen Namen schon welche gespeichert sind); Namen, die es schon gibt, bleiben
+try { if (!localStorage.getItem('fakeei-mfc42-merged')) { const old = JSON.parse(localStorage.getItem('kaskade-42-presets') || '[]'); if (Array.isArray(old)) { const have = new Set(PRESETS.map(q => q.name));
+      for (const q of old.filter(pok)) if (!have.has(q.name)) { PRESETS.push({ name: q.name.trim().slice(0, 60), v: vclean(q.v) }); have.add(q.name); } PRESETS.sort((a, b) => a.name.localeCompare(b.name, 'de')); }
+    localStorage.setItem(PKEY, JSON.stringify(PRESETS)); localStorage.setItem('fakeei-mfc42-merged', '1'); } } catch (e) {}
 const psave = () => { try { localStorage.setItem(PKEY, JSON.stringify(PRESETS)); } catch (e) { $('pstatus').textContent = 'Speichern im Browser nicht möglich (Speicher voll oder gesperrt).'; } };
 const pstate = () => ({ v: S.v.slice() });
 function papply(q) { S.v = vclean(q.v); render(); }
@@ -266,9 +277,9 @@ $('pimp').onclick = () => $('pfile').click();
 $('pfile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   if (f.size > 5e6) { $('pstatus').textContent = 'Datei zu groß für Voreinstellungen (über 5 MB).'; return; }
   try { const j = JSON.parse(await f.text()); const list = Array.isArray(j) ? j : j && Array.isArray(j.presets) ? j.presets : null; if (!list) throw new Error('kein Voreinstellungs-Format');
-    let n = 0; const names = new Set(PRESETS.map(x => x.name)); for (const q of list.slice(0, 500)) { if (PRESETS.length >= 1000) break; if (!q || typeof q.name !== 'string' || !Array.isArray(q.v)) continue; let name = q.name.trim().slice(0, 60) || 'Import'; let k = 2; const base = name; while (names.has(name)) name = `${base} (${k++})`; names.add(name);
+    let n = 0, cut = Math.max(0, list.length - 500); const names = new Set(PRESETS.map(x => x.name)); for (const q of list.slice(0, 500)) { if (PRESETS.length >= 1000) { cut++; continue; } if (!q || typeof q.name !== 'string' || !Array.isArray(q.v)) continue; let name = q.name.trim().slice(0, 60) || 'Import'; let k = 2; const base = name.slice(0, 54); while (names.has(name)) name = `${base} (${k++})`; names.add(name);
       PRESETS.push({ name, v: vclean(q.v) }); n++; }
-    PRESETS.sort((a, b) => a.name.localeCompare(b.name, 'de')); psave(); plist(''); $('pstatus').textContent = n ? `${n} Voreinstellung${n === 1 ? '' : 'en'} importiert.` : 'Keine gültigen Voreinstellungen in der Datei.';
+    PRESETS.sort((a, b) => a.name.localeCompare(b.name, 'de')); psave(); plist(''); $('pstatus').textContent = (n ? `${n} Voreinstellung${n === 1 ? '' : 'en'} importiert.` : 'Keine gültigen Voreinstellungen in der Datei.') + (cut ? ` ${cut} nicht übernommen (höchstens 500 je Datei und 1000 insgesamt).` : '');
   } catch (err) { $('pstatus').textContent = 'Import nicht möglich: ' + (err && err.message ? err.message : 'Datei nicht lesbar.'); } };
 plist('');
 // Aussteuerung in der Leiste

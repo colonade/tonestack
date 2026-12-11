@@ -1,5 +1,5 @@
 Wien EQ (after adt-audio TM205) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.10
+Version 1.11
 
 Two formats, one engine
   Wien_EQ.clap and Wien_EQ.vst3 contain the same code and sound identical.
@@ -108,6 +108,8 @@ CPU
   silence at the input the plugin goes idle.
 
 Changes
+  1.11  No crash when a host passes an input port with no channels (a pathological case);
+       sound unchanged.
   1.10  Typing a gain in dB, a frequency in Hz or kHz or a Q value ("Q
         0.70") now sets the knob accordingly; until 1.9 the number was taken
         as the knob position. Values typed into the host in its units are

@@ -1,5 +1,5 @@
 AmpFett 76 (after UREI 1176LN) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.8
+Version 1.9
 
 Two formats, one engine
   AmpFett_76.clap and AmpFett_76.vst3 contain the same code and sound
@@ -128,6 +128,8 @@ CPU and latency
   goes idle.
 
 Changes
+  1.9  No crash when a host passes an input port with no channels (a pathological case);
+       sound unchanged.
   1.8  Values typed into the host in its units are read back correctly, and
        the values derived in the parameter text (dBu, Hz, decay at other
        frequencies) are computed from the shown value. After loading a

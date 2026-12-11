@@ -61,14 +61,45 @@ static void testTime() { std::printf("[zeit] Sinus durch die diskretisierte Zell
   std::printf("  größte Abweichung 96 kHz %.4f dB, 192 kHz %.4f dB (Verhältnis %.2f, erwartet etwa 4)\n", w1, w2, w1 / w2);
   chk(w1 < 0.3, "Diskretisierung ungenau"); chk(w1 / w2 > 3.5 && w1 / w2 < 4.5, "Fehler fällt nicht mit T²"); }
 
-static void testOsc() { std::printf("[oszill] nur Rauschen am Eingang, 2 Pole LP, Mono; Spitze nach 1 s\n");
+static void testOsc() { std::printf("[oszill] nur Rauschen am Eingang, 2 Pole LP, Mono; Spitze nach 1 s (* = Zelle instabil, Unit::osc)\n");
   for (double cut : {0.3, 0.6, 0.85}) { std::printf("  CUTOFF %.2f:", cut);
     for (double res : {0.5, 0.8, 0.9, 0.95, 1.0}) { Setting s; s.mpole = 1; s.spole = 0; s.route = 1; s.mcut = cut; s.mres = res; Unit u; u.init(48000, 2, Parts(), s);
       std::vector<float> l(48000, 0.f), r(48000, 0.f); u.process(l.data(), r.data(), 48000); double mx = 0; for (int i = 24000; i < 48000; i++) mx = std::max(mx, (double)std::fabs(l[i]));
-      std::printf("  RES %.2f %6.1f dBFS", res, db(mx)); if (res == 1.0 && cut > 0.5) chk(mx > 0.05, "keine Selbstoszillation bei RESONANCE 127"); if (res == 0.5) chk(mx < 1e-3, "Schwingen schon bei RESONANCE 64"); }
+      std::printf("  RES %.2f %6.1f dBFS%s", res, db(mx), u.osc ? "*" : ""); if (res == 1.0 && cut > 0.5) chk(u.osc, "keine Selbstoszillation bei RESONANCE 127"); if (res == 1.0 && cut > 0.8) chk(mx > 0.3, "Selbstoszillation zu leise");
+      if (res == 0.5) { chk(mx < 1e-3, "Schwingen schon bei RESONANCE 64"); chk(!u.osc, "instabil schon bei RESONANCE 64"); } }
     std::printf("\n"); }
   Law law; Parts p; law.p = p; std::printf("  Einsatz (Rechnung): Güte bei RES 1,0 = %.0f, Nacheilung 2·ω0·τ bei 1 kHz = %.2e, Dämpfung 1/(2Q) = %.2e\n",
     p.rv / (p.rs * law.gain(law.cvRes(1))), 2 * 1000 / p.lag_bw, p.rs * law.gain(law.cvRes(1)) / (2 * p.rv)); }
+
+// Resonanz (ab 1.3): Einsatz der Selbstoszillation (Cell::unstable) gegen den Spektralradius der diskreten Zelle, Kurve mit Polpunkt,
+// begrenzter Hochpassknoten, nicht endlicher Eingang
+static double logRho(const Cell &c) { M7 P; P.n = 5; for (int i = 0; i < 5; i++) for (int j = 0; j < 5; j++) P(i, j) = c.Phi[i * 5 + j]; double lg = 0;
+  for (int k = 0; k < 40; k++) { double nr = 0; for (double v : P.a) nr = std::max(nr, std::fabs(v)); for (auto &v : P.a) v /= nr; lg = 2 * (lg + std::log(nr)); P = mul(P, P); }
+  double nr = 0; for (double v : P.a) nr = std::max(nr, std::fabs(v)); return (lg / 2 + std::log(nr) / 2) / std::ldexp(1.0, 39); }
+static void testRes() { std::printf("[resonanz] Einsatz der Selbstoszillation: Formel (Hurwitz) gegen Spektralradius der diskreten Zelle, 96 kHz\n");
+  Parts p; Law law; law.p = p; int bad = 0, n = 0;
+  for (int cut = 0; cut <= 127; cut += 9) { int onset = -1;
+    for (int res = 0; res <= 127; res++) { const double g = law.gain(law.cvCut(cut / 127.0)), gq = law.gain(law.cvRes(res / 127.0)); Cell c; c.design(p, g, gq, 1 / 96000.0);
+      const double lr = logRho(c); const bool u = Cell::unstable(p, g, gq); n++; if (std::fabs(lr) > 1e-12 && u != (lr > 0)) { bad++; std::printf("  CUTOFF %d RES %d: Formel %d, Spektralradius %.3e\n", cut, res, u, lr); }
+      if (u && onset < 0) onset = res; }
+    std::printf("  CUTOFF %3d (%5.0f Hz): schwingt ab RES %s\n", cut, Cell::poleHz(p, law.gain(law.cvCut(cut / 127.0))), onset < 0 ? "nie" : std::to_string(onset).c_str()); }
+  std::printf("  %d Einstellungen, %d Widersprüche\n", n, bad); chk(bad == 0, "Einsatz der Selbstoszillation: Formel widerspricht der Zelle");
+  // Kurve: Rasterpunkt auf der Polfrequenz gegen dichte Abtastung (Spitze bei RES 96 und 120, Kerbe)
+  for (int ty : {2, 3}) for (double res : {96.0, 120.0}) { Setting st; st.mpole = 1; st.spole = 0; st.mtype = ty; st.mcut = 70 / 127.0; st.mres = res / 127.0; Fw fw;
+    double fr[160]; for (int i = 0; i < 160; i++) fr[i] = 20 * std::pow(1000.0, i / 159.0); const int k = snapPole(fr, 160, channelPole(p, fw, st, 0));
+    double grid = ty == 3 ? 1e9 : -1e9, dense = grid; for (int i = 0; i < 160; i++) { const double d = 20 * std::log10(std::abs(response(p, fw, st, 0, fr[i]))); grid = ty == 3 ? std::min(grid, d) : std::max(grid, d); }
+    for (int i = 0; i < 200000; i++) { const double d = 20 * std::log10(std::abs(response(p, fw, st, 0, 20 * std::pow(1000.0, i / 199999.0)))); dense = ty == 3 ? std::min(dense, d) : std::max(dense, d); }
+    std::printf("  %s RES %.0f: Raster mit Polpunkt %.1f dB, dicht %.1f dB (Index %d)\n", ty == 3 ? "Kerbe" : "Bandpass", res, grid, dense, k);
+    chk(ty == 3 ? grid < std::max(dense, -60.0) + 1 : grid > dense - 0.5, "Kurve verfehlt Spitze oder Kerbe"); }
+  // Hochpassknoten: 10 V Spitze bei 100 Hz in einen Hochpass mit hoher Resonanz; Spannung, die der Integrator-VCA sieht (J1·R/g)
+  { const double g = law.gain(law.cvCut(0.3)), gq = law.gain(law.cvRes(0.7)); Cell c; c.design(p, g, gq, 1 / 96000.0); double o[4], mx = 0;
+    for (int i = 0; i < 96000; i++) { c.step(10 * std::sin(2 * PI * 100 * i / 96000.0), o); mx = std::max(mx, std::fabs(c.s[2]) * p.rv / g); }
+    std::printf("  Hochpassknoten bei 10 V Eingang: höchstens %.2f V (Grenze %.1f V)\n", mx, p.vsat); chk(mx < p.vsat * 1.02, "Hochpassknoten unbegrenzt"); }
+  // nicht endlicher Eingang: danach wieder endlich
+  { Setting st; st.mpole = 2; st.spole = 2; st.route = 2; st.mres = 0.9; st.sres = 0.9; st.phon = true; st.dison = true; Unit u; u.init(48000, 2, p, st);
+    std::vector<float> a(4800), b(4800); for (int i = 0; i < 4800; i++) a[i] = b[i] = (float)(0.3 * std::sin(i * 0.05)); a[100] = NAN; b[200] = INFINITY; u.process(a.data(), b.data(), 4800);
+    for (int i = 0; i < 4800; i++) a[i] = b[i] = (float)(0.3 * std::sin(i * 0.05)); u.process(a.data(), b.data(), 4800); int nf = 0; for (int i = 0; i < 4800; i++) nf += !std::isfinite(a[i]) || !std::isfinite(b[i]);
+    std::printf("  NaN/Inf am Eingang: danach %d nicht endliche Ausgangswerte\n", nf); chk(nf == 0, "NaN/Inf bleibt in den Zuständen"); } }
 
 static void testRoute() { std::printf("[route] Zellen je Polzahl (VCF1 … VCF4 = 1 … 4)\n");
   const char *mp[4] = {"aus", "2", "4", "8"}, *sp[3] = {"aus", "2", "4"};
@@ -89,15 +120,62 @@ static void testEq() { std::printf("[eq] Baxandall (IC1) Betrag in dB bei 30 Hz 
   Eq e; e.init(p, 48000); e.set(0.8, 0.3); double mx = 0; for (int i = 0; i < 48000; i++) { double y = e.step(0.1 * std::sin(2 * PI * 100 * i / 48000.0)); if (i > 24000) mx = std::max(mx, std::fabs(y)); }
   double ref = std::abs(Eq::resp(p, 0.8, 0.3, 100)) * 0.1; std::printf("  Zeitbereich 100 Hz: %.3f dB, Kleinsignal %.3f dB\n", db(mx / 0.1), db(ref / 0.1)); chk(std::fabs(db(mx) - db(ref)) < 0.05, "EQ Zeitbereich ≠ Kleinsignal"); }
 
-static void testPhaser() { std::printf("[phaser] Kleinsignal: Hochpass, Allpässe, Mischung (Betrag in dB) bei fester Allpass-Frequenz 500 Hz\n");
-  Parts p; Phaser ph; const double fs = 96000; ph.init(p, 1 / fs); ph.setFreq(500);
-  double mn = 1e9, fmn = 0;
-  for (double f = 40; f < 12000; f *= 1.06) { ph.reset(); double mx = 0; const int N = (int)(fs * std::max(0.3, 20 / f)); const double amp = 0.003;
+// Phaser nach dem Scan: IC16A-Summierer mit Mitkopplung über IC16B, vier Allpässe, Mischung IC18A. Kleinsignal gegen die Formel
+//   A = ((s − ωa)/(s + ωa))⁴, HP = −Rf·sC/(1 + sRC), X1 = g1·U/(1 + g2·HP·A), Ausgang = −(Rf/27K + Rf/47K·A)·X1
+static void testPhaser() { std::printf("[phaser] Kleinsignal gegen die Formel (Aufbau laut Scan), Allpass-Frequenz 500 Hz, 96 kHz\n");
+  Parts p; Phaser ph; const double fs = 96000, fa = 500; ph.init(p, 1 / fs); ph.setFreq(fa); double worst = 0, nl = 0, nh = 0, mnl = 1e9, mnh = 1e9, band = 0;
+  for (double f = 60; f < 12000; f *= 1.03) { ph.reset(); double mx = 0; const int N = (int)(fs * std::max(0.4, 30 / f)); const double amp = 0.003;
     for (int i = 0; i < N; i++) { double y = ph.step(amp * std::sin(2 * PI * f * i / fs)); if (i > N / 2) mx = std::max(mx, std::fabs(y)); }
-    if (db(mx / amp) < mn) { mn = db(mx / amp); fmn = f; } }
-  // Kerben eines Phasers mit vier Allpässen gleicher Frequenz f_p: Phase 180° bei f = f_p (zwei Stufen je 90° … ) → erste Kerbe bei f_p·tan(45°) = f_p
-  const double dry = p.ph_rf / p.ph_rdry, wet = p.ph_rf / p.ph_rwet; std::printf("  Mischung trocken %.3f, Phaser %.3f → Kerbentiefe theoretisch %.1f dB; gemessen tiefste Stelle %.1f dB bei %.0f Hz\n", dry, wet, db(dry - wet), mn, fmn);
-  chk(std::fabs(fmn - 500) < 80, "Kerbe nicht bei der Allpass-Frequenz"); chk(std::fabs(mn - db(dry - wet)) < 2.5, "Kerbentiefe falsch"); }
+    typedef std::complex<double> C; const C sj(0, 2 * PI * f), wa(2 * PI * fa, 0); const C A = std::pow((sj - wa) / (sj + wa), 4);
+    const C HP = -p.ph_hf * sj * p.ph_hc / (1.0 + sj * p.ph_hr * p.ph_hc); const double g1 = 1 + p.ph_rf16a / p.ph_r470, g2 = p.ph_rf16a / p.ph_r470;
+    const C X1 = g1 / (1.0 + g2 * HP * A), out = -(p.ph_rf / p.ph_rdry + p.ph_rf / p.ph_rwet * A) * X1; const double ref = db(std::abs(out)), got = db(mx / amp);
+    worst = std::max(worst, std::fabs(got - ref)); if (f < fa && got < mnl) { mnl = got; nl = f; } if (f > fa && f < 4 * fa && got < mnh) { mnh = got; nh = f; } if (f > 8000) band = std::max(band, got); }
+  std::printf("  größte Abweichung von der Formel %.2f dB; Kerben %.0f Hz (%.1f dB) und %.0f Hz (%.1f dB), Erwartung %.0f / %.0f Hz; breites Band über 8 kHz %+.1f dB\n",
+    worst, nl, mnl, nh, mnh, fa * 0.4142, fa * 2.4142, band);
+  chk(worst < 0.5, "Phaser weicht von der Formel ab"); chk(std::fabs(nl / (fa * 0.4142) - 1) < 0.08 && std::fabs(nh / (fa * 2.4142) - 1) < 0.08, "Kerben nicht bei 0,414·f und 2,414·f");
+  chk(band > 7 && band < 11, "breites Band nicht etwa +9 dB (Mitkopplung)"); }
+
+// Prüfungen aus dem Code-Review (1.3): Distortion, Umschalten, Denormale, Firmware (DEPTH/PAN-Mitte, Hüllkurve als Tor, Zufall), Überabtastung umschalten
+static void testReview() { std::printf("[review] Distortion, Umschalten, Denormale, Firmware, Quality\n"); Parts p;
+  // Distortion: Kleinsignal (Verstärkung 4,7K/100K und 2,2K/22K-Teiler; Erwartung aus der Schaltung) und Newton gegen eine fein gerechnete Lösung
+  { Dist d; d.init(p, 1 / 96000.0); double mx = 0; for (int i = 0; i < 96000; i++) { const double y = d.step(1e-4 * std::sin(2 * PI * 1000 * i / 96000.0)) * p.ds_rv; if (i > 48000) mx = std::max(mx, std::fabs(y)); }
+    const double ref = p.ds_rf / p.ds_rin * p.ds_rv / (p.ds_rs + p.ds_rv); std::printf("  Distortion Kleinsignal %.2f dB (Schaltung %.2f dB)\n", db(mx / 1e-4), db(ref)); chk(std::fabs(db(mx / 1e-4) - db(ref)) < 0.3, "Distortion Kleinsignal");
+    // Newton gegen Bisektion derselben Knotengleichung (der Rest ist in v streng fallend): gleicher Zustand, gleiche Rechnung bis auf den Löser
+    Dist a; a.init(p, 1 / 96000.0); double worst = 0;
+    for (int i = 0; i < 9600; i++) { const double x = 0.66 * std::sin(2 * PI * 4321 * i / 96000.0) * (1 + 3 * (i % 997 == 0)); Dist r = a; const double T = r.T;
+      const double G = -p.ds_rf / p.ds_rin, al = T / (2 * p.ds_rf * p.ds_cf), y = softLim((r.y19 * (1 - al) + al * G * (x + r.xin)) / (1 + al), p.vsat), hc = T / (2 * p.ds_c279);
+      const double src = y - r.vc - hc * r.ic, Rs = p.ds_rs + hc, gC = p.ds_c / T, ieq = gC * r.d, nvt = p.ds_n * 0.02585;
+      auto res = [&](double v) { const double e = std::exp(std::min(60.0, std::fabs(v) / nvt)); return (src - v) / Rs - v / p.ds_rv - p.ds_is * (e - 1) * (v < 0 ? -1 : 1) - (gC * v - ieq); };
+      double lo = -3, hi = 3; for (int k = 0; k < 200; k++) { const double m = 0.5 * (lo + hi); if (res(m) > 0) lo = m; else hi = m; }
+      a.step(x); worst = std::max(worst, std::fabs(a.d - 0.5 * (lo + hi))); }
+    std::printf("  Distortion: Newton gegen Bisektion, größte Abweichung am Diodenknoten %.2e V (auch bei Sprüngen auf das Vierfache)\n", worst); chk(worst < 1e-6, "Distortion: Newton konvergiert nicht"); }
+  // Umschalten PHASER/DISTORTION: größter Sprung zwischen zwei Abtastwerten gegen den Lauf
+  { Setting st; st.mpole = 0; st.spole = 0; Unit u; u.init(48000, 2, p, st); std::vector<float> a(4800), b(4800); double run = 0, sw = 0;
+    auto blk = [&](double &mx) { for (int i = 0; i < 4800; i++) a[i] = b[i] = (float)(0.3 * std::sin(2 * PI * 440 * i / 48000.0)); u.process(a.data(), b.data(), 4800); for (int i = 1; i < 4800; i++) mx = std::max(mx, (double)std::fabs(a[i] - a[i - 1])); };
+    blk(run); st.phon = true; st.dison = true; u.setTarget(st); blk(sw); double run2 = 0; blk(run2); st.phon = false; st.dison = false; u.setTarget(st); blk(sw);
+    std::printf("  Umschalten PHASER+DISTORTION: größter Sprung %.3f (im Lauf %.3f / %.3f)\n", sw, run, run2); chk(sw < 1.5 * std::max(run, run2), "Klick beim Umschalten"); }
+  // Denormale: 5 s Stille mit Filtern aus, Phaser und Distortion an; kein Zustand subnormal
+  { Setting st; st.mpole = 0; st.spole = 0; st.phon = true; st.dison = true; Unit u; u.init(48000, 2, p, st); std::vector<float> a(48000, 0.f), b(48000, 0.f);
+    for (int k = 0; k < 5; k++) { std::fill(a.begin(), a.end(), 0.f); std::fill(b.begin(), b.end(), 0.f); u.process(a.data(), b.data(), 48000); }
+    int sub = 0; auto c = [&](double v) { sub += std::fpclassify(v) == FP_SUBNORMAL; }; for (int k = 0; k < 2; k++) { c(u.ph[k].hpX); c(u.ph[k].hpS); for (int i = 0; i < 4; i++) { c(u.ph[k].q[i]); c(u.ph[k].F[i]); } c(u.ds[k].d); c(u.ds[k].vc); c(u.ds[k].ic); c(u.ds[k].y19); for (double h : u.eq[k].run.h) c(h); }
+    std::printf("  nach 5 s Stille: %d subnormale Zustände\n", sub); chk(sub == 0, "Denormale in der Stille"); }
+  // DEPTH 64 und PAN 64
+  { Setting st; st.mode = 1; st.clk = 0; st.rate = 0.8; st.depth = 64 / 127.0; st.dest = 1; st.tcut = true; st.tres = true; Unit u; u.init(48000, 2, p, st); std::vector<float> a(480), b(480); double g0 = u.gCell[2], mxd = 0;
+    for (int k = 0; k < 200; k++) { u.process(a.data(), b.data(), 480); mxd = std::max(mxd, std::fabs(u.gCell[2] / g0 - 1)); }
+    std::printf("  DEPTH 64: größte Änderung der Eckfrequenz %.2e; PAN 64: L/R %.4f\n", mxd, (st.pan = 64 / 127.0, u.setTarget(st), u.firm(0), u.gPanL / u.gPanR)); chk(mxd < 1e-12, "DEPTH 64 moduliert"); chk(std::fabs(u.gPanL / u.gPanR - 1) < 1e-9, "PAN 64 nicht in der Mitte"); }
+  // Hüllkurve: TRIGGER 10 ms bei Decay 127 → nach 200 ms praktisch aus (Tor); ENVELOPE zyklisch unverändert
+  { Setting st; st.mode = 0; st.a = 0; st.d = 1; st.s = 0.5; st.r = 0; Unit u; u.init(48000, 1, p, st); std::vector<float> a(480), b(480); st.trig = true; u.setTarget(st); u.process(a.data(), b.data(), 480);
+    st.trig = false; u.setTarget(st); for (int k = 0; k < 20; k++) u.process(a.data(), b.data(), 480); std::printf("  TRIGGER 10 ms, Decay 127: Hüllkurve nach 200 ms %.4f\n", u.env); chk(u.env < 0.01, "Hüllkurve folgt dem Loslassen nicht"); }
+  // Zufall wiederholbar: zweimal gleich (init) und nach reset gleich
+  { Setting st; st.mode = 1; st.wave = 3; st.clk = 0; st.rate = 0.9; st.dest = 1; Unit u1, u2; u1.init(48000, 2, p, st); u2.init(48000, 2, p, st); std::vector<float> a(4800), b(4800), c(4800), d(4800); double diff = 0;
+    for (int k = 0; k < 10; k++) { for (int i = 0; i < 4800; i++) a[i] = b[i] = c[i] = d[i] = (float)(0.2 * std::sin(i * 0.03)); u1.process(a.data(), b.data(), 4800); u2.process(c.data(), d.data(), 4800); for (int i = 0; i < 4800; i++) diff = std::max(diff, (double)std::fabs(a[i] - c[i])); }
+    std::printf("  Zufallswelle zweimal gerechnet: Unterschied %.2e\n", diff); chk(diff == 0, "Zufall nicht wiederholbar"); }
+  // Quality: 2× → 4× → 2× ohne nicht endliche Werte, Laufzeit bleibt 64
+  { Setting st; st.mpole = 2; st.mres = 0.6; Unit u; u.init(48000, 0, p, st); std::vector<float> a(4800), b(4800); int nf = 0; double mx = 0;
+    for (int k = 0; k < 6; k++) { st.qual = (k / 2) % 2; u.setTarget(st); for (int i = 0; i < 4800; i++) a[i] = b[i] = (float)(0.3 * std::sin(i * 0.05)); u.process(a.data(), b.data(), 4800); for (int i = 0; i < 4800; i++) { nf += !std::isfinite(a[i]); mx = std::max(mx, (double)std::fabs(a[i])); } }
+    std::printf("  Quality 2×/4× umgeschaltet: %d nicht endlich, Spitze %.3f, Überabtastung jetzt %d\n", nf, mx, u.os); chk(nf == 0 && mx < 1.2, "Quality-Umschaltung");
+    Unit v; st.qual = 1; st.mpole = 0; st.spole = 0; v.init(48000, 0, p, st); std::vector<float> x(256, 0.f), y(256, 0.f); x[0] = y[0] = 0.5f; v.process(x.data(), y.data(), 256); int pk = 0; for (int i = 1; i < 256; i++) if (std::fabs(x[i]) > std::fabs(x[pk])) pk = i;
+    std::printf("  Quality 4×: Laufzeit %d (Überabtastung %d)\n", pk, v.os); chk(pk == Unit::LAT && v.os == 4, "Laufzeit bei 4× nicht 64"); } }
 
 static void testUnit(bool quick) { std::printf("[geraet] Durchgang (Filter aus), 1 kHz, −20 dBFS, MAIN 6 (Grundstellung), Rechenzeit\n");
   Setting s; s.mpole = 0; s.spole = 0; Unit u; u.init(48000, 2, Parts(), s);
@@ -156,5 +234,5 @@ static int plotOut() { mfc::Setting s = fakeei::settingOf([](int i) { return fak
   double r[2]; const double fq[2] = {1000, 20000}; for (int k = 0; k < 2; k++) r[k] = 20 * std::log10(std::abs(mfc::Eq::resp(v, s.hi, s.lo, fq[k])) / e0 * std::abs(mfc::response(v, fw, s, 1, fq[k])) + 1e-30);
   std::printf("%.4f,%.4f\n", r[0], r[1]); return 0; }
 int main(int argc, char **argv) { if (argc > 2 && std::strcmp(argv[1], "wav") == 0) return wavOut(argv[2]); if (argc > 1 && std::strcmp(argv[1], "plot") == 0) return plotOut(); const bool q = argc > 1 && std::strcmp(argv[1], "q") == 0;
-  testCell(); testIdeal(); testTime(); testRoute(); testEq(); testPhaser(); testLfo(); testOsc(); testPitch(); testRobust(); testUnit(q);
+  testCell(); testIdeal(); testTime(); testRoute(); testEq(); testPhaser(); testLfo(); testOsc(); testRes(); testPitch(); testRobust(); testReview(); testUnit(q);
   std::printf(fails ? "mfc42test: %d ABWEICHUNG(EN)\n" : "mfc42test: bestanden\n", fails); return fails ? 1 : 0; }
