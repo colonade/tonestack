@@ -1,6 +1,7 @@
 # Lintian-Ausnahmen für tonestack-plugins (ab 1.17242-1), je mit Begründung.
 # Das Paket ist nicht für das Debian-Archiv bestimmt (es kommt aus den GitHub-Releases), darum gibt es keinen ITP-Fehlerbericht zu schließen.
 tonestack-plugins: initial-upload-closes-no-bugs [usr/share/doc/tonestack-plugins/changelog.Debian.gz:1]
-# „Taht“ ist kein Wort, sondern ein zufälliges Byte-Muster im Maschinencode (ARM64, Wisent Echoreck ab 1.10); kein Text des Plugins.
-# Bis DEB 1.20263-1 stand hier ebenso „AfE Safe“; das Muster kommt seit Wisent 1.10 nicht mehr vor (eine nicht passende Ausnahme bricht Lintian ab).
-tonestack-plugins: spelling-error-in-binary Taht That [*]
+# „AfE“ (amd64) und „Taht“ (arm64) sind keine Wörter, sondern zufällige Byte-Muster im Maschinencode; kein Text der Plugins. Je Architektur eigene
+# Ausnahme (ab 1.20264-1): eine Ausnahme ohne passendes Vorkommen bei gleicher Meldung bricht Lintian ab (mismatched-override).
+tonestack-plugins [amd64]: spelling-error-in-binary AfE Safe [*]
+tonestack-plugins [arm64]: spelling-error-in-binary Taht That [*]
