@@ -37,6 +37,21 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
+## FakeEi MFC42 1.5: Grund der Verzerrung, Anzeige mit Phaser, Eingangsstufen begrenzt (2026-12-12, Web 2026-12-12-3)
+- Anlass: Bildschirmfoto und Ausgabe-WAV des Nutzers (LEVEL +24 dBu, 4×, Stereo 2 Pole BP 240 Hz, RES etwa 59, ENV auf Mono-RES, Phaser an), „verzerrt“.
+  Nachgestellt mit klavierähnlichem Signal; Verzerrungsanteil = voller Pegel gegen 1/1000 hochgerechnet (Rauschen aus): Phaser an −3 dB bei −10 dBFS
+  (+24 dBu), −21 dB bei −10 dBFS (+16 dBu); Phaser aus −67 bzw. −147 dB. Ursache: die OTA-Allpässe des Phasers (tanh, ohne Linearisierungsdioden,
+  (X + Y)/29 am Eingang). Bei +24 dBu zusätzlich Eingang 8 dB über dem Höchstpegel des Geräts (+16 dBm laut Service Manual), Hochpassknoten der
+  Zelle bei 246 % der Grenze; die Anzeige zeigte 51 % (nur Integratoren). Phaser-Rechnung gegen eine bis zur Konvergenz iterierte Schleife:
+  −52 … −93 dB (kein Rechenfehler). 1.3 und 1.4 rechnen dabei gleich (die Änderungen von 1.4 sind nicht beteiligt).
+- Scan in Originalauflösung nachgeprüft (Seite 1 von MFC-42_SCH, 1084 ppi): Pin 2/15 offen, (+) an Masse, R412/R414 27K, R343 1K, C299 3300P, R470 an (−)
+  von IC16A. R336 weiter unklar („1.2K“/„12K“).
+- Geändert: Anzeige in drei Zeilen (Eingang, Filter und Summen mit Hochpassknoten und Notch-Ausgang vor der Begrenzung; Phaser-OTAs als Anteil von Iabc,
+  X1 und Puffer als Anteil der Grenze; Ausgang), `Unit::pk[3]`, `takePeaks` liefert drei Werte (Plugin, WebAssembly `fe_peaks_buffer` mit 3, Worklet
+  hängt den dritten Wert hinten an). Eingangsstufen IC2A/B und IC3A mit der hohen Rate begrenzt (`inHi`); unter der Grenze bis auf Rundung gleich
+  (−516 dB gegen 1.4), bei +24 dBu −1 dBFS −33 dB. Test `mfc42test` [anzeige]. MESSPLAN Punkt 12 (Klirr des Phasers über dem Pegel am Original).
+- Offen: Ob das Original bei gleichem Pegel ebenso verzerrt (Besitzer: nur manchmal um 200 Hz). Messbitte an den Profi formuliert.
+
 ## Rückmeldungen eines Profis: Etlusch 1.1 echtes Stereo, FakeEi MFC42 1.4 glatte Regler (2026-12-12, DEB 1.20266-1, Web 2026-12-12-2)
 - **Etlusch** („nicht true stereo, er macht das Ausgangssignal mono“): neue Grundstellung Outputs = True stereo (Parameter 0 … 2, 2 neu). Zweiter Signalweg
   `Audio au2` (U6 bis U7 und Teiler) mit eigenen Os-Kanälen 2–4, gemeinsam Ctrl (LFO, Lampen, Fotowiderstände `ctl.ldr`). Gleicher Eingang L = R: bitgleich zu

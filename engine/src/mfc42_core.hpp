@@ -97,6 +97,8 @@ struct Cell {
     M[4 * 5 + 0] = gq / R / tau; M[4 * 5 + 4] = -1 / tau; }
   // Übergang (ab 1.4): neue Koeffizienten werden über rn Abtastwerte linear angefahren (Steuerspannung glatt statt in Stufen im Takt der Firmware)
   double tPhi[25] = {}, tGa[5] = {}, tGb[5] = {}, dPhi[25] = {}, dGa[5] = {}, dGb[5] = {}; int rn = 0;
+  // Anzeige (ab 1.5): größter Betrag an den begrenzten Knoten im letzten Schritt, vor der Begrenzung (Hochpassknoten IC9B, Notch-Ausgang IC9A)
+  double drv = 0;
   // n ≤ 1: sofort; sonst über n Abtastwerte vom augenblicklichen Stand zum neuen
   void design(const Parts &p, double g_, double gq_, double T_, int n = 0) {
     if (g_ == g && gq_ == gq && T_ == T) return; g = g_; gq = gq_; T = T_; rs = p.rs; L = p.vsat; coef(p, tPhi, tGa, tGb);
@@ -116,10 +118,12 @@ struct Cell {
     if (rn > 0) { if (--rn == 0) { std::copy(tPhi, tPhi + 25, Phi); std::copy(tGa, tGa + 5, Ga); std::copy(tGb, tGb + 5, Gb); }
       else { for (int i = 0; i < 25; i++) Phi[i] += dPhi[i]; for (int i = 0; i < 5; i++) { Ga[i] += dGa[i]; Gb[i] += dGb[i]; } } }
     // Hochpassknoten IC9B begrenzt (wie sein Ausgang): was über die Grenze ginge, wird am Eingang abgezogen – nur der Integrator J1 sieht u
-    { const double hp = u - rs * s[4] - s[1]; u += softLim(hp, L) - hp; }
+    { const double hp = u - rs * s[4] - s[1]; drv = std::fabs(hp); u += softLim(hp, L) - hp; }
     for (int i = 0; i < 5; i++) { const double *r = Phi + i * 5; n[i] = r[0] * s[0] + r[1] * s[1] + r[2] * s[2] + r[3] * s[3] + r[4] * s[4] + Ga[i] * up + Gb[i] * u; }
     up = u; n[0] = softLim(n[0], L); n[1] = softLim(n[1], L); for (int i = 0; i < 5; i++) s[i] = n[i];
-    const double hp = u - rs * s[4] - s[1]; o[0] = softLim(hp, L); o[1] = s[0]; o[2] = s[1]; o[3] = -softLim(hp + s[1], L); }   // Notch am Ausgang IC9A (invertiert)
+    // Notch am Ausgang IC9A (invertiert)
+    const double hp = u - rs * s[4] - s[1]; o[0] = softLim(hp, L); o[1] = s[0]; o[2] = s[1]; o[3] = -softLim(hp + s[1], L);
+    drv = std::max(drv, std::max(std::fabs(s[0]), std::max(std::fabs(s[1]), std::fabs(hp + s[1])))); }
   // schwingt die Zelle von selbst? Charakteristische Gleichung s²(1+sτ)² + k·ω·s + ω² = 0 mit ω = g/(R·C), k = Rs·gq/R; Hurwitz: instabil, wenn
   // k·ω·τ ≥ 2 oder 2k ≤ τ·ω·(k² + 4)
   static bool unstable(const Parts &p, double g, double gq) { const double w = g / (p.rv * p.ci), tau = 1 / (2 * PI * p.lag_bw), k = p.rs * gq / p.rv;
@@ -149,6 +153,9 @@ struct Cell {
 // X1 aus der linearisierten Schleifengleichung bestimmen und die Zustände der Allpässe linear nachführen (Fehler zweiter Ordnung).
 // Koppelkondensatoren (10 µF) vernachlässigt. PHASER aus: Analogschalter IC48 (BU4053) gibt den Blockeingang weiter (siehe Unit::runHi).
 struct Phaser {
+  // drv (ab 1.5, Anzeige): im letzten Schritt größter Ausgangsstrom eines OTA als Anteil von Iabc (1 = ganz übersteuert) bzw. Spannung an X1 und den
+  // Puffern vor der Begrenzung als Anteil der Grenze
+  double drv = 0;
   double T = 0; Parts p; double hpS = 0, hpX = 0, q[4] = {}, F[4] = {}, wPrev = 0; double iabc = 1e-5, iabcR = 1, kx = 1.0 / 29, ky = 1.0 / 29, a = 0; int iabcN = 0;
   // V− = kx·X + ky·Y (Teiler R412 von X, R414 von Y, R343 nach Masse; bei R412 = R414 = 27K: (X + Y)/29)
   void init(const Parts &p_, double T_) { p = p_; T = T_; const double den = 1 / p.ph_ra + 1 / p.ph_rb + 1 / p.ph_rg; kx = 1 / p.ph_ra / den; ky = 1 / p.ph_rb / den;
@@ -175,11 +182,11 @@ struct Phaser {
       TH[st] = th; const double sc = 1 - th * th; dq[st] = h * iabc * a * kxy * sc / (1 + h * iabc * a * ky * sc); qq[st] = z; const double yr = X[st] - z; Y[st] = softLim(yr, p.vsat);
       G *= (1 - dq[st]) * dLim(yr, p.vsat); w = Y[st]; }
     // Schleife: X1 = c + K·(w(Xg) + G·(X1 − Xg))
-    const double X1 = softLim((c + K * (w - G * Xg)) / (1 - K * G), p.vsat); double dX = X1 - Xg;
-    for (int st = 0; st < 4; st++) { const double xn = X[st] + dX, zn = qq[st] + dq[st] * dX, yn = softLim(xn - zn, p.vsat); dX = yn - Y[st];
+    const double X1r = (c + K * (w - G * Xg)) / (1 - K * G), X1 = softLim(X1r, p.vsat); double dX = X1 - Xg; double dv = std::fabs(X1r) / p.vsat;
+    for (int st = 0; st < 4; st++) { const double xn = X[st] + dX, zn = qq[st] + dq[st] * dX, yn = softLim(xn - zn, p.vsat); dX = yn - Y[st]; dv = std::max(dv, std::fabs(xn - zn) / p.vsat);
       // tanh linear nachgeführt (Fehler zweiter Ordnung, spart vier tanh je Abtastwert)
-      q[st] = zn; F[st] = iabc * (TH[st] + (1 - TH[st] * TH[st]) * a * (kxy * (xn - X[st]) - ky * (zn - qq[st]))); Y[st] = yn; }
-    w = Y[3]; wPrev = w;
+      q[st] = zn; F[st] = iabc * (TH[st] + (1 - TH[st] * TH[st]) * a * (kxy * (xn - X[st]) - ky * (zn - qq[st]))); Y[st] = yn; dv = std::max(dv, std::fabs(F[st]) / iabc); }
+    drv = dv; w = Y[3]; wPrev = w;
     // IC16B-Zustand mit dem endgültigen Ausgang
     { const double vc = (w + R * ieq) / (1 + R * gC); hpS = gC * vc - ieq; hpX = vc; }
     // gegen Denormale (WebAssembly rechnet sie langsam): winzige Zustände auf 0
@@ -305,7 +312,9 @@ struct Unit {
   uint32_t seed = 0x1234567u; double hostTempo = 0, hostBeat = 0, hostT = 0, hostLast = 0; bool hostPlay = false, hostOK = false; double tempoNow = 120, modNow = 0;
   double gCell[4] = {1, 1, 1, 1}, qCell[4] = {1, 1, 1, 1}, gMono = 1, gPanL = 0.7071, gPanR = 0.7071, gSt = 1, gDis = 1;
   double aMin = 1, aSin = 1, aMain = 0.5, eqHi = 0.5, eqLo = 0.5; int eqCnt = 0;
-  double pk[2] = {};                           // Spitzen: Filterzellen (Anteil der Grenze), Ausgang (Anteil der Grenze)
+  // Spitzen: 0 Eingangsstufen, Filterzellen und Summen (Anteil der Grenze), 1 Ausgang (Anteil der Grenze), 2 Phaser (ab 1.5: OTA-Strom als Anteil von Iabc,
+  // X1 und Puffer als Anteil der Grenze; 1 = übersteuert)
+  double pk[3] = {};
   // eine benutzte Zelle schwingt von selbst (Cell::unstable); das Plugin schläft dann nicht ein, auch wenn das Anschwingen sehr langsam ist
   bool osc = false;
   // Zellen, die im letzten Takt benutzt waren
@@ -408,7 +417,8 @@ struct Unit {
     double l = xl, r = xr; for (int i = 0; i < R.nl; i++) { cell[R.l[i]].step(l + nz * gauss(), o); l = o[ks]; }
     for (int i = 0; i < R.nr; i++) { cell[R.rr[i]].step(r + nz * gauss(), o); r = o[ks]; }
     // Aussteuerung nur der benutzten Zellen (eine abgeschaltete behält ihren letzten Zustand)
-    auto pkc = [&](int i) { pk[0] = std::max(pk[0], std::max(std::fabs(cell[i].s[0]), std::fabs(cell[i].s[1])) / p.vsat); };
+    // ab 1.5 mit Hochpassknoten und Notch-Ausgang vor der Begrenzung (vorher nur die Integratoren: eine Übersteuerung am Hochpassknoten blieb unsichtbar)
+    auto pkc = [&](int i) { pk[0] = std::max(pk[0], cell[i].drv / p.vsat); };
     for (int i = 0; i < R.nm; i++) pkc(R.m[i]); for (int i = 0; i < R.nl; i++) pkc(R.l[i]); for (int i = 0; i < R.nr; i++) pkc(R.rr[i]);
     // Mono: IC34A → IC13B (invertierend), IC34B/C → IC14A/B (invertierend); Stereo: IC35A/B → IC14A/B (invertierend)
     const double mm0 = m * gMono, mm = -softLim(mm0, p.vsat), sl0 = mm * gPanL + l * gSt, sr0 = mm * gPanR + r * gSt;
@@ -421,6 +431,7 @@ struct Unit {
     const double xst = 1 / (0.005 * fs);
     if (s.phon || phMix > 0) { phMix = s.phon ? std::min(1.0, phMix + xst) : std::max(0.0, phMix - xst);
       const double a = softLim(ph[0].step(sl), p.vsat), b = softLim(ph[1].step(sr), p.vsat); sl += (a - sl) * phMix; sr += (b - sr) * phMix;
+      pk[2] = std::max(pk[2], std::max(ph[0].drv, ph[1].drv));
       if (phMix == 0) { ph[0].reset(); ph[1].reset(); } }
     // DISTORTION: Stufe, VCA (OUTPUT), IC20 (22K, invertierend); aus: Durchgang über IC20 (Verstärkung −1; Umschalter IC46 BU4053, Weg aus dem Scan, Lesung unsicher)
     double dl = -sl, dr = -sr;
@@ -452,11 +463,16 @@ struct Unit {
       const double gi = taper(aSin, p.logm), gm = taper(aMin, p.logm);
       // ±1e−15 V im Wechsel (−300 dB): hält alle Zustände aus dem Bereich der Denormale (WebAssembly rechnet sie sehr langsam)
       adn = -adn;
-      double xl = adn, xr = adn, xm = adn; if (s.route != 1) { xl -= L * gi; xr -= Rr * gi; } if (s.route != 0) xm += 0.5 * (L + Rr) * gm;
+      // Ausgänge der Eingangsstufen vor der Begrenzung: IC2A/B invertierend, IC3A (Mono, hier aus (L+R)/2) Folger
+      const double ul = s.route != 1 ? -L : 0, ur = s.route != 1 ? -Rr : 0, um = s.route != 0 ? 0.5 * (L + Rr) : 0;
+      // ab 1.5 mit der hohen Rate begrenzt wie die Operationsverstärker (vorher unbegrenzt: über +16 dBu bekam die Zelle mehr als die Grenze), dann INPUT-Poti
+      auto inHi = [&](double a, double b, double m, double &xl, double &xr, double &xm) {
+        pk[0] = std::max(pk[0], std::max(std::fabs(a), std::max(std::fabs(b), std::fabs(m))) / p.vsat);
+        xl = adn + softLim(a, p.vsat) * gi; xr = adn + softLim(b, p.vsat) * gi; xm = adn + softLim(m, p.vsat) * gm; };
       double yl = 0, yr = 0; Os &ov = *ovp;
-      if (os == 1) { runHi(xl, xr, xm, yl, yr); yl = ov.delay(0, yl); yr = ov.delay(1, yr); }
-      else { ov.push(0, xl); ov.push(1, xr); ov.push(2, xm);
-        for (int q = 0; q < os; q++) { double a, b; runHi(ov.up(0, q), ov.up(1, q), ov.up(2, q), a, b); ov.put(0, a); ov.put(1, b); if (q == 0) { yl = ov.down(0); yr = ov.down(1); } } }
+      if (os == 1) { double xl, xr, xm; inHi(ul, ur, um, xl, xr, xm); runHi(xl, xr, xm, yl, yr); yl = ov.delay(0, yl); yr = ov.delay(1, yr); }
+      else { ov.push(0, ul); ov.push(1, ur); ov.push(2, um);
+        for (int q = 0; q < os; q++) { double a, b, xl, xr, xm; inHi(ov.up(0, q), ov.up(1, q), ov.up(2, q), xl, xr, xm); runHi(xl, xr, xm, a, b); ov.put(0, a); ov.put(1, b); if (q == 0) { yl = ov.down(0); yr = ov.down(1); } } }
       // Notbremse: sollte trotzdem etwas nicht Endliches entstehen, alle Zustände leeren
       if (!std::isfinite(yl) || !std::isfinite(yr)) { reset(); yl = yr = 0; }
       // MAIN VOLUME, IC2 (nicht invertierend)
@@ -464,7 +480,7 @@ struct Unit {
       const double ol = softLim(yl * go, p.vsat), orr = softLim(yr * go, p.vsat);
       pk[1] = std::max(pk[1], std::max(std::fabs(yl * go), std::fabs(yr * go)) / p.vsat);
       l[i] = (float)(ol / vin); r[i] = (float)(orr / vin); } }
-  void takePeaks(double *o) { o[0] = pk[0]; o[1] = pk[1]; pk[0] = pk[1] = 0; }
+  void takePeaks(double *o) { o[0] = pk[0]; o[1] = pk[1]; o[2] = pk[2]; pk[0] = pk[1] = pk[2] = 0; }
 };
 // Kanal (0 Mono, 1 Stereo L) ohne Modulation: Polfrequenz in Hz (0 = Kanal aus) und ob er von selbst schwingt
 inline double channelPole(const Parts &p, const Fw &fw, const Setting &s, int ch, bool *unst = nullptr) { Law law; law.p = p; law.fw = fw; const Route R = routeOf(s.mpole, s.spole);

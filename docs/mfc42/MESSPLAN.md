@@ -44,6 +44,10 @@ Vor der ersten Messung mit Messung 11 gegenprüfen.
 10. **Rauschen, Maximalpegel, EQ**: Stille aufnehmen (alle Einstellungen aus 2, LP offen); Sinus 1 kHz bis 1 % Klirr; EQ LOW und HIGH je links,
     Mitte, rechts mit Gleitton bei offenem Filter. INPUT-Regler: Stellungen 0, 5, 10 mit 1 kHz.
 11. **MIDI OUT**: Jeden Regler und jede Taste einmal bewegen, MIDI aufzeichnen. Klärt CC 89 (BEAT-Werte), fehlende CCs und den Wertebereich.
+12. **Phaser-Pegel (ab FakeEi 1.5)**: Filter aus (Poltasten aus, ROUTING ST), PHASER an, SPEED 0, DEPTH 0 und 127; Sinus 200 Hz, 1 kHz und 3 kHz
+    an der Stereo-Klinke je mit −30, −20, −14, −10, −6 und 0 dBu, dazu dasselbe mit PHASER aus. Auswertung: Klirrfaktor je Pegel mit und ohne Phaser.
+    Das Modell sagt 1 % Klirr mit Phaser schon bei etwa −10 bis −4 dBu (abhängig von der Frequenz); bleibt das Original darunter, ist der Pegel an
+    der Allpasskette im Gerät niedriger oder R336 („1.2K“/„12K“) legt die Allpass-Frequenzen anders.
 
 ## Optional, nur mit geöffnetem Gerät (Netzspannung! Nur wer das sicher kann)
 - Steuerspannungen direkt am Ausgang der Halteglieder (NJM4558 neben C211–C214 usw.) mit dem Multimeter: VCF CUTOFF1 bei CC 17 = 0, 32, 64, 96, 127.

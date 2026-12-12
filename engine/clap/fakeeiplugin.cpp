@@ -4,7 +4,7 @@
 // sind geschätzt. Abweichungen vom Gerät: MIDI-Clock → Tempo des Hosts (Songposition), MIDI-Note → Parameter „Trigger“ (automatisierbar).
 // Eingänge: Stereo-Eingang → Stereokanal, (L+R)/2 → Monokanal, wahlweise beide (Parameter „Input routing“). Modell: LEVEL (0 dBFS = x dBu), OUTPUT.
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.4"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.5"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "fakeei_params.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -36,7 +36,8 @@ struct Plugin {
   PortCfg ports;
   clap_plugin_t plug; const clap_host_t *host; double fs = 48000; mfc::Unit unit; std::atomic<double> val[P_COUNT]; std::atomic<bool> dirty{true}, fresh{true}, active{false}, trigPulse{false};
   std::atomic<double> load{0}; std::vector<float> m1, m2; double outg = 1, outCur = -1; long quiet = 0; std::atomic<bool> sleeping{false}; mfc::Setting set;
-  std::atomic<double> pk[2]; double pkHold[2] = {0, 0};   // Aussteuerung Filterzellen / Ausgang (Anteil der Grenze)
+  // Aussteuerung: 0 Eingang, Filterzellen und Summen, 1 Ausgang (Anteil der Grenze), 2 Phaser (ab 1.5)
+  std::atomic<double> pk[3]; double pkHold[3] = {0, 0, 0};
   std::atomic<double> liveTempo{120}, liveMod{0}, livePhase{0}, liveHz{2}, liveT{0}; std::atomic<uint32_t> blocks{0}; uint32_t guiBlocks = 0; double guiSeen = 0;   // gerechnete Blöcke (läuft der Audio-Teil?)
   fegui::Gui *gui = nullptr; Display *dpy = nullptr; clap_id timerId = CLAP_INVALID_ID; std::mutex qm; std::recursive_mutex gm; struct GuiEv { int id; double v; int kind; }; std::deque<GuiEv> guiQ; int gestId = -1; double guiW = 1400, guiH = 0;
 #ifdef _WIN32
@@ -190,7 +191,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
     take_params(pl); pl->unit.process(a + pos, b + pos, (int)(next - pos)); pl->unit.hostAdvance((int)(next - pos)); pos = next; }
   while (ei < ne) apply_one(pl, ev->get(ev, ei++));
   emit_gui(pl, pr->out_events);
-  { double q[2]; pl->unit.takePeaks(q); for (int k = 0; k < 2; k++) if (q[k] > pl->pk[k].load()) pl->pk[k].store(q[k]); }
+  { double q[3]; pl->unit.takePeaks(q); for (int k = 0; k < 3; k++) if (q[k] > pl->pk[k].load()) pl->pk[k].store(q[k]); }
   pl->liveTempo = pl->unit.tempoNow; pl->liveMod = pl->unit.modNow; pl->livePhase = pl->unit.beatPhase();
   pl->liveHz = pl->set.clk == 0 ? pl->unit.clockHz() : pl->unit.tempoNow / 60; pl->liveT = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); pl->blocks.fetch_add(1);
   double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), ratio = dt / (n / pl->fs); pl->load = pl->load * 0.9 + ratio * 0.1;
@@ -237,7 +238,7 @@ static bool g_create(const clap_plugin_t *p, const char *api, bool floating) { P
 #ifndef TS_OWNVIEW
   if (!pl->dpy) pl->dpy = tsx::open(); if (!pl->dpy) return false;
 #endif
-  if (!pl->gui) { pl->gui = new fegui::Gui(); pl->gui->peaks = [pl](double *o) { for (int k = 0; k < 2; k++) { double p = pl->pk[k].exchange(0); pl->pkHold[k] = std::max(p, pl->pkHold[k] * 0.85); o[k] = pl->pkHold[k]; } }; pl->gui->getP = [pl](int i) { return pl->val[i].load(); }; pl->gui->setP = [pl](int i, double v) { gui_setp(pl, i, v); }; pl->gui->gesture = [pl](int i, bool b) { gui_gesture(pl, i, b); }; pl->gui->diag = [pl]() { return pl->diagTxt; };
+  if (!pl->gui) { pl->gui = new fegui::Gui(); pl->gui->peaks = [pl](double *o) { for (int k = 0; k < 3; k++) { double p = pl->pk[k].exchange(0); pl->pkHold[k] = std::max(p, pl->pkHold[k] * 0.85); o[k] = pl->pkHold[k]; } }; pl->gui->getP = [pl](int i) { return pl->val[i].load(); }; pl->gui->setP = [pl](int i, double v) { gui_setp(pl, i, v); }; pl->gui->gesture = [pl](int i, bool b) { gui_gesture(pl, i, b); }; pl->gui->diag = [pl]() { return pl->diagTxt; };
     pl->gui->live = [pl](fegui::Live &l) { const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); const uint32_t b = pl->blocks.load();
       if (b != pl->guiBlocks) { pl->guiBlocks = b; pl->guiSeen = now; }
       l.running = !pl->sleeping && pl->active && now - pl->guiSeen < 0.3;   // Audio-Teil rechnet (nicht schlafend, nicht angehalten)

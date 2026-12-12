@@ -14,7 +14,7 @@
         bl.set(l.subarray(o, o + k)); br.set(r.subarray(o, o + k)); this.x.fe_process(k);
         l.set(new Float32Array(this.x.memory.buffer, this.x.fe_buffer_l(), k), o); r.set(new Float32Array(this.x.memory.buffer, this.x.fe_buffer_r(), k), o); } }
     // [Filterzellen, Ausgang, Tempo, Modulation, Taktphase, Rate]
-    peaks() { this.x.fe_take_peaks(); const a = new Float64Array(this.x.memory.buffer, this.x.fe_peaks_buffer(), 2), b = new Float64Array(this.x.memory.buffer, this.x.fe_live_buffer(), 4); return [a[0], a[1], b[0], b[1], b[2], b[3]]; }
+    peaks() { this.x.fe_take_peaks(); const a = new Float64Array(this.x.memory.buffer, this.x.fe_peaks_buffer(), 3), b = new Float64Array(this.x.memory.buffer, this.x.fe_live_buffer(), 4); return [a[0], a[1], b[0], b[1], b[2], b[3], a[2]]; }
   }
   const imports = { wasi_snapshot_preview1: { fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0, proc_exit: () => {} } };
   const api = { FeWasm, imports };

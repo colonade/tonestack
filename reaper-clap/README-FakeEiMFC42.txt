@@ -1,5 +1,5 @@
 FakeEi MFC42 Filter (after Akai MFC42) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.4
+Version 1.5
 
 Two formats, one engine
   FakeEi_MFC42.clap and FakeEi_MFC42.vst3 contain the same code and sound
@@ -124,8 +124,9 @@ User interface
   again = channel off. WAVE and CLOCK step through their settings, TAP
   measures the tempo from the last taps (and switches CLOCK to BPM),
   TRIGGER fires the envelope while held. Knobs: drag vertically, mouse
-  wheel, double-click = default. Below the panel: drive of the filter cells
-  and of the output amplifier, the state as text, LEVEL and OUTPUT, and the
+  wheel, double-click = default. Below the panel: drive of the input,
+  filter cells and summing amps, of the phaser OTAs and of the output
+  amplifier, the state as text, LEVEL and OUTPUT, and the
   frequency response of the filter channel with the EQ (small signal,
   without modulation). Window resizable. Needs libcairo2 and libX11.
 
@@ -138,6 +139,23 @@ Latency and CPU
   change wakes it.
 
 Changes
+  1.5  Why it distorted (feedback with LEVEL +24 dBu, band pass and phaser on):
+       the phaser's OTA all-passes (NJM13700) work without their linearising
+       diodes (pin 2/15 open in the schematic, checked again at the original
+       scan resolution) and see (X + Y)/29 at their inputs, so they saturate
+       early: about 1 % THD from -26 to -20 dBFS at LEVEL +16 dBu (sine,
+       depending on frequency). With +24 dBu the input was also 8 dB above the
+       unit's maximum input level (+16 dBm). The drive meters showed none of
+       this. Changes:
+       - Drive meters: three rows - input, filter + mix (now including the
+         high-pass node and notch output of each cell, before limiting),
+         phaser OTAs (100 % = OTA output current at its control current, from
+         about 60 % roughly 1 % THD) and output IC1/IC2.
+       - Input stages IC2A/B and IC3A are limited like op-amps at +-9 V (until
+         1.4 a level above +16 dBu reached the filter cells unlimited). Below
+         that the sound is unchanged.
+       - Whether the original phaser distorts at the same level is not yet
+         measured (docs/mfc42/MESSPLAN.md).
   1.4  Smooth control voltages (feedback from an owner of the original unit:
        the cutoff stepped in pitch jumps instead of sweeping smoothly):
        - Firmware knobs (CUTOFF, RESONANCE, LEVEL, PAN, DEPTH, RATE, ...) are

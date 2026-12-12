@@ -9,6 +9,7 @@
 //  geraet:  Durchgang, Pegel, Rechenzeit
 //  glatt:   Steuerspannungen ohne Stufen (ab 1.4): Treppen im Firmware-Takt gegen eine Rechnung mit Neuberechnung an jedem Abtastwert; CUTOFF
 //           stufenlos (selbstschwingend langsam gedreht: keine Tonhöhensprünge)
+//  anzeige: Aussteuerung (ab 1.5) mit Hochpassknoten und Phaser-OTAs; Eingangsstufen begrenzt
 //  wav:     build/mfc42test wav datei.f32 – fester Ablauf (Parameter wie im Plugin) als Vergleich für den WebAssembly-Kern (tests/fakeeiwasm.js)
 #include "fakeei_params.hpp"
 #include <chrono>
@@ -258,6 +259,26 @@ static void testSmooth() { std::printf("[glatt] Steuerspannungen ohne Treppen im
     std::printf("  CUTOFF 60 → 66 in 4 s, selbstschwingend %.0f … %.0f Hz: größter Schritt je 8 Perioden %.2f Cent, im Mittel %.2f Cent (vorher Stufen von 94 Cent)\n", f8.front(), f8.back(), mx, sum / std::max(1, cnt));
     chk(f8.size() > 100 && mx < 10, "Tonhöhe springt beim Drehen"); } }
 
+// Anzeige und Eingangsstufen (ab 1.5): Rückmeldung mit LEVEL +24 dBu, Stereo 2 Pole BP 240 Hz, Phaser an – die Anzeige stand bei 51 %, während der
+// Hochpassknoten bei 246 % der Grenze lag und die Phaser-OTAs ganz übersteuert waren
+static void testMeter() { std::printf("[anzeige] Aussteuerung mit Hochpassknoten und Phaser, Eingangsstufen begrenzt\n"); const double fs = 48000; const int n = (int)fs / 2;
+  auto run = [&](Setting s, double amp, double f, double *pk) { Parts p; p.noise = 0; Unit u; u.vin = 1; u.init(fs, 0, p, s); std::vector<float> l(n), r(n);
+    for (int i = 0; i < n; i++) l[i] = r[i] = (float)(amp * std::sin(2 * PI * f * i / fs)); u.process(l.data(), r.data(), n / 2); double q[3]; u.takePeaks(q); u.process(l.data() + n / 2, r.data() + n / 2, n / 2); u.takePeaks(pk);
+    double e = 0; for (int i = n / 2; i < n; i++) e += l[i] * l[i]; return std::sqrt(e / (n / 2)); };
+  Setting s; s.mode = 0; s.route = 0; s.mpole = 0; s.spole = 1; s.stype = 2; s.scut = 42 / 127.0; s.sres = 59 / 127.0; s.phon = false; double pk[3];
+  // Hochpassknoten: 2 kHz weit über der Eckfrequenz 240 Hz; BP und LP der Zelle bleiben klein, der Hochpassknoten trägt fast den ganzen Eingang
+  { Parts p; p.noise = 0; Law law; law.p = p; law.fw = Fw(); Cell c; c.design(p, law.gain(law.cvCut(42 / 127.0)), law.gain(law.cvRes(59 / 127.0)), 1 / 96000.0); double mi = 0, md = 0, o[4];
+    for (int i = 0; i < 96000; i++) { c.step(6.5 * std::sin(2 * PI * 2000 * i / 96000.0), o); if (i > 48000) { mi = std::max(mi, std::max(std::fabs(c.s[0]), std::fabs(c.s[1]))); md = std::max(md, c.drv); } }
+    std::printf("  Zelle BP 240 Hz, 2 kHz mit 6,5 V: Integratoren %.0f %%, mit Hochpassknoten %.0f %% der Grenze\n", mi / p.vsat * 100, md / p.vsat * 100); chk(mi / p.vsat < 0.2 && md / p.vsat > 0.8, "Hochpassknoten fehlt in der Anzeige"); }
+  // Eingangsstufen: 15 V (LEVEL +24 dBu, −1 dBFS) und 30 V ergeben fast denselben Ausgang, die Anzeige steht über 100 %
+  const double a15 = run(s, 15, 1000, pk), p15 = pk[0], a30 = run(s, 30, 1000, pk);
+  std::printf("  Eingang 15 V / 30 V Spitze: Ausgang %.3f / %.3f V eff, Anzeige %.0f %% / %.0f %%\n", a15, a30, p15 * 100, pk[0] * 100); chk(a30 / a15 < 1.1 && p15 > 1.9 && pk[0] > 3.9, "Eingangsstufe nicht begrenzt");
+  // Phaser: klein linear, groß übersteuert; aus = 0
+  Setting t = s; t.spole = 0; t.phon = true; t.phdep = 0; run(t, 0.05, 1000, pk); const double p0 = pk[2]; run(t, 2, 1000, pk); const double p2 = pk[2]; t.phon = false; run(t, 2, 1000, pk);
+  std::printf("  Phaser (Filter aus, Allpässe 340 Hz), 1 kHz: 0,05 V → %.0f %%, 2 V → %.0f %%, Phaser aus → %.0f %%\n", p0 * 100, p2 * 100, pk[2] * 100); chk(p0 < 0.1 && p2 > 0.95 && pk[2] == 0, "Phaser-Anzeige");
+  // unter der Grenze der Eingangsstufen ändert die Begrenzung nichts (bitgleich mit einer Rechnung ohne sie ist hier nicht möglich; 5 V gegen 0,05 V hochgerechnet: linear)
+  { Setting w = s; w.sres = 0; const double b5 = run(w, 5, 1000, pk), b005 = run(w, 0.05, 1000, pk) * 100; std::printf("  5 V gegen 0,05 V × 100: %.6f / %.6f V eff\n", b5, b005); chk(std::fabs(b5 / b005 - 1) < 1e-4, "Eingangsstufe begrenzt schon unter der Grenze"); } }
+
 int main(int argc, char **argv) { if (argc > 2 && std::strcmp(argv[1], "wav") == 0) return wavOut(argv[2]); if (argc > 1 && std::strcmp(argv[1], "plot") == 0) return plotOut(); const bool q = argc > 1 && std::strcmp(argv[1], "q") == 0;
-  testCell(); testIdeal(); testTime(); testRoute(); testEq(); testPhaser(); testLfo(); testOsc(); testRes(); testPitch(); testSmooth(); testRobust(); testReview(); testUnit(q);
+  testCell(); testIdeal(); testTime(); testRoute(); testEq(); testPhaser(); testLfo(); testOsc(); testRes(); testPitch(); testSmooth(); testMeter(); testRobust(); testReview(); testUnit(q);
   std::printf(fails ? "mfc42test: %d ABWEICHUNG(EN)\n" : "mfc42test: bestanden\n", fails); return fails ? 1 : 0; }

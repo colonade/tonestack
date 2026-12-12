@@ -26,7 +26,7 @@ const fOf = v => 20 * Math.pow(1000, v / 127);   // geschätzte Kennlinie CUTOFF
 const tOf = v => 0.002 * Math.pow(2500, v / 127);   // A/D/R (geschätzt)
 // Pegel-VCA (SSM2164, −33 mV/dB, 12-Bit-DAC bis 2,5 V) bei Reglerweg v/127, Verstärkung = Weg² (wie mfc::Law::cvLev); null = praktisch aus
 const levDb = v => { const g = (v / 127) * (v / 127); if (g <= 0) return null; const st = 2.5 / 4096, cv = Math.min(2.5, Math.round(-20 * 0.033 * Math.log10(g) / st) * st), db = -cv / 0.033; return db < -60 ? null : db; };
-const live = { tempo: 120, mod: 0, phase: 0, rate: 1, pk: [0, 0] };
+const live = { tempo: 120, mod: 0, phase: 0, rate: 1, pk: [0, 0, 0] };
 window.FEQ = { current: () => S.v.slice(), snapshot: () => cmp ? cmp.slice() : null, onChange: null, peaks: null };
 
 // ---------- Rechenkern für das Diagramm (eigene WebAssembly-Instanz im Hauptthread) ----------
@@ -238,8 +238,8 @@ function updFront() {
 // Die Meldungen kommen nur etwa alle 80 ms: die Phase der TAP-Leuchte bis zur nächsten Meldung mit dem Tempo fortschreiben (Viertel bzw. LFO-Rate)
 function tapPhase() { const dt = (performance.now() - (live.t || 0)) / 1000, hz = S.v[P.CLK] === 0 ? live.rate : live.tempo / 60, x = live.phase + Math.min(0.5, dt) * hz; return x - Math.floor(x); }
 let tapTimer = 0;
-window.FEQ.peaks = p => { if (!p) { live.playing = false; live.pk = [0, 0]; live.mod = 0; clearInterval(tapTimer); tapTimer = 0; updLive(); return; }
-  live.playing = true; live.pk = [p[0], p[1]]; live.tempo = p[2]; live.mod = p[3]; live.phase = p[4]; live.rate = p[5]; live.t = performance.now();
+window.FEQ.peaks = p => { if (!p) { live.playing = false; live.pk = [0, 0, 0]; live.mod = 0; clearInterval(tapTimer); tapTimer = 0; updLive(); return; }
+  live.playing = true; live.pk = [p[0], p[1], p[6] || 0]; live.tempo = p[2]; live.mod = p[3]; live.phase = p[4]; live.rate = p[5]; live.t = performance.now();
   if (!tapTimer) tapTimer = setInterval(updTap, 30);
   updLive(); };
 
@@ -285,8 +285,9 @@ $('pfile').onchange = async e => { const f = e.target.files[0]; e.target.value =
   } catch (err) { $('pstatus').textContent = 'Import nicht möglich: ' + (err && err.message ? err.message : 'Datei nicht lesbar.'); } };
 plist('');
 // Aussteuerung in der Leiste
-window.FEQ.meters = pk => { const rows = document.querySelectorAll('#drive .stg');
-  rows.forEach((r, k) => { const a = Math.min(1.2, pk[k] || 0), i = r.querySelector('i'), sv = r.querySelector('.sv'); const w = (Math.min(1, a / 1.2) * 100).toFixed(1) + '%'; if (i.style.width !== w) i.style.width = w;
+// Zeilen in Signalrichtung: Eingang, Filter und Summen (pk 0), Phaser-OTAs (pk 2, ab 1.5), Ausgang (pk 1)
+window.FEQ.meters = pk => { const rows = document.querySelectorAll('#drive .stg'), ix = [0, 2, 1];
+  rows.forEach((r, k) => { const a = Math.min(1.2, pk[ix[k]] || 0), i = r.querySelector('i'), sv = r.querySelector('.sv'); const w = (Math.min(1, a / 1.2) * 100).toFixed(1) + '%'; if (i.style.width !== w) i.style.width = w;
     const over = a >= 0.99; i.classList.toggle('over', over); sv.classList.toggle('over', over); const t = a < 0.001 ? '–' : Math.round(a * 100) + ' %'; if (sv.textContent !== t) sv.textContent = t; }); };
 render();
 let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 120); });

@@ -63,12 +63,13 @@ rep('<svg id="frontsvg" viewBox="0 0 1600 240"', '<svg id="frontsvg" viewBox="0 
 rep('.frontbox{position:relative;min-width:720px;line-height:0}', '.frontbox{position:relative;min-width:1000px;line-height:0}')
 rep(line_starting('  <div class="kipp" id="kipp"'),
     '  <div class="kipp" id="kipp" role="group" aria-label="Modell-Schalter"><div class="kipp2"><div class="kgrp"><label class="kt" for="alevel">LEVEL</label><select id="alevel" class="ksel"></select>'
-    '<span class="ks">0 dBFS der Datei entspricht diesem Pegel an den Eingangsbuchsen (Spitzenwert eines Sinus); höher = Filter und Distortion stärker ausgesteuert</span></div>'
+    '<span class="ks">0 dBFS der Datei entspricht diesem Pegel an den Eingangsbuchsen (Spitzenwert eines Sinus); höher = Filter, Phaser und Distortion stärker ausgesteuert; das Gerät verträgt höchstens +16 dBu, darüber begrenzen die Eingangsstufen</span></div>'
     '<div class="kgrp"><label class="kt" for="aqual">QUALITÄT</label><select id="aqual" class="ksel"><option value="0">2× Überabtastung</option><option value="1">4× Überabtastung</option></select>'
     '<span class="ks">4×: weniger Spiegelfrequenzen der Distortion und genauere Höhen, doppelte Rechenlast (für schwache Geräte 2×)</span></div>'
     '<div class="kgrp drive" id="drive"><span class="kt">DRIVE</span>'
-    + ''.join(f'<div class="stg"><span class="sn">{n}</span><span class="sb"><i></i></span><span class="sv">–</span></div>' for n in ['Filter und Summen', 'Ausgang IC1/IC2'])
-    + '<span class="ks">Spitzenwert, 100 % = Grenze der Operationsverstärker (±7,5 V, Strich); beim Abspielen</span></div></div></div>')
+    + ''.join(f'<div class="stg"><span class="sn">{n}</span><span class="sb"><i></i></span><span class="sv">–</span></div>' for n in ['Eingang, Filter und Summen', 'Phaser (OTAs)', 'Ausgang IC1/IC2'])
+    + '<span class="ks">Spitzenwert, 100 % = Grenze der Operationsverstärker (±7,5 V, Strich), beim Phaser = OTA ganz übersteuert (Ausgangsstrom = Steuerstrom; '
+    'ab etwa 60 % (gelb) rund 1 % Klirr); beim Abspielen</span></div></div></div>')
 rep(line_starting('  <figcaption>Knopf nach oben oder unten ziehen'),
     '  <figcaption>Knopf nach oben oder unten ziehen = drehen; seitliches Wischen dreht nie. Am Rechner auch Mausrad, Pfeiltasten (mit Umschalt in großen Schritten) und Doppelklick = Grundstellung. '
     'Die Firmware-Regler laufen wie am Gerät von 0 bis 127, stufenlos. Poltasten: nochmals antippen schaltet den Kanal ab; Mono 8 Pole und Stereo 4 Pole brauchen dieselben Filterzellen, die zuletzt gewählte gilt '
@@ -116,11 +117,12 @@ VCA für OUTPUT) und der Baxandall-EQ der Bedienplatine mit MAIN VOLUME. Jede Fi
     <tr><td>Selbstoszillation</td><td>Anleitung: „It even oscillates when the knob is turned up too high“</td><td>schwingt bei hoher RESONANCE, Tonhöhe = Eckfrequenz (0,13 % bei 20 kHz); der Einsatz hängt von CUTOFF ab (RES 83 bei 19 kHz … RES 127 bei 140 Hz), darunter keine Schwingung – das folgt aus der geschätzten Laufzeit der Bauteile und wird am Gerät gemessen</td></tr>
     <tr><td>EQ</td><td>Baxandall der Bedienplatine (3,3k/0,1 µ/10K B/1,8k/8,2 nF), 1K davor (R314)</td><td>Mitte −2,5 / −3,1 / −3,5 dB bei 50 Hz / 1 kHz / 10 kHz (durch R314); LOW +9,1/−10,9 dB bei 50 Hz, HIGH +9,4/−10,4 dB bei 10 kHz</td></tr>
     <tr><td>Phaser</td><td>Formel des Aufbaus laut Scan (Summierer, Mitkopplung 22K/47K, vier Allpässe, Mischung 27K/47K/18K)</td><td>höchstens 0,1 dB Abweichung; Kerben bei 0,41 und 2,41 × Allpass-Frequenz (−9,5 / −10,9 dB), breites Band +8,4 dB</td></tr>
+    <tr><td>Phaser großsignal</td><td>Rechnung der Schleife bis zur Konvergenz, 0,3 … 4 V</td><td>Abweichung −52 … −93 dB</td></tr>
     <tr><td>WebAssembly gegen C++</td><td>gleicher Ablauf, Stereo, 2 s</td><td>bitgleich</td></tr>
   </tbody>
 </table>
 <p class="note"><b>Geschätzt</b> (die Firmware steckt im Maskenspeicher der CPU und ist nicht verfügbar): CUTOFF 20 Hz bis 20 kHz logarithmisch über 0 … 127; RESONANCE bis −76 dB am Resonanz-VCA
-(der ganze Bereich des 12-Bit-DAC), quadratisch über dem Weg; LEVEL, PAN, DISTORTION OUTPUT; LFO-Rate 0,05 … 20 Hz, Hüllkurvenzeiten 2 ms … 5 s, Phaser 0,05 … 10 Hz mit bis zu 2,6 Oktaven Hub ab 340 Hz (aus dem Steuerweg im Scan grob abgeschätzt);
+(der ganze Bereich des 12-Bit-DAC), quadratisch über dem Weg; LEVEL, PAN, DISTORTION OUTPUT; LFO-Rate 0,05 … 20 Hz, Hüllkurvenzeiten 2 ms … 5 s, Phaser 0,05 … 10 Hz mit bis zu 2,6 Oktaven Hub ab 340 Hz (aus dem Steuerweg im Scan grob abgeschätzt, R336 als 12K gelesen, „1.2K“ ist auch in Originalauflösung nicht auszuschließen); die OTAs des Phasers arbeiten ohne Linearisierungsdioden (Pin 2/15 im Plan offen) mit (X + Y)/29 am Eingang und verzerren laut Rechnung schon ab etwa 0,3 V am Allpass-Eingang (1 % Klirr bei LEVEL +16 dBu je nach Frequenz ab etwa −26 bis −20 dBFS, Sinus) – ob das Original bei gleichem Pegel genauso verzerrt, ist nicht gemessen;
 Steuertakt 1 kHz, die Steuerspannungen gleiten über einen Takt zum neuen Wert (ab 1.4; am Gerät läuft CUTOFF laut einem Besitzer glatt durch). Dazu die Laufzeit der Operationsverstärker (wie ein Tiefpass bei 1 MHz je Integrator), die bestimmt, ab welcher RESONANCE eine Zelle von selbst schwingt,
 die Ausgangsgrenze ±7,5 V und die Dioden (wie 1N4148). Messungen am Gerät nach dem Messplan (docs/mfc42/MESSPLAN.md) ersetzen diese Werte.</p>
 <p class="note"><b>Abweichungen vom Gerät</b>: kein MIDI (kein MIDI-Clock, kein Notenauslöser – im Plugin Host-Tempo und der automatisierbare Parameter Trigger); beim Host-Takt folgt

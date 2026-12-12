@@ -143,6 +143,15 @@ Ecken von Leitungen sind im Scan eindeutig; Kreuzungen sind nicht von Verbindung
   → IC21A (R292 10K, Rückkopplung R336 „1,2K oder 12K“, (+) an Teiler R256 47K / 10K) → R391 22K → gemeinsame Leitung mit C178 10 µ und C301 0,1 µ
   → Iabc-Eingänge aller acht OTAs ohne eigene Vorwiderstände. Mit R336 = 12K grob 340 Hz … 2 kHz Allpass-Frequenz (geschätzt, im Modell übernommen).
 - Rechter Kanal (untere Zeile, IC17, IC37, IC39, IC18B) gleich aufgebaut: R439 27K, R431 47K, R396 18K, C196 47p.
+- Nachgeprüft in Originalauflösung (Seite 1, 1084 ppi; 2026-12-12, Anlass: Verzerrung mit Phaser): R412/R414 27K, R343 1K, C299 3300P; Pin 2 bzw. 15
+  (Vorstrom der Linearisierungsdioden) ist nur ein offener Stummel, die Dioden sind also nicht in Betrieb; der (+)-Eingang geht über die untere Leitung an Masse
+  (die Leitung von X zu C299 kreuzt ohne Punkt). R470 geht an (−) von IC16A und kreuzt die Leitung C170/R362 ohne Punkt. R336 bleibt unklar („1.2K“ oder „12K“).
+- Folge: Oberhalb der Allpass-Frequenz sieht ein OTA etwa X/14,5. tanh wird ab etwa 0,3 V an X merklich nichtlinear (1 kHz, Allpass 340 Hz: 1 V → 3 %,
+  2 V → 7 %, 4 V → bis 21 % Klirr). Am ganzen Gerät (LEVEL +16 dBu, Filter aus, Sinus) 1 % Klirr je nach Frequenz ab etwa −26 bis −20 dBFS. Die Rechnung
+  stimmt mit einer bis zur Konvergenz iterierten Schleife auf −52 … −93 dB überein (kein Rechenfehler). Laut einem Besitzer verzerrt das Original nur
+  manchmal im unteren Mittenbereich um 200 Hz; ob der Pegel an X im Gerät niedriger ist oder R336 die Allpass-Frequenzen höher legt, klärt erst eine
+  Messung (MESSPLAN.md, Punkt 12).
+- Anzeige (ab 1.5): eigene Zeile für die Phaser-OTAs, 100 % = Ausgangsstrom gleich dem Steuerstrom (ganz übersteuert); etwa 60 % entsprechen rund 1 % Klirr.
 
 ## Distortion (Seite 1 oben rechts, je Kanal)
 - IC19A NJM4558: R351 4,7K Eingang (vom Phaser-Umschalter IC48 Z-COM), Rückkopplung „R342“ ∥ 47P: der Widerstand liest sich in beiden Kanälen „10?K“ (100K am
@@ -155,6 +164,8 @@ Ecken von Leitungen sind im Scan eindeutig; Kreuzungen sind nicht von Verbindung
 - IC20A → R314 1K → Stummschalt-Transistoren TR3/TR4 (2SC3330, R341/R342 470) gegen Masse → zur Bedienplatine (EQ).
 
 ## Eingänge (Seite 1 links)
+- Höchster Eingangspegel laut Service Manual: Klinke +16 dBm (47 kΩ). Im Modell ab 1.5 die Ausgänge von IC2A/B und IC3A wie die Operationsverstärker
+  begrenzt (±7,5 V, weich ab 6 V); bis 1.4 kamen höhere Pegel unbegrenzt bis zur ersten Filterzelle.
 - MONO IN (J11): C171 10 µF → IC3A als Folger, R319 47K und C301 47P nach Masse.
 - STEREO L/R (J12/J13) und Cinch summiert: IC2A/B invertierend, R227/R229 47K, Rückkopplung R230 47K ∥ C189 47P. Phono-Vorstufe IC1A NJM2082 (nicht nachgebildet).
 - INPUT-Potis VR1A/B (Doppelpoti 20K log, Stereo) und VR2 (20K log, Mono), Kopplung C33/C34/C35 22 µF → Folger IC10/IC11 (R51–R53 10K) → C30/C40/C41 22 µF, R48–R50 100K.

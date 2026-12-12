@@ -61,7 +61,7 @@ struct Gui {
 #endif
   std::function<double(int)> getP; std::function<void(int,double)> setP; std::function<std::string()> diag; std::function<void(int,bool)> gesture;
   std::function<void(std::vector<double>&, std::vector<double>&)> computeCurves; std::function<void(double*)> peaks; std::function<void(Live&)> live;
-  std::vector<double> curve, refCurve; std::string curveKey; double pk[2] = {0, 0}; Live lv;
+  std::vector<double> curve, refCurve; std::string curveKey; double pk[3] = {0, 0, 0}; Live lv;
   ~Gui() { if (img) cairo_surface_destroy(img); if (base) cairo_surface_destroy(base); }
   template <class... A> static void sapp(char *b, size_t cap, int &n, const char *f, A... a) { if (n < 0 || (size_t)n >= cap - 1) return; int k = std::snprintf(b + n, cap - n, f, a...); if (k > 0) n = (int)std::min((size_t)(n + k), cap - 1); }
   int drag = -1; double dragY0 = 0, dragV0 = 0; int hover = -1; double lastClick = 0; int lastClickId = -2; int held = -1;
@@ -174,8 +174,9 @@ struct Gui {
     setrgb(c, 0x191b1f); cairo_rectangle(c, 0, 0, tsw::UW, STRIPU); cairo_fill(c); setrgb(c, 0x2a2d33); cairo_rectangle(c, 0, 0, tsw::UW, 1); cairo_fill(c);
     setrgb(c, 0x6c7079); tsw::text(c, "PLUGIN VERSION " TS_VERSION, 16, 20, 12, false);
     if (diag) { std::string d = diag(); setrgb(c, 0x8d919a); tsw::text(c, d.c_str(), tsw::UW - 16, 20, 12, false, 2); }
-    { setrgb(c, 0xdcdee2); tsw::text(c, "DRIVE", 30, 52, 13, true); const char *nm[2] = {"filter + mix", "output IC1/IC2"};
-      for (int k = 0; k < 2; k++) { double y = 66 + k * 30, x0 = 140, w = 260, a = std::min(1.2, pk[k]); setrgb(c, 0x9a9ea6); tsw::text(c, nm[k], 30, y + 13, 12, false);
+    // Zeilen in Signalrichtung: Eingang, Filter und Summen (pk 0), Phaser-OTAs (pk 2, ab 1.5), Ausgang (pk 1)
+    { setrgb(c, 0xdcdee2); tsw::text(c, "DRIVE", 30, 52, 13, true); const char *nm[3] = {"input, filter + mix", "phaser OTAs", "output IC1/IC2"}; const int ix[3] = {0, 2, 1};
+      for (int k = 0; k < 3; k++) { double y = 62 + k * 26, x0 = 160, w = 240, a = std::min(1.2, pk[ix[k]]); setrgb(c, 0x9a9ea6); tsw::text(c, nm[k], 30, y + 13, 12, false);
         setrgb(c, 0x23262b); cairo_rectangle(c, x0, y, w, 16); cairo_fill(c); setrgb(c, a >= 0.99 ? 0xff5040 : a > 0.6 ? 0xf2c14e : 0x5cc46a); cairo_rectangle(c, x0, y, w * std::min(1.0, a), 16); cairo_fill(c);
         char t[32]; std::snprintf(t, 32, a < 0.001 ? "–" : "%.0f %%", a * 100); setrgb(c, 0xcfd1d6); tsw::text(c, t, x0 + w + 12, y + 13, 12, false); } }
     { int m = effM(), st = effS(); const char *pn[4] = {"off", "2-pole", "4-pole", "8-pole"}, *tn[4] = {"LP", "HP", "BP", "notch"};
@@ -269,7 +270,7 @@ struct Gui {
   }
   std::string lastSig;
   std::string signature() { if (peaks) peaks(pk); if (live) live(lv); char b[900]; int n = 0; for (int i = 0; i < P_COUNT; i++) sapp(b, sizeof b, n, "%.4g|", getP(i));
-    sapp(b, sizeof b, n, "%d|%d|%d|%d|%.0f|%.0f|%.0f|%.0f|%d", drag, hover, held, W, pk[0] * 50, pk[1] * 50, lv.tempo * 10, lv.mod * 40, tapOn(lv)); std::string s(b, n); if (diag) s += diag(); return s; }
+    sapp(b, sizeof b, n, "%d|%d|%d|%d|%.0f|%.0f|%.0f|%.0f|%.0f|%d", drag, hover, held, W, pk[0] * 50, pk[1] * 50, pk[2] * 50, lv.tempo * 10, lv.mod * 40, tapOn(lv)); std::string s(b, n); if (diag) s += diag(); return s; }
 #ifndef TS_OWNVIEW
   void gone() { if (xs) { cairo_surface_destroy(xs); xs = nullptr; } win = 0; }
   void pump() { if (!dpy) return; bool redraw = false; while (XPending(dpy)) { XEvent ev; XNextEvent(dpy, &ev); if (win && ev.type == DestroyNotify && ev.xdestroywindow.window == win) { gone(); continue; } if (win && ev.xany.window == win && handle(ev)) redraw = true; }
