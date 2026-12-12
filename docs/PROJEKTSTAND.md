@@ -37,7 +37,7 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
-## FakeEi MFC42 1.5: Grund der Verzerrung, Anzeige mit Phaser, Eingangsstufen begrenzt (2026-12-12, Web 2026-12-12-3)
+## FakeEi MFC42 1.5: Grund der Verzerrung, Anzeige mit Phaser, Eingangsstufen begrenzt (2026-12-12, DEB 1.20267-1, Web 2026-12-12-3)
 - Anlass: Bildschirmfoto und Ausgabe-WAV des Nutzers (LEVEL +24 dBu, 4×, Stereo 2 Pole BP 240 Hz, RES etwa 59, ENV auf Mono-RES, Phaser an), „verzerrt“.
   Nachgestellt mit klavierähnlichem Signal; Verzerrungsanteil = voller Pegel gegen 1/1000 hochgerechnet (Rauschen aus): Phaser an −3 dB bei −10 dBFS
   (+24 dBu), −21 dB bei −10 dBFS (+16 dBu); Phaser aus −67 bzw. −147 dB. Ursache: die OTA-Allpässe des Phasers (tanh, ohne Linearisierungsdioden,
@@ -51,6 +51,9 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   hängt den dritten Wert hinten an). Eingangsstufen IC2A/B und IC3A mit der hohen Rate begrenzt (`inHi`); unter der Grenze bis auf Rundung gleich
   (−516 dB gegen 1.4), bei +24 dBu −1 dBFS −33 dB. Test `mfc42test` [anzeige]. MESSPLAN Punkt 12 (Klirr des Phasers über dem Pegel am Original).
 - Offen: Ob das Original bei gleichem Pegel ebenso verzerrt (Besitzer: nur manchmal um 200 Hz). Messbitte an den Profi formuliert.
+- Release geprüft: Tag …_fakeei-1.5_etlusch-1.1, 107 Dateien, Größe, Digest und alle SHA256SUMS stimmen; 92 gleichnamige Dateien unverändert;
+  verify 216 „identisch“; Prüfbilder mac-/win-fakeei.png angesehen (drei Zeilen DRIVE, Fassung 1.5); Seite nach dem Release ausgeliefert, Downloads
+  FakeEi 1.5 und DEB 1.20267-1 mit den Prüfsummen des Release.
 
 ## Rückmeldungen eines Profis: Etlusch 1.1 echtes Stereo, FakeEi MFC42 1.4 glatte Regler (2026-12-12, DEB 1.20266-1, Web 2026-12-12-2)
 - **Etlusch** („nicht true stereo, er macht das Ausgangssignal mono“): neue Grundstellung Outputs = True stereo (Parameter 0 … 2, 2 neu). Zweiter Signalweg
