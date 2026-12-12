@@ -1,4 +1,4 @@
-# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-10)
+# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-12)
 
 Lies diese Datei zuerst, wenn das Projekt in einem neuen Gespräch weitergeht. Sie fasst alles zusammen, was aus dem bisherigen Verlauf wichtig ist.
 
@@ -36,6 +36,34 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - Gitterstopper: Laney ohne eigene vor V102B/V103B, 470 kΩ/1 MΩ liegen schon davor (Versuch 2026-10-29: < 0,3 dB); Loldano 68 k/470 k/220 k nach Plan.
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
+
+## Wisent Echoreck 1.10: alle Befunde der Fehlerprüfung umgesetzt (2026-12-12, DEB 1.20264-1, Web 2026-12-12-1)
+Der Nutzer ließ die Fehlerprüfung des Wisent (Stand 1.9, zwölf getrennte Prüfungen, `docs/wisent/fehlerpruefung/BERICHT.md`, Commit 5665534) „gleich alles umsetzen“.
+Was je Befund geändert ist und welche Prüfung es belegt: `docs/wisent/fehlerpruefung/UMSETZUNG.md`. Der Klang ändert sich.
+- Rechnung: bis 48 kHz beide Teilnetze und die Trommel mit doppelter Rate, Halbbänder nur an Ein- und Ausgang (F1/F10: vorher pfiff REPEAT bei 44,1/48 kHz und
+  schneller Trommel schon bei LENGTH OF SWELL 0; jetzt trocken und Echo bei 44,1/48/96 kHz auf 0,2 dB gleich). `Net1::response` mit verzerrter Frequenz.
+- Köpfe nach Photovox-Datenblatt (B2/Export): Wiedergabe 0,9 H mit 68 k Verlust parallel (Annahme), Aufnahme 0,3 H; Abstand 33 µm (Echo bis 8 kHz wie 1.9);
+  Eingangskapazität V5B 36,4 pF; Cgk in den Kopfstufen; trockenes Signal mit Innenwiderstand des Abgriffs TD (Echo vorher 0,3 dB zu leise).
+- TF 0,40: ein Rückkopplungskopf schwingt ab 8,0 (Handbuch „8 oder 9“); feste Abweichung der Kopflagen 2–4 (+0,10/−0,05/+0,07 mm, Annahme), mehrere Köpfe
+  schwingen früher (F16). Schwelle aus `Core::loopMax` (mehrere Köpfe: Summe der Schleifen schneidet die reelle Achse rechts von 1), im Zeitbereich bestätigt;
+  Tabellen `loopThreshold(r, n, orig)` aus `wisenttest table`.
+- Trommel: Ort der Spur mitgeführt (F8: Drehzahlwechsel physikalisch, Leserate = v(jetzt)/v(Aufnahme) auf 0,1 %); 443,8 mm/s, 33,02 mm (gleiche 74,4 ms,
+  HEAD-Einheit unverändert), 0,845 s; Gleichlauf als Geschwindigkeit; FIR-Fenster wächst bei langsamer Trommel; Kopfspannung je Stelle der Spur gespeichert;
+  Taumel-Kern bis 200 Breiten; WOBBLE gleitet (F12); ein Abtastwert Laufzeit weniger.
+- Kern: feste Bezugseinstellung beim Abgleich (F3); `Core::rest` (F2/F9); Eingang geprüft, NaN im Löser als Fehlschlag (`DK_NANSAFE`, nur Wisent); Aufnahmenetz
+  mit Abbruchgrenze 1e-7 V (F11); Regler und Tasten ändern nur Widerstandswerte (`engine/src/dk_inplace.hpp`, eigene Datei: jede Änderung an dk.hpp, auch
+  unbenutzter Code, verschob bei g++ die Bytes aller anderen dk-Plugins; geprüft: Laney bitgleich mit dk_inplace.hpp getrennt); LEVEL gleitet; magisches Auge an R1/TM.
+- Plugin: Gleitzähler über Blockgrenzen, Ereignisse zu ihrer Zeit (F4; linux-tests: Blockgrößen 1/32/33/96 bitgleich), dirty und WOBBLE in activate (F7),
+  latency.changed, apply_configuration nur inaktiv, OUTPUT gleitet, try_lock im Audio-Faden, gestufte Werte gerundet, text_to_value geklemmt und ohne
+  Groß-/Kleinschreibung, Zustand streng, 1.0-Zustände mit DRY 6,7, Ausklang je Zahl der Rückkopplungsköpfe mit Sockel (F13), Schlafschwelle mit LEVEL/OUTPUT,
+  posix-fd-support ohne Host-Timer, Kopfknöpfe rasten aufs Original, Drehzahlanzeige aus den Trommeldaten.
+- Seite: hold und Ausklang aus `ws_loop` über alle Rückkopplungsköpfe (F6), `{reset:true}` beim Start am Dateianfang, Pegelangleich nur mit Eingang und ±12 dB
+  (F5), Bypass mit der Polarität des Geräts (vorher −15,8 dB Einbruch beim Überblenden), Schleifenanzeige als Summe, erstes Echo nach Zeit, Muster mit Grenze
+  40 000 Ereignisse, Download einkanalig und abbrechbar, keine zweite Klanginstanz im Hauptthread, Legende des Musters in der Kompaktansicht; Texte.
+- Prüfungen: `wisenttest` ratenfest mit neuen Teilprüfungen (rate, nan, speed, glide, inplace, tol, table) und `ci` (in linux-tests bei 48/44,1/96/192 kHz,
+  lokal auch 22,05/32 kHz bestanden); `wisentwasm.js` (DRY 0,87, ws_loop, ws_reset, ws_pattern_t) gegen den eingebetteten Kern in linux-tests: −109 dB.
+- Rechenzeit 48 kHz etwa 38 % (vorher 27 %; doppelte Rate der Wiedergabe, engere Abbruchgrenze), bei schwingender Schleife mit schneller Trommel bis etwa 50 %.
+- Texte: SCHALTPLAN.md, README-Wisent.txt (Version 1.10), Seite, Übersicht, Plugins-Seite, LIESMICH-Mac (Rechenzeit), mac/test/run.sh (DRY 8,7).
 
 ## Etlusch 1.0: neues Plugin und neue Seite, Lampen-Phaser nach Haible / Schulte Compact Phasing A (2026-12-11, DEB 1.20263-1, Web 2026-12-11-4)
 Nach /deep-research „Seltene Phaser für den Nachbau“ wählte der Nutzer den Schulte Compact Phasing A, Name „Etlusch“ (Anagramm), Vorlage Haibles Schaltung
@@ -524,7 +552,7 @@ auch aus der Historie). Zum Bild (Vergleich der fleckigen Ziffer mit den dünnen
   ersetzt (git filter-branch, alle Zweige; Commit-Daten unverändert), Zweige mit Force-Push. Andere Binärdateien der Historie geprüft: keine Zeit-
   stempel (PNG tIME/tEXt, Exif, XMP).
 - Lokal: alle CI-Prüfungen, alle 15 Oberflächentests unter Xvfb, cultecguitest mit ASan/UBSan, Seiten im Chrome ohne Konsolenmeldung.
-- Nicht gemacht (gering oder optional): Speicheranforderung beim Netzneubau im Audiofaden (Cultec, Viereck, Wisent), unabhängige Viereck-Tests gegen
+- Nicht gemacht (gering oder optional): Speicheranforderung beim Netzneubau im Audiofaden (Cultec, Viereck; Wisent ab 1.10 behoben, dk::InPlace), unabhängige Viereck-Tests gegen
   kenrockwell, NSIS-Deinstallation entfernt alle Plugins, CSP unsafe-inline.
 - Commit 23b636e (nach dem Umschreiben der Historie; alle 10 Zweige mit Force-Push). Der Force-Push löste keinen Lauf aus, darum Plugins per
   workflow_dispatch (REST): Lauf 45381443011 im ersten Versuch grün (linux, windows, mac, publish), Pages 45395211516 grün, bereitgestellt.

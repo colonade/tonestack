@@ -17,14 +17,27 @@ for p in Laney_AOR50 Lametta_B100II AmpFett_B15NF GK_800RB Lametta_G100 Lametta_
 ./engine/build/blechtest conv | tail -3
 ./engine/build/blechtest rate | tail -4
 ./engine/build/blechcache engine/build/Blech_140.clap
-./engine/build/wisenttest dc
-./engine/build/wisenttest time | tail -3
-./engine/build/wisenttest pattern | tail -2
-./engine/build/wisenttest tone
-./engine/build/wisenttest lat | tail -2
-./engine/build/wisenttest wob | tail -3
-./engine/build/wisenttest heads | tail -5
-./engine/build/wisenttest wobpitch | tail -3
+# Wisent (ab 1.10): alle Teilprüfungen bei 48 kHz und bei 44,1 / 96 / 192 kHz (ratenfest), dazu der in die Seite eingebettete WebAssembly-Kern gegen den C++-Kern
+./engine/build/wisenttest ci | grep -E "ABWEICHUNG|Schwelle|Latenz|größte|Speicher|fertig|FEHLER"
+for r in 44100 96000 192000; do echo "Wisent bei $r Hz:"; FS=$r ./engine/build/wisenttest ci | grep -E "ABWEICHUNG|fertig|FEHLER"; done
+W=$(mktemp -d); python3 -I - "$W" <<'PY'
+import base64, math, re, struct, sys
+d = sys.argv[1]; h = open('web/tonestack/wisent-echoreck/index.html', encoding='utf-8').read()
+open(d + '/core.wasm', 'wb').write(base64.b64decode(re.search(r'<script id="wasmcore" type="text/plain">([^<]*)</script>', h).group(1).strip()))
+fs = 48000; x = [0.3 * math.sin(2 * math.pi * 330 * i / fs) * (1 if i < fs // 2 else 0) + 0.1 * math.sin(2 * math.pi * 2500 * i / fs) * (1 if fs <= i < fs + fs // 4 else 0) for i in range(2 * fs)]
+open(d + '/in.f32', 'wb').write(struct.pack('<%df' % len(x), *x))
+PY
+./engine/build/wisenttest wav "$W/in.f32" "$W/cpp.f32" 1 0.25 0.5 0.8 0100 0100
+node engine/tests/wisentwasm.js "$W/core.wasm" "$W/in.f32" "$W/cpp.f32"
+# Wisent (ab 1.10): Regler gleiten unabhängig von der Blockgröße (F4): Sprung von INPUT, SWELL, VOLUME, WOBBLE, LEVEL, OUTPUT, Betriebsart bei 0,198 s
+# (für alle Blockgrößen ein Blockanfang); Blockgrößen 1, 32, 33, 96 müssen Bit für Bit gleich rechnen
+for b in 1 32 33 96; do EVENTS="0.198:0=10,1=8,2=4,15=6,19=10,14=500,5=2" ./engine/build/plugtest engine/build/Wisent_Echoreck.clap render "$W/in.f32" "$W/blk$b.f32" "" 48000 $b | sed -n 1,1p; done
+python3 -I - "$W" <<'PY'
+import struct, sys
+d = sys.argv[1]; r = lambda b: struct.unpack('<%df' % (len(open(d + '/blk%d.f32' % b, 'rb').read()) // 4), open(d + '/blk%d.f32' % b, 'rb').read())
+a = r(1); bad = [b for b in (32, 33, 96) if r(b) != a]; print('Wisent Blockgrößen 1/32/33/96 nach Reglersprung:', 'bitgleich' if not bad else 'ABWEICHUNG bei %s' % bad); sys.exit(1 if bad else 0)
+PY
+rm -r -- "$W"
 ./engine/build/viereck_test | tail -8
 ./engine/build/cultec_test | grep -E "\\[|ABWEICHUNG|fertig|FEHLER"
 ./engine/build/cultec_test all r | grep -E "\\[|ABWEICHUNG|fertig|FEHLER"

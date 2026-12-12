@@ -58,7 +58,7 @@ int main(int argc, char **argv) {
   auto pv = [&](int id) { for (int i = 0; i < 3; i++) { usleep(10000); tick(); } double v; params->get_value(p, id, &v); return v; };   // vorher kurz warten: Xvfb liefert Ereignisse manchmal erst nach dem nächsten Takt
   int bad = 0; auto chk = [&](const char *what, double v, bool ok) { printf("%s: %g %s\n", what, v, ok ? "ok" : "FEHLER"); if (!ok) bad++; };
   // Parameter: 0 INPUT, 1 SWELL, 2 VOLUME, 3 BASS, 4 TREBLE, 5 MODE, 6–9 Wiedergabeköpfe, 10–13 Rückkopplungsköpfe, 14 LEVEL (mV), 15 OUTPUT (dB), 16 MAINS, 17 DRY, 18 VARISPEED, 19 WOBBLE, 20–23 Kopfstellungen (ms bei 50 Hz, ab 1.4), 24 LINK (ab 1.5)
-  // Frontplatte (2850 breit, ab 1.5): Knöpfe INPUT 470, HEAD 1–4 1640 … 1910, LINK 1995, DRY 2130, VARISPEED 2250, WOBBLE 2370, LEVEL 2490, OUTPUT 2610 (y 128); Auge 330/128 (120 × 30); Betriebstasten 1085 / 76, 128, 180; Kopftasten x 1262 + 80·k, Rückkopplung y 100, Wiedergabe y 172; Kippschalter 2125/128
+  // Frontplatte (2850 breit, ab 1.5): Knöpfe INPUT 470, HEAD 1–4 1640 … 1910, LINK 1995, DRY 2130, VARISPEED 2250, WOBBLE 2370, LEVEL 2490, OUTPUT 2610 (y 128); Auge 330/128 (120 × 30); Betriebstasten 1085 / 76, 128, 180; Kopftasten x 1262 + 80·k, Rückkopplung y 100, Wiedergabe y 172; Kippschalter 2735/128
   // Auge: Grünanteil bei 20 % der Breite von links (leuchtet ab etwa −27 dB re Sättigung)
   auto eyeG = [&]() { for (int i = 0; i < 3; i++) { usleep(20000); tick(); } XImage *im = XGetImage(d, win, kx(330 - 60 + 24), kx(128), 1, 1, AllPlanes, ZPixmap); unsigned long px = XGetPixel(im, 0, 0); XDestroyImage(im); return (int)((px >> 8) & 255); };
   chk("Auge dunkel bei Stille (Grün Soll < 120)", eyeG(), eyeG() < 120);

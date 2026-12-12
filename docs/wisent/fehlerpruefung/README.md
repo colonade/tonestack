@@ -8,6 +8,7 @@ Geprüfter Stand: Commit `333bf00` (Plugin 1.9). Die Wisent-Dateien sind bis `13
 
 - `BERICHT.md`: zusammengeführter Bericht. 16 Befunde F1–F16 nach Schwere mit Datei:Zeile, Zahlenbeleg, Folge und Korrekturvorschlag; danach je Bauteilgruppe ein Abschnitt, gesammelte Text- und Dokumentationsfehler, Lücken der Prüfung und eine empfohlene Reihenfolge der Korrekturen.
 - `notizen/`: die zwölf Einzelprüfungen, auf denen der Bericht beruht.
+- `UMSETZUNG.md`: was davon in Plugin 1.10 umgesetzt ist, mit den Prüfungen, die es belegen (Stand nach der Prüfung, kein Teil der Prüfung).
 
 | Datei | Gegenstand |
 |---|---|

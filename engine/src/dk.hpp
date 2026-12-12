@@ -336,7 +336,13 @@ struct Runner {
   double solveGroupR(int G) {
     const std::vector<int> &P = grpPort[G]; const int n = (int)P.size(); double first = 0, prev = 0; bool lastFresh = false; double *LU = luA[G].data(); int *PV = luP[G].data();
     for (int it = 0; it < maxIt; it++) {
+      // DK_NANSAFE nur wo definiert (Wisent ab 1.10): ein nicht endlicher Rest bleibt im Fehler stehen (std::max hätte NaN verschluckt), der Schritt gilt als
+      // Fehlschlag; für endliche Werte gleich wie std::max. Ohne DK_NANSAFE derselbe Quelltext wie bisher (andere Plugins bitgleich)
+#ifdef DK_NANSAFE
+      double err = 0; for (int i = 0; i < n; i++) { g[i] = resid(P[i]); const double ag = std::fabs(g[i]); if (err == err && !(ag <= err)) err = ag; }
+#else
       double err = 0; for (int i = 0; i < n; i++) { g[i] = resid(P[i]); err = std::max(err, std::fabs(g[i])); }
+#endif
       if (it == 0) first = err;
       if (!(err < 1e30)) { fails++; luOK[G] = 0; return err; }
       if (err < DK_TOL) break;
@@ -358,7 +364,13 @@ struct Runner {
     if (!damp && (reuseJ || (reuseStep && (int)grpPort[G].size() >= reuseMinN))) return solveGroupR(G);
     const std::vector<int> &P = grpPort[G]; const int n = (int)P.size(); double first = 0;
     for (int it = 0; it < maxIt; it++) {
+      // DK_NANSAFE nur wo definiert (Wisent ab 1.10): ein nicht endlicher Rest bleibt im Fehler stehen (std::max hätte NaN verschluckt), der Schritt gilt als
+      // Fehlschlag; für endliche Werte gleich wie std::max. Ohne DK_NANSAFE derselbe Quelltext wie bisher (andere Plugins bitgleich)
+#ifdef DK_NANSAFE
+      double err = 0; for (int i = 0; i < n; i++) { g[i] = resid(P[i]); const double ag = std::fabs(g[i]); if (err == err && !(ag <= err)) err = ag; }
+#else
       double err = 0; for (int i = 0; i < n; i++) { g[i] = resid(P[i]); err = std::max(err, std::fabs(g[i])); }
+#endif
       if (it == 0) first = err;
       if (!(err < 1e30)) { fails++; return err; }   // NaN/Überlauf: nicht als konvergiert werten
       if (err < DK_TOL) break;

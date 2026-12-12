@@ -1,8 +1,8 @@
 // Wisent Echoreck: Röhren-Echogerät mit Magnettrommel nach dem Schaltplan des Binson Echorec PE 603 T (wisent_core.hpp, docs/wisent/SCHALTPLAN.md)
-// als CLAP-Plugin (Linux x86-64; auf dem Mac über clap-wrapper als VST3/Audio Unit). Eingang mono (bei Stereo die Summe), Ausgang mono auf beiden Kanälen.
-// Latenz: 3 Abtastwerte bis 48 kHz (Halbbänder der 2-fach-Überabtastung der Aufnahmeseite), ab 88,2 kHz 0.
+// als CLAP-Plugin (Linux x86-64; auf dem Mac über clap-wrapper als VST3/Audio Unit). Eingang mono (bei Stereo der Mittelwert der Kanäle), Ausgang mono auf beiden Kanälen.
+// Latenz: 3 Abtastwerte bis 48 kHz (Halbbänder der 2-fach-Überabtastung), ab 88,2 kHz 0, ab 176,4 kHz 8, ab 352,8 kHz 22 (Sammeln und Halbbänder).
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.9"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.10"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "wisent_core.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -49,15 +49,19 @@ static const PDef PD[P_COUNT] = { {"Input", 0, 10, 2.5, 0, 0}, {"Length of swell
 struct Plugin {
   PortCfg ports;
   clap_plugin_t plug; const clap_host_t *host; double fs = 48000; wisent::Core *core = nullptr; std::atomic<double> val[P_COUNT]; std::atomic<bool> dirty{true}, fresh{true}, active{false};
-  std::atomic<double> load{0}, eye{0}; std::vector<float> a, oa; long quiet = 0; std::atomic<bool> sleeping{false}; wisent::Setting cur; double outG = 1;
-  wisentgui::Gui *gui = nullptr; Display *dpy = nullptr; clap_id timerId = CLAP_INVALID_ID; std::mutex qm; std::recursive_mutex gm; struct GuiEv { int id; double v; int kind; }; std::deque<GuiEv> guiQ; int gestId = -1; double guiW = 1640, guiH = 0;
+  std::atomic<double> load{0}, eye{0}; std::vector<float> a, oa; long quiet = 0; std::atomic<bool> sleeping{false}; wisent::Setting cur; double outG = 1, outGT = 1, aOut = 0;
+  // Abtastwerte seit dem letzten Gleitschritt (über Blockgrenzen, ab 1.10); zuletzt gemeldete Latenz
+  long glideCnt = 0; uint32_t latRep = wisent::Core::LAT;
+  wisentgui::Gui *gui = nullptr; Display *dpy = nullptr; clap_id timerId = CLAP_INVALID_ID; int fdReg = -1; std::mutex qm; std::recursive_mutex gm; struct GuiEv { int id; double v; int kind; }; std::deque<GuiEv> guiQ; int gestId = -1; double guiW = 1640, guiH = 0;
 #ifdef _WIN32
   double guiScale = 1;   // Windows: Anzeigeskalierung des Hosts (set_scale); Fenstergrößen sind dort Gerätepixel
 #endif
   std::string diagMode, diagTxt; int diagCnt = 0;
   std::array<double, 4> heads() const { return {val[P_H1].load(), val[P_H2].load(), val[P_H3].load(), val[P_H4].load()}; }   // Kopfstellungen (ms bei 50 Hz, ab 1.4)
   wisent::Setting target() const { wisent::Setting s; s.input = val[P_INPUT].load() / 10; s.swell = val[P_SWELL].load() / 10; s.volume = val[P_VOLUME].load() / 10; s.bass = val[P_BASS].load() / 10; s.treble = val[P_TREBLE].load() / 10; s.dry = val[P_DRY].load() / 10;
-    s.mode = std::max(0, std::min(2, (int)std::lround(val[P_MODE].load()))); for (int k = 0; k < 4; k++) { s.out[k] = val[P_OUT1 + k].load() > 0.5; s.fb[k] = val[P_FB1 + k].load() > 0.5; } return s; }
+    s.mode = std::max(0, std::min(2, (int)std::lround(val[P_MODE].load()))); for (int k = 0; k < 4; k++) { s.out[k] = std::lround(val[P_OUT1 + k].load()) >= 1; s.fb[k] = std::lround(val[P_FB1 + k].load()) >= 1; } return s; }
+  // gestufte Werte wie die Anzeige gerundet (ab 1.10; vorher 0,5 angezeigt „60 Hz“, gerechnet 50 Hz)
+  int mains() const { return std::lround(val[P_MAINS].load()) >= 1 ? 60 : 50; }
 };
 static Plugin *P(const clap_plugin_t *p) { return (Plugin*)p->plugin_data; }
 
@@ -73,18 +77,26 @@ static bool par_v2t(const clap_plugin_t *, clap_id id, double v, char *buf, uint
   if (d.names) { int k = (int)std::lround(v); if (k < 0) k = 0; if (k >= d.nn) k = d.nn - 1; std::snprintf(buf, n, "%s", d.names[k]); return true; }
   switch (id) { case P_LEVEL: std::snprintf(buf, n, "%.0f mV", v); break; case P_OUTDB: std::snprintf(buf, n, "%+.1f dB", v); break; case P_SPEED: std::snprintf(buf, n, "%.2fx", v); break; default: std::snprintf(buf, n, "%.1f", v); }
   return true; }
+// Text → Wert (ab 1.10): Namen ohne Rücksicht auf Groß-/Kleinschreibung, auch abgekürzt („50“ → „50 Hz“, „on“); Zahlen gerundet (gestuft) und auf den
+// Bereich geklemmt; LEVEL in mV, „2 V“ = 2000 mV
 static bool par_t2v(const clap_plugin_t *, clap_id id, const char *txt, double *out) {
-  if (id >= P_COUNT) return false; const PDef &d = PD[id];
-  if (d.names) { for (int k = 0; k < d.nn; k++) if (std::strncmp(txt, d.names[k], std::strlen(d.names[k])) == 0) { *out = k; return true; } }
-  *out = tsnum::parse(txt); return std::isfinite(*out); }
-static void apply_events(Plugin *pl, const clap_input_events_t *in) {
-  if (!in) return; uint32_t n = in->size(in);
-  for (uint32_t i = 0; i < n; i++) { const clap_event_header_t *h = in->get(in, i);
-    if (h->space_id != CLAP_CORE_EVENT_SPACE_ID) continue;
-    if (h->type == CLAP_EVENT_PARAM_VALUE) { const clap_event_param_value_t *e = (const clap_event_param_value_t*)h; if (e->param_id < P_COUNT && std::isfinite(e->value)) { pl->val[e->param_id].store(std::max(PD[e->param_id].lo, std::min(PD[e->param_id].hi, e->value))); pl->dirty = true; } } }
-}
-static void emit_gui(Plugin *pl, const clap_output_events_t *out) {
-  std::lock_guard<std::mutex> lk(pl->qm);
+  if (id >= P_COUNT || !txt) return false; const PDef &d = PD[id]; while (*txt == ' ') txt++; size_t n = std::strlen(txt); while (n && txt[n - 1] == ' ') n--;
+  auto lower = [](char c) { return (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c); };
+  if (d.names && n) for (int k = 0; k < d.nn; k++) { const size_t m = std::strlen(d.names[k]); bool eq = n <= m; for (size_t i = 0; eq && i < n; i++) eq = lower(txt[i]) == lower(d.names[k][i]); if (eq) { *out = k; return true; } }
+  double v = tsnum::parse(txt); if (!std::isfinite(v)) return false;
+  // „50“/„60“ als Netzfrequenz
+  if (id == P_MAINS) v = v >= 55 ? 1 : v > 1.5 ? 0 : v;
+  if (id == P_LEVEL) { bool milli = false, volt = false; for (size_t i = 0; i < n; i++) { if (lower(txt[i]) == 'm' && i + 1 < n && lower(txt[i + 1]) == 'v') milli = true; if (lower(txt[i]) == 'v') volt = true; } if (volt && !milli) v *= 1000; }
+  if (d.names) v = std::round(v); *out = std::max(d.lo, std::min(d.hi, v)); return true; }
+// Wert eines Parameters setzen: geklemmt, gestufte gerundet (ab 1.10)
+static double clampP(int id, double v) { v = std::max(PD[id].lo, std::min(PD[id].hi, v)); return PD[id].names ? std::round(v) : v; }
+static void apply_event(Plugin *pl, const clap_event_header_t *h) {
+  if (h->space_id != CLAP_CORE_EVENT_SPACE_ID || h->type != CLAP_EVENT_PARAM_VALUE) return;
+  const clap_event_param_value_t *e = (const clap_event_param_value_t*)h; if (e->param_id < P_COUNT && std::isfinite(e->value)) { pl->val[e->param_id].store(clampP(e->param_id, e->value)); pl->dirty = true; } }
+static void apply_events(Plugin *pl, const clap_input_events_t *in) { if (!in) return; const uint32_t n = in->size(in); for (uint32_t i = 0; i < n; i++) apply_event(pl, in->get(in, i)); }
+// audio: im Audio-Faden nicht warten (ab 1.10 try_lock; hält die Oberfläche die Warteschlange gerade, geht sie im nächsten Block hinaus)
+static void emit_gui(Plugin *pl, const clap_output_events_t *out, bool audio = false) {
+  std::unique_lock<std::mutex> lk(pl->qm, std::defer_lock); if (audio) { if (!lk.try_lock()) return; } else lk.lock();
   while (!pl->guiQ.empty()) { auto q = pl->guiQ.front(); pl->guiQ.pop_front(); if (!out) continue;
     if (q.kind) { clap_event_param_gesture_t g{}; g.header.size = sizeof g; g.header.type = q.kind == 1 ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END; g.header.space_id = CLAP_CORE_EVENT_SPACE_ID; g.param_id = q.id; out->try_push(out, &g.header); continue; }
     clap_event_param_value_t e{}; e.header.size = sizeof e; e.header.type = CLAP_EVENT_PARAM_VALUE; e.header.space_id = CLAP_CORE_EVENT_SPACE_ID; e.param_id = q.id; e.value = q.v; e.note_id = -1; e.port_index = -1; e.channel = -1; e.key = -1; out->try_push(out, &e.header); }
@@ -96,7 +108,8 @@ static const clap_plugin_params_t EXT_PARAMS = {par_count, par_info, par_value, 
 static uint32_t ap_count(const clap_plugin_t *, bool) { return 1; }
 static bool ap_get(const clap_plugin_t *p, uint32_t i, bool is_input, clap_audio_port_info_t *info) { return portInfo(P(p)->ports, i, is_input, info); }
 static bool cap_can(const clap_plugin_t *, const clap_audio_port_configuration_request *r, uint32_t n) { return portReqOk(r, n); }
-static bool cap_apply(const clap_plugin_t *p, const clap_audio_port_configuration_request *r, uint32_t n) { if (!portReqOk(r, n)) return false; portApply(P(p)->ports, r, n); return true; }
+// nur inaktiv (CLAP: apply_configuration darf nur bei deaktiviertem Plugin gerufen werden; ab 1.10 geprüft)
+static bool cap_apply(const clap_plugin_t *p, const clap_audio_port_configuration_request *r, uint32_t n) { if (P(p)->active || !portReqOk(r, n)) return false; portApply(P(p)->ports, r, n); return true; }
 static const clap_plugin_configurable_audio_ports_t EXT_CAP = {cap_can, cap_apply};
 static const clap_plugin_audio_ports_t EXT_PORTS = {ap_count, ap_get};
 
@@ -106,21 +119,35 @@ static bool st_save(const clap_plugin_t *p, const clap_ostream_t *s) { char buf[
 // Nach dem Laden des Zustands (ab 2026-11-27): dem Host melden, dass sich Parameterwerte geändert haben (CLAP_PARAM_RESCAN_VALUES) – sonst zeigt er
 // bis zur nächsten Änderung die alten Werte (clap-validator state-reproducibility-*); clap-wrapper gibt das an VST3 als kParamValuesChanged weiter
 static void rescanValues(Plugin *pl) { auto *hp = (const clap_host_params_t*)pl->host->get_extension(pl->host, CLAP_EXT_PARAMS); if (hp && hp->rescan) hp->rescan(pl->host, CLAP_PARAM_RESCAN_VALUES); }
+// Zustand laden (ab 1.10 streng): jede nicht leere Zeile muss „Nummer=Zahl“ sein (Nummer nur Ziffern, Zahl endlich), sonst wird nichts übernommen.
+// Fehlende Nummern: Grundwert; fehlt DRY (17, Zustände von 1.0), gilt 6,7 wie damals (Grundwert seit 1.8: 8,7).
 static bool st_load(const clap_plugin_t *p, const clap_istream_t *s) { std::string all; char buf[256]; while (true) { int64_t r = s->read(s, buf, sizeof buf); if (r <= 0) break; all.append(buf, (size_t)r); if (all.size() > 65536) return false; }
   if (all.empty()) return false;   // leerer Zustand (ab 2026-11-27): nichts laden, Fehler melden (clap-validator state-invalid-empty)
-  bool seen[P_COUNT] = {};
+  bool seen[P_COUNT] = {}; double nv[P_COUNT]; int good = 0;
   size_t pos = 0; while (pos < all.size()) { size_t e = all.find('\n', pos); if (e == std::string::npos) e = all.size(); std::string line = all.substr(pos, e - pos); pos = e + 1;
-    size_t q = line.find('='); if (q == std::string::npos) continue; int id = std::atoi(line.substr(0, q).c_str()); double v = tsnum::parse(line.substr(q + 1).c_str()); if (id >= 0 && id < P_COUNT && std::isfinite(v)) { P(p)->val[id].store(std::max(PD[id].lo, std::min(PD[id].hi, v))); seen[id] = true; } }
-  for (int i = 0; i < P_COUNT; i++) if (!seen[i]) P(p)->val[i].store(PD[i].def);
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back(); if (line.empty()) continue;
+    const size_t q = line.find('='); if (q == std::string::npos || q == 0) return false;
+    for (size_t i = 0; i < q; i++) if (line[i] < '0' || line[i] > '9') return false;
+    char *end = nullptr; const long id = std::strtol(line.c_str(), &end, 10); if (end != line.c_str() + q) return false;
+    const double v = tsnum::parse(line.c_str() + q + 1); if (!std::isfinite(v)) return false;
+    // unbekannte Nummern (spätere Fassungen) überspringen
+    if (id >= 0 && id < P_COUNT) { nv[id] = clampP((int)id, v); seen[id] = true; good++; } }
+  if (!good) return false;
+  for (int i = 0; i < P_COUNT; i++) P(p)->val[i].store(seen[i] ? nv[i] : i == P_DRY ? 6.7 : PD[i].def);
   P(p)->dirty = true; rescanValues(P(p)); return true; }
 static const clap_plugin_state_t EXT_STATE = {st_save, st_load};
 
 // ---- Plugin ----
 static bool pl_init(const clap_plugin_t *) { return true; }
+#if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
+// Hosts ohne Timer (ab 1.10): das Fenster bekommt seine X-Ereignisse über posix-fd-support (Verbindung zum X-Server); vorher blieb es dann tot
+static void unregFd(Plugin *pl) { if (pl->fdReg < 0) return; auto *hf = (const clap_host_posix_fd_support_t*)pl->host->get_extension(pl->host, CLAP_EXT_POSIX_FD_SUPPORT); if (hf && hf->unregister_fd) hf->unregister_fd(pl->host, pl->fdReg); pl->fdReg = -1; }
+#endif
 static void stopAll(Plugin *pl) { delete pl->core; pl->core = nullptr; }
 static void pl_destroy(const clap_plugin_t *p) { Plugin *pl = P(p);
 #if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
   { auto *ht = (const clap_host_timer_support_t*)pl->host->get_extension(pl->host, CLAP_EXT_TIMER_SUPPORT); if (ht && pl->timerId != CLAP_INVALID_ID) { ht->unregister_timer(pl->host, pl->timerId); pl->timerId = CLAP_INVALID_ID; } }
+  unregFd(pl);
 #endif
 #ifndef TS_NO_GUI
   { TSX_GUARD; std::lock_guard<std::recursive_mutex> glk(pl->gm); if (pl->gui) { pl->gui->destroy(); delete pl->gui; pl->gui = nullptr; }
@@ -131,42 +158,59 @@ static void pl_destroy(const clap_plugin_t *p) { Plugin *pl = P(p);
 #endif
   stopAll(pl); delete pl; }
 // Hauptfaden: Netze übersetzen, Ruhezustand einschwingen (etwa 0,1 s), Trommel anlegen (etwa 1 s Draht bei doppelter Rate)
+// ab 1.10: alle Einstellungen sofort (auch WOBBLE), dirty gesetzt, geänderte Latenz dem Host gemeldet (CLAP: in activate erlaubt)
 static bool pl_activate(const clap_plugin_t *p, double sr, uint32_t, uint32_t maxf) { Plugin *pl = P(p); pl->fs = sr; stopAll(pl);
-  try { pl->cur = pl->target(); pl->core = new wisent::Core(); pl->core->init(sr, pl->cur, pl->val[P_MAINS].load() > 0.5 ? 60 : 50, pl->val[P_LEVEL].load() / 1000, pl->val[P_SPEED].load()); pl->core->setHeads(pl->heads().data(), true); }
+  try { pl->cur = pl->target(); pl->core = new wisent::Core(); pl->core->init(sr, pl->cur, pl->mains(), pl->val[P_LEVEL].load() / 1000, pl->val[P_SPEED].load()); pl->core->setHeads(pl->heads().data(), true);
+    pl->core->setWobble(pl->val[P_WOB].load() / 10, true); }
   catch (...) { stopAll(pl); return false; }
-  for (auto *v : {&pl->a, &pl->oa}) v->assign(maxf + 16, 0); pl->fresh = true; pl->active = true; return true; }
+  pl->outG = pl->outGT = std::pow(10.0, pl->val[P_OUTDB].load() / 20); pl->aOut = 1 - std::exp(-1 / (0.02 * sr)); pl->glideCnt = 0;
+  for (auto *v : {&pl->a, &pl->oa}) v->assign(maxf + 16, 0); pl->fresh = true; pl->dirty = true; pl->active = true;
+  const uint32_t lat = (uint32_t)pl->core->lat; if (lat != pl->latRep) { pl->latRep = lat; auto *hl = (const clap_host_latency_t*)pl->host->get_extension(pl->host, CLAP_EXT_LATENCY); if (hl && hl->changed) hl->changed(pl->host); }
+  return true; }
 static void pl_deactivate(const clap_plugin_t *p) { Plugin *pl = P(p); pl->active = false; stopAll(pl); }
 static bool pl_start(const clap_plugin_t *p) { P(p)->fresh = true; return true; }
 static void pl_stop(const clap_plugin_t *) {}
 static void pl_reset(const clap_plugin_t *p) { P(p)->fresh = true; }
 static void zeroOut(const clap_process_t *pr) { for (uint32_t k = 0; k < pr->audio_outputs_count; k++) { clap_audio_buffer_t &o = pr->audio_outputs[k]; for (uint32_t c = 0; c < o.channel_count; c++) { if (o.data32) std::memset(o.data32[c], 0, pr->frames_count * sizeof(float)); else if (o.data64) std::memset(o.data64[c], 0, pr->frames_count * sizeof(double)); } } }
-// Reglerstellungen gleiten (etwa 70 ms über den ganzen Weg), Netze werden höchstens alle 32 Abtastwerte (bei 48 kHz; gleiche Zeit bei anderen Raten) neu übersetzt (meist Rang-1-Änderungen);
-// Tasten wirken sofort
-static void follow(Plugin *pl) { if (wisent::glideTo(pl->cur, pl->target())) pl->core->apply(pl->cur);
-  pl->core->setSpeed(pl->val[P_MAINS].load() > 0.5 ? 60 : 50, pl->val[P_SPEED].load()); pl->core->setWobble(pl->val[P_WOB].load() / 10); pl->core->setHeads(pl->heads().data()); pl->core->vin = pl->val[P_LEVEL].load() / 1000; pl->outG = std::pow(10.0, pl->val[P_OUTDB].load() / 20); }
+// Reglerstellungen gleiten (0,01 je Schritt, ein Schritt alle 32 Abtastwerte bei 48 kHz, gleiche Zeit bei jeder Rate: etwa 67 ms über den ganzen Weg; ab 1.10
+// zählt der Abstand über Blockgrenzen, unabhängig von der Blockgröße). Tasten wirken sofort; Drehzahl, WOBBLE, Köpfe, LEVEL und OUTPUT gleiten im Kern bzw. hier.
+// apply ändert nur Widerstandswerte (ohne Speicheranforderung).
+static void follow(Plugin *pl) { wisent::Core &c = *pl->core; wisent::Setting t = pl->target(); if (wisent::buttonsTo(pl->cur, t)) c.apply(pl->cur);
+  c.setSpeed(pl->mains(), pl->val[P_SPEED].load()); c.setWobble(pl->val[P_WOB].load() / 10); c.setHeads(pl->heads().data()); c.setVin(pl->val[P_LEVEL].load() / 1000); pl->outGT = std::pow(10.0, pl->val[P_OUTDB].load() / 20); }
+static void glideStep(Plugin *pl) { if (wisent::glideTo(pl->cur, pl->target())) pl->core->apply(pl->cur); }
 static bool settled(const Plugin *pl) { return wisent::sameKnobs(pl->cur, pl->target()); }
 static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_process_t *pr) {
-  Plugin *pl = P(p); apply_events(pl, pr->in_events); emit_gui(pl, pr->out_events);
-  uint32_t n = pr->frames_count; if (!pl->active || !pl->core || pr->audio_inputs_count < 1 || pr->audio_outputs_count < 1) { zeroOut(pr); return CLAP_PROCESS_CONTINUE; }
-  if (n == 0) return CLAP_PROCESS_CONTINUE;
+  Plugin *pl = P(p); emit_gui(pl, pr->out_events, true);
+  uint32_t n = pr->frames_count; if (!pl->active || !pl->core || pr->audio_inputs_count < 1 || pr->audio_outputs_count < 1 || n == 0) { apply_events(pl, pr->in_events); if (n) zeroOut(pr); return CLAP_PROCESS_CONTINUE; }
   wisent::Core &c = *pl->core; const clap_audio_buffer_t &in = pr->audio_inputs[0]; clap_audio_buffer_t &out = pr->audio_outputs[0];
   if (pl->a.size() < n) for (auto *v : {&pl->a, &pl->oa}) v->assign(n + 16, 0);
   float *a = pl->a.data(), *oa = pl->oa.data();
-  if (pl->fresh.exchange(false)) { c.drum.clear(); pl->quiet = 0; pl->sleeping = false; }   // Neubeginn (activate, start, reset): Trommel leeren
+  // Neubeginn (activate, start, reset): Ruhezustand wie nach dem Einrichten (ab 1.10; vorher nur Trommel geleert)
+  if (pl->fresh.exchange(false)) { c.rest(); pl->quiet = 0; pl->sleeping = false; }
   for (uint32_t i = 0; i < n; i++) { double x = 0; uint32_t nc = std::max(1u, in.channel_count); for (uint32_t ch = 0; ch < nc && ch < in.channel_count; ch++) x += in.data32 ? in.data32[ch][i] : in.data64 ? in.data64[ch][i] : 0; a[i] = (float)(x / nc); }
   float inPk = 0; for (uint32_t i = 0; i < n; i++) inPk = std::max(inPk, std::fabs(a[i]));
-  bool busy = pl->dirty.load() || !settled(pl);
+  const clap_input_events_t *ev = pr->in_events; const uint32_t nev = ev ? ev->size(ev) : 0;
+  bool busy = pl->dirty.load() || !settled(pl) || nev > 0 || pl->outG != pl->outGT;
   if (pl->sleeping && (inPk >= 1e-6f || busy)) { pl->sleeping = false; pl->quiet = 0; }
-  if (pl->sleeping) { pl->eye = 0; zeroOut(pr); return CLAP_PROCESS_CONTINUE; }
+  if (pl->sleeping) { apply_events(pl, ev); pl->eye = 0; zeroOut(pr); return CLAP_PROCESS_CONTINUE; }
   auto t0 = std::chrono::steady_clock::now(); double outPk = 0;
-  const uint32_t ck = (uint32_t)std::max(32L, std::lround(32 * pl->fs / 48000)); for (uint32_t i0 = 0; i0 < n; i0 += ck) { if (pl->dirty.exchange(false) || !settled(pl)) follow(pl); uint32_t e = std::min(n, i0 + ck);
-    for (uint32_t i = i0; i < e; i++) { double y = c.tick(a[i]) * pl->outG; if (!std::isfinite(y)) y = 0; oa[i] = (float)y; outPk = std::max(outPk, std::fabs(y)); } }
+  // Ereignisse zu ihrer Zeit im Block (ab 1.10; vorher alle am Blockanfang)
+  const long ck = std::max(32L, std::lround(32 * pl->fs / 48000)); uint32_t ei = 0;
+  for (uint32_t i = 0; i < n; i++) {
+    for (; ei < nev; ei++) { const clap_event_header_t *h = ev->get(ev, ei); if (h->time > i) break; apply_event(pl, h); }
+    if (pl->dirty.exchange(false)) follow(pl);
+    if (++pl->glideCnt >= ck) { pl->glideCnt = 0; if (!settled(pl)) glideStep(pl); }
+    if (pl->outG != pl->outGT) { pl->outG += pl->aOut * (pl->outGT - pl->outG); if (std::fabs(pl->outG - pl->outGT) <= 1e-9 * pl->outGT) pl->outG = pl->outGT; }
+    double y = c.tick(a[i]) * pl->outG; if (!std::isfinite(y)) y = 0; oa[i] = (float)y; outPk = std::max(outPk, std::fabs(y)); }
+  for (; ei < nev; ei++) apply_event(pl, ev->get(ev, ei));
   pl->eye = c.eye;
   double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), ratio = dt / (n / pl->fs); pl->load = pl->load * 0.9 + ratio * 0.1;
   for (uint32_t ch = 0; ch < out.channel_count; ch++) for (uint32_t i = 0; i < n; i++) { if (out.data32) out.data32[ch][i] = oa[i]; else if (out.data64) out.data64[ch][i] = oa[i]; }
-  // Schlafen: Eingang still (< −120 dBFS) und Ausgang unter −70 dBFS (Rauschen des Drahts liegt darunter) für eine Trommelumdrehung + 2 s
-  if (inPk < 1e-6f && outPk < 3e-4) pl->quiet += n; else pl->quiet = 0;
-  if (pl->quiet >= (long)((c.drum.trev + 2) * pl->fs) && !pl->sleeping) { pl->sleeping = true; pl->load = 0; c.drum.clear(); }
+  // Schlafen: Eingang still (< −120 dBFS) und Ausgang eine Trommelumdrehung + 2 s unter −70 dBFS (Rauschen des Drahts liegt bei LEVEL 200 mV und OUTPUT 0 dB
+  // weit darunter); ab 1.10 wandert die Schwelle mit LEVEL und OUTPUT (das Rauschen am Ausgang wächst mit 1/LEVEL; vorher schlief es unter etwa 25 mV nie)
+  const double thr = 3e-4 * (0.2 / std::max(0.02, c.vinT)) * pl->outGT;
+  if (inPk < 1e-6f && outPk < thr) pl->quiet += n; else pl->quiet = 0;
+  if (pl->quiet >= (long)((c.drum.trev + 2) * pl->fs) && !pl->sleeping) { pl->sleeping = true; pl->load = 0; c.rest(); }
   return CLAP_PROCESS_CONTINUE;
 }
 static clap_process_status pl_process(const clap_plugin_t *p, const clap_process_t *pr) {
@@ -176,7 +220,7 @@ static clap_process_status pl_process(const clap_plugin_t *p, const clap_process
 static void pl_main(const clap_plugin_t *) {}
 #ifndef TS_NO_GUI
 static void gui_tick(Plugin *pl);
-static void gui_setp(Plugin *pl, int id, double v) { v = std::max(PD[id].lo, std::min(PD[id].hi, v)); if (pl->val[id].load() == v) return; pl->val[id].store(v); pl->dirty = true;
+static void gui_setp(Plugin *pl, int id, double v) { v = clampP(id, v); if (pl->val[id].load() == v) return; pl->val[id].store(v); pl->dirty = true;
     { std::lock_guard<std::mutex> lk(pl->qm); bool g = pl->gestId == id; if (!g) pl->guiQ.push_back({id, 0, 1}); pl->guiQ.push_back({id, v, 0}); if (!g) pl->guiQ.push_back({id, 0, 2}); }
   auto *hp = (const clap_host_params_t*)pl->host->get_extension(pl->host, CLAP_EXT_PARAMS); if (hp) hp->request_flush(pl->host); }
 static void gui_gesture(Plugin *pl, int id, bool begin) { if (id < 0 || id >= P_COUNT) return;
@@ -196,10 +240,15 @@ static bool g_create(const clap_plugin_t *p, const char *api, bool floating) { P
 #ifdef TS_OWNVIEW
   { std::lock_guard<std::recursive_mutex> glk(pl->gm); if (pl->gui) pl->gui->onTick = [pl]() { gui_tick(pl); }; }
 #else
-  auto *ht = (const clap_host_timer_support_t*)pl->host->get_extension(pl->host, CLAP_EXT_TIMER_SUPPORT); if (ht && pl->timerId == CLAP_INVALID_ID) ht->register_timer(pl->host, 33, &pl->timerId);
+  auto *ht = (const clap_host_timer_support_t*)pl->host->get_extension(pl->host, CLAP_EXT_TIMER_SUPPORT); if (ht && ht->register_timer && pl->timerId == CLAP_INVALID_ID) ht->register_timer(pl->host, 33, &pl->timerId);
+  if (pl->timerId == CLAP_INVALID_ID && pl->fdReg < 0 && pl->dpy) { auto *hf = (const clap_host_posix_fd_support_t*)pl->host->get_extension(pl->host, CLAP_EXT_POSIX_FD_SUPPORT);
+    const int fd = ConnectionNumber(pl->dpy); if (hf && hf->register_fd && hf->register_fd(pl->host, fd, CLAP_POSIX_FD_READ)) pl->fdReg = fd; }
 #endif
   return true; }
 static void g_destroy(const clap_plugin_t *p) { Plugin *pl = P(p); TSX_GUARD; if (pl->gestId >= 0) gui_gesture(pl, pl->gestId, false); auto *ht = (const clap_host_timer_support_t*)pl->host->get_extension(pl->host, CLAP_EXT_TIMER_SUPPORT); if (ht && pl->timerId != CLAP_INVALID_ID) { ht->unregister_timer(pl->host, pl->timerId); pl->timerId = CLAP_INVALID_ID; }
+#if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
+  unregFd(pl);
+#endif
   std::lock_guard<std::recursive_mutex> glk(pl->gm); if (pl->gui) { pl->gui->destroy(); delete pl->gui; pl->gui = nullptr; }
 #ifndef TS_OWNVIEW
   if (pl->dpy) { XSync(pl->dpy, False); }
@@ -239,17 +288,24 @@ static const clap_plugin_gui_t EXT_GUI = {g_supported, g_preferred, g_create, g_
 #endif
 static uint32_t g_latency(const clap_plugin_t *p) { Plugin *pl = P(p); return pl->core ? (uint32_t)pl->core->lat : wisent::Core::LAT; }   // nach activate gültig (Rate)
 static const clap_plugin_latency_t EXT_LATENCY = {g_latency};
-// Echo klingt nach (CLAP tail): ECHO bis zum letzten Kopf, REPEAT/SWELL mit Rückkopplung länger (schwingt die Schleife: ohne Ende)
-// Schwelle der Schleife über der Geschwindigkeit (wisent::loopThreshold, ein Rückkopplungskopf; hier etwas darunter)
-static uint32_t g_tail(const clap_plugin_t *p) { Plugin *pl = P(p); int m = (int)std::lround(pl->val[P_MODE].load()); double sw = pl->val[P_SWELL].load() / 10;
-  double thr = wisent::loopThreshold((pl->val[P_MAINS].load() > 0.5 ? 1.2 : 1.0) * pl->val[P_SPEED].load()) - 0.02;
-  if (m != 0 && sw >= thr) return UINT32_MAX; double hmx = 0; for (int k = 0; k < 4; k++) hmx = std::max(hmx, pl->val[P_H1 + k].load()); const double rl = (pl->val[P_MAINS].load() > 0.5 ? 1.2 : 1.0) * std::max(0.25, pl->val[P_SPEED].load());
-  double t = m == 0 ? std::max(0.4 / std::max(0.25, pl->val[P_SPEED].load()), hmx / 1000 / rl + 0.1) : std::max(0.4, hmx / 1000 / rl + 0.1) + 30 * std::pow(sw / std::min(1.0, thr), 3); return (uint32_t)std::lround(t * pl->fs); }   // ab 1.4: späteste Kopfstellung
+// Echo klingt nach (CLAP tail; ab 1.10 überarbeitet). ECHO oder ohne Rückkopplungskopf: bis zum spätesten gedrückten Kopf. REPEAT/SWELL mit mindestens einem
+// Rückkopplungskopf: schwingt die Schleife (wisent::loopThreshold für die Zahl der gedrückten Köpfe, Originalstellung, sonst die Schranke für beliebige Stellungen;
+// 0,02 darunter, unter 44,1 kHz weitere 0,035), ohne Ende; sonst Sockel von fünf Umläufen des spätesten Rückkopplungskopfs (REPEAT Kopf 4, LENGTH OF SWELL 0:
+// über −60 dB bis 1,2 s) plus 30·(sw/Schwelle)³ s. WOBBLE dämpft die Schleife zusätzlich (nicht gerechnet: die Meldung liegt auf der sicheren Seite).
+static uint32_t g_tail(const clap_plugin_t *p) { Plugin *pl = P(p); const int m = (int)std::lround(pl->val[P_MODE].load()); const double sw = pl->val[P_SWELL].load() / 10;
+  const double r = (pl->mains() == 60 ? 1.2 : 1.0) * std::max(0.25, pl->val[P_SPEED].load()); int nfb = 0; bool orig = true; double tOut = 0, tFb = 0;
+  for (int k = 0; k < 4; k++) { const double hm = wisent::Core::headMult(pl->val[P_H1 + k].load()), t = hm * wisent::Core::HEAD_MS0 / 1000 / r; if (hm != k + 1) orig = false;
+    if (std::lround(pl->val[P_OUT1 + k].load()) >= 1) tOut = std::max(tOut, t); if (std::lround(pl->val[P_FB1 + k].load()) >= 1) { nfb++; tFb = std::max(tFb, t); } }
+  if (m == 0 || nfb == 0) { const double t = std::max(0.4, std::max(tOut, tFb) + 0.1); return (uint32_t)std::lround(t * pl->fs); }
+  const double thr = wisent::loopThreshold(r, nfb, orig) - 0.02 - (pl->fs < 44000 ? 0.035 : 0); if (sw >= thr) return UINT32_MAX;
+  const double t = std::max(0.4, std::max(tOut, tFb) + 5 * tFb + 0.1) + 30 * std::pow(sw / std::min(1.0, std::max(0.05, thr)), 3); return (uint32_t)std::lround(std::min(t, 3600.0) * pl->fs); }
 static const clap_plugin_tail_t EXT_TAIL = {g_tail};
 #if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
 static void on_timer(const clap_plugin_t *p, clap_id) { Plugin *pl = P(p); TSX_GUARD; std::unique_lock<std::recursive_mutex> glk(pl->gm, std::try_to_lock); if (!glk.owns_lock()) return;
   try { if (pl->gui) { gui_tick(pl); pl->gui->pump(); } } catch (...) {} }
 static const clap_plugin_timer_support_t EXT_TIMER = {on_timer};
+static void on_fd(const clap_plugin_t *p, int, clap_posix_fd_flags_t) { on_timer(p, CLAP_INVALID_ID); }
+static const clap_plugin_posix_fd_support_t EXT_FD = {on_fd};
 #endif
 
 static const void *pl_ext(const clap_plugin_t *, const char *id) {
@@ -258,10 +314,11 @@ static const void *pl_ext(const clap_plugin_t *, const char *id) {
 #endif
 #if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
   if (!std::strcmp(id, CLAP_EXT_TIMER_SUPPORT)) return &EXT_TIMER;
+  if (!std::strcmp(id, CLAP_EXT_POSIX_FD_SUPPORT)) return &EXT_FD;
 #endif
   if (!std::strcmp(id, CLAP_EXT_LATENCY)) return &EXT_LATENCY; if (!std::strcmp(id, CLAP_EXT_TAIL)) return &EXT_TAIL; if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &EXT_PARAMS; if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &EXT_PORTS; if (!std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS) || !std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS_COMPAT)) return &EXT_CAP; if (!std::strcmp(id, CLAP_EXT_STATE)) return &EXT_STATE; return nullptr; }
 static const char *FEATURES[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_DELAY, CLAP_PLUGIN_FEATURE_MONO, nullptr};
-static const clap_plugin_descriptor_t DESC = {CLAP_VERSION_INIT, "de.tonestack.wisent-echoreck", "Wisent Echoreck (after Binson Echorec PE 603 T)", "tonestack", "", "", "", TS_VERSION, "Tube echo with magnetic drum after the schematic of the Binson Echorec PE 603 T: input, mixer and record amplifier as tube circuits (ECC83, ECC82), steel-wire drum with four playback heads (74, 148, 222, 296 ms at 50 Hz), permanent-magnet erase, playback preamps, ECHO/REPEAT/SWELL, playback and feedback head buttons, length of swell, volume, bass, treble, magic eye; level, output and 50/60 Hz drum speed added, trimmer TD as dry control and varispeed (a later modification); mono", FEATURES};
+static const clap_plugin_descriptor_t DESC = {CLAP_VERSION_INIT, "de.tonestack.wisent-echoreck", "Wisent Echoreck (after Binson Echorec PE 603 T)", "tonestack", "", "", "", TS_VERSION, "Tube echo with magnetic drum after the schematic of the Binson Echorec PE 603 T: input, mixer and record amplifier as tube circuits (ECC83, ECC82), steel-wire drum with four playback heads (74, 149, 223, 298 ms at 50 Hz), permanent-magnet erase, playback preamps, ECHO/REPEAT/SWELL, playback and feedback head buttons, length of swell, volume, bass, treble, magic eye; level, output and 50/60 Hz drum speed added, trimmer TD as dry control and varispeed (a later modification); mono", FEATURES};
 static const clap_plugin_t *create(const clap_plugin_factory_t *, const clap_host_t *host, const char *id) {
   if (std::strcmp(id, DESC.id)) return nullptr; Plugin *pl = new Plugin(); pl->host = host; for (int i = 0; i < P_COUNT; i++) pl->val[i].store(PD[i].def);
   pl->plug = {&DESC, pl, pl_init, pl_destroy, pl_activate, pl_deactivate, pl_start, pl_stop, pl_reset, pl_process, pl_ext, pl_main}; return &pl->plug; }

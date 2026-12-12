@@ -33,7 +33,7 @@ clang++ "${FL[@]}" -DTS_GUI_HDR='"etluschgui.hpp"' -DTS_NS=etgui -DTS_FW=FW -DTS
 /tmp/render_slo "$O/slo.png" 0=4 1=7 2=6 3=4 4=6 5=3 6=4 7=6 8=1 9=1 10=0 11=100 12=1 13=0 14=0
 /tmp/render_kai "$O/kaiserin.png" 0=1 1=6 2=7 3=5 4=4 5=6 6=3 7=5 8=0
 /tmp/render_blech "$O/blech.png" 0=2.6 1=2 2=35 3=20 4=0
-/tmp/render_wisent "$O/wisent.png" 0=3 1=6 2=8 3=5 4=6 5=1 6=0 7=1 8=0 9=0 10=0 11=1 12=0 13=0 14=200 15=0 16=0 17=6.7 18=1 19=3 20=74.4 21=148.8 22=300 23=500 24=1
+/tmp/render_wisent "$O/wisent.png" 0=3 1=6 2=8 3=5 4=6 5=1 6=0 7=1 8=0 9=0 10=0 11=1 12=0 13=0 14=200 15=0 16=0 17=8.7 18=1 19=3 20=74.4 21=148.8 22=300 23=500 24=1
 /tmp/render_viereck "$O/viereck.png" 0=2 1=5 2=0.2 3=1 4=1 5=0 6=847.13 7=-10 8=0
 /tmp/render_cultec "$O/cultec.png" 0=6 1=3 2=1 3=7 4=4 5=4 6=2 7=2 8=1 9=18 10=2 11=0
 /tmp/render_svt3 "$O/svt3pro.png" 0=7 1=6 2=3 3=1 4=6.5 5=4 6=6 7=1 8=0 9=1 10=0 11=1 12=7 13=6 14=5 15=4 16=3 17=5 18=6 19=7 20=6 21=5 22=0 23=100 24=0 25=0 26=0 27=0
@@ -53,7 +53,7 @@ if arch -x86_64 /usr/bin/true 2>/dev/null; then
   arch -x86_64 /tmp/render_slo /tmp/rosetta_slo.png 0=4 1=7 2=6 3=4 4=6 5=3 6=4 7=6 8=1 9=1 10=0 11=100 12=1 13=0 14=0 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
   arch -x86_64 /tmp/render_kai /tmp/rosetta_kai.png 0=1 1=6 2=7 3=5 4=4 5=6 6=3 7=5 8=0 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
   arch -x86_64 /tmp/render_blech /tmp/rosetta_blech.png 0=2.6 1=2 2=35 3=20 4=0 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
-  arch -x86_64 /tmp/render_wisent /tmp/rosetta_wisent.png 0=3 1=6 2=8 3=5 4=6 5=1 6=0 7=1 8=0 9=0 10=0 11=1 12=0 13=0 14=200 15=0 16=0 17=6.7 18=1 19=3 20=74.4 21=148.8 22=300 23=500 24=1 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
+  arch -x86_64 /tmp/render_wisent /tmp/rosetta_wisent.png 0=3 1=6 2=8 3=5 4=6 5=1 6=0 7=1 8=0 9=0 10=0 11=1 12=0 13=0 14=200 15=0 16=0 17=8.7 18=1 19=3 20=74.4 21=148.8 22=300 23=500 24=1 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
   arch -x86_64 /tmp/render_viereck /tmp/rosetta_viereck.png 0=2 1=5 2=0.2 3=1 4=1 5=0 6=847.13 7=-10 8=0 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
   arch -x86_64 /tmp/render_cultec /tmp/rosetta_cultec.png 0=6 1=3 2=1 3=7 4=4 5=4 6=2 7=2 8=1 9=18 10=2 11=0 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
   arch -x86_64 /tmp/render_svt3 /tmp/rosetta_svt3.png 0=7 1=6 2=3 3=1 4=6.5 5=4 6=6 7=1 8=0 9=1 10=0 11=1 12=7 13=6 14=5 15=4 16=3 17=5 18=6 19=7 20=6 21=5 22=0 23=100 24=0 25=0 26=0 27=0 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
