@@ -64,6 +64,12 @@ Was je Befund geändert ist und welche Prüfung es belegt: `docs/wisent/fehlerpr
   lokal auch 22,05/32 kHz bestanden); `wisentwasm.js` (DRY 0,87, ws_loop, ws_reset, ws_pattern_t) gegen den eingebetteten Kern in linux-tests: −109 dB.
 - Rechenzeit 48 kHz etwa 38 % (vorher 27 %; doppelte Rate der Wiedergabe, engere Abbruchgrenze), bei schwingender Schleife mit schneller Trommel bis etwa 50 %.
 - Texte: SCHALTPLAN.md, README-Wisent.txt (Version 1.10), Seite, Übersicht, Plugins-Seite, LIESMICH-Mac (Rechenzeit), mac/test/run.sh (DRY 8,7).
+- Lintian: die Byte-Muster im Maschinencode, die Lintian als Tippfehler meldet, unterscheiden sich je Architektur („AfE“ auf amd64, „Taht“ auf arm64 im
+  Wisent 1.10); eine Ausnahme ohne Treffer bei gleicher Meldung bricht ab (mismatched-override). Darum Ausnahmen je Architektur in packaging/linux/lintian-overrides
+  (`tonestack-plugins [amd64]: …`), lokal mit Lintian 2.117 am amd64-Paket geprüft. Zwei CI-Läufe deshalb abgebrochen, der dritte grün.
+- Release geprüft: …_wisent-1.10_…_etlusch-1.0 mit 107 Dateien, Größe und Prüfsumme jeder Datei gegen die API und SHA256SUMS-*.txt; dist/ aktualisiert
+  (Wisent 1.10, DEB/Archive 1.20264-1, 92 Dateien unverändert), verify 216 „identisch“ (der Wisent aus der CI gleicht dem lokalen Bau); Prüfbilder
+  mac-/win-wisent.png angesehen; Seite nach dem Release veröffentlicht (Pages-Lauf mit Deploy erfolgreich).
 
 ## Etlusch 1.0: neues Plugin und neue Seite, Lampen-Phaser nach Haible / Schulte Compact Phasing A (2026-12-11, DEB 1.20263-1, Web 2026-12-11-4)
 Nach /deep-research „Seltene Phaser für den Nachbau“ wählte der Nutzer den Schulte Compact Phasing A, Name „Etlusch“ (Anagramm), Vorlage Haibles Schaltung
