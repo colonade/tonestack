@@ -54,6 +54,9 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   (Bezug −79,8; 1.3: −73,6); selbstschwingend 60 → 66 in 4 s: größter Schritt 4,6 Cent je 8 Perioden (1.3: 92 Cent). Der alte Kern fällt in allen drei
   Prüfungen durch. Rechenzeit unverändert. Gespeicherte Einstellungen bleiben gültig. Ob die CPU des Geräts die Halteglieder öfter als 1 ms auffrischt,
   ist offen (MESSPLAN Punkt 9).
+- Release geprüft: Tag …_fakeei-1.4_etlusch-1.1, 107 Dateien, Größe, Digest und alle SHA256SUMS stimmen; 88 gleichnamige Dateien unverändert gegenüber
+  dem Release davor; verify 216 „identisch“; Prüfbilder mac-/win-etlusch.png und win-fakeei.png angesehen (Fassung 1.1 bzw. 1.4, „true stereo“);
+  Seite nach dem Release neu ausgeliefert (sw.js 2026-12-12-2, Downloads Etlusch 1.1 / FakeEi 1.4 / DEB 1.20266-1 mit den Prüfsummen des Release).
 
 ## Wisent Echoreck 1.10: alle Befunde der Fehlerprüfung umgesetzt (2026-12-12, DEB 1.20264-1, Web 2026-12-12-1)
 Der Nutzer ließ die Fehlerprüfung des Wisent (Stand 1.9, zwölf getrennte Prüfungen, `docs/wisent/fehlerpruefung/BERICHT.md`, Commit 5665534) „gleich alles umsetzen“.
