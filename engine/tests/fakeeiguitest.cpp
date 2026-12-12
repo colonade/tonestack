@@ -1,6 +1,6 @@
 // GUI-Test (FakeEi MFC42): Plugin laden, Fenster in ein Elternfenster einbetten (Xvfb), Audio rechnen, Mausereignisse senden, Bild speichern.
 //   fakeeiguitest FakeEi_MFC42.clap bild.png
-// Prüft: CUTOFF ziehen (ganze Werte 0 … 127), Doppelklick, Mausrad auf RESONANCE, Poltasten (nochmals drücken = aus; Mono 8 und Stereo 4 lösen einander ab),
+// Prüft: CUTOFF ziehen (stufenlos 0 … 127, ab 1.4), Doppelklick, Mausrad auf RESONANCE, Poltasten (nochmals drücken = aus; Mono 8 und Stereo 4 lösen einander ab),
 // Typtasten, LFO/ENV, WAVE, CLOCK, TAP (Tempo aus dem Abstand), BEAT, TRIGGER (gehalten), INPUT ROUTING, LEVEL, OUTPUT, QUALITY. Rückgabe 1 bei Abweichung.
 #include "clap-1.2.2/include/clap/clap.h"
 #include <X11/Xlib.h>
@@ -59,7 +59,11 @@ int main(int argc, char **argv) {
   // 26 Clock, 27 Tempo, 28 Beat, 40 Routing, 41 LEVEL, 42 OUTPUT, 43 Quality. Lage: engine/gen/fakeeigeo_gen.h
   const int Y1 = 112, Y2 = 222, Y3 = 294;
   send(ButtonPress, kx(250), kx(Y1), 1); for (int i = 1; i <= 10; i++) { send(MotionNotify, kx(250), kx(Y1) - i * 6, 0); tick(); } send(ButtonRelease, kx(250), kx(Y1) - 60, 1); tick();
-  { double t = pv(0); bool ok = t > 96 && t == std::round(t); if (!ok) bad++; printf("Mono CUTOFF hoch gezogen: %g (Soll ganze Zahl > 96)%s\n", t, ok ? "" : "   ABWEICHUNG"); }
+  { double t = pv(0); bool ok = t > 96 && t <= 127; if (!ok) bad++; printf("Mono CUTOFF hoch gezogen: %g (Soll > 96)%s\n", t, ok ? "" : "   ABWEICHUNG"); }
+  dbl(kx(250), kx(Y1)); chk("Mono CUTOFF Doppelklick", pv(0), 96);
+  // stufenlos (ab 1.4): ein kurzer Zug ergibt keinen ganzen Wert
+  send(ButtonPress, kx(250), kx(Y1), 1); for (int i = 1; i <= 3; i++) { send(MotionNotify, kx(250), kx(Y1) - i, 0); tick(); } send(ButtonRelease, kx(250), kx(Y1) - 3, 1); tick();
+  { double t = pv(0); bool ok = t > 96 && t < 100 && t != std::round(t); if (!ok) bad++; printf("Mono CUTOFF 3 Pixel gezogen: %g (Soll stufenlos, 96 … 100)%s\n", t, ok ? "" : "   ABWEICHUNG"); }
   dbl(kx(250), kx(Y1)); chk("Mono CUTOFF Doppelklick", pv(0), 96);
   send(ButtonPress, kx(335), kx(Y1), 4); tick(); chk("Mono RESONANCE Mausrad hoch", pv(1), 26);
   click(kx(370), kx(Y2)); chk("Mono 4 Pole", pv(4), 2); click(kx(370), kx(Y2)); chk("Mono 4 Pole nochmals: aus", pv(4), 0);

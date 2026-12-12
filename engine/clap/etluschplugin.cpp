@@ -3,7 +3,7 @@
 // Geschätzt: Fotowiderstände, Lampen, Trimmer (als Parameter einstellbar). Ein Eingang wie am Gerät ((L+R)/2); Ausgänge wahlweise beide mit der Mischung
 // oder wie am Gerät (L Mischung, R trocken). Modell: LEVEL (0 dBFS = x dBu), OUTPUT, Kondensatoren der Allpässe.
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.0"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.1"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "etlusch_params.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -274,7 +274,7 @@ static const void *pl_ext(const clap_plugin_t *, const char *id) {
 #endif
   if (!std::strcmp(id, CLAP_EXT_LATENCY)) return &EXT_LATENCY; if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &EXT_PARAMS; if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &EXT_PORTS; if (!std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS) || !std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS_COMPAT)) return &EXT_CAP; if (!std::strcmp(id, CLAP_EXT_STATE)) return &EXT_STATE; return nullptr; }
 static const char *FEATURES[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_PHASER, CLAP_PLUGIN_FEATURE_STEREO, nullptr};
-static const clap_plugin_descriptor_t DESC = {CLAP_VERSION_INIT, "de.tonestack.etlusch", "Etlusch Phaser (after Haible / Schulte Compact Phasing)", "tonestack", "", "", "", TS_VERSION, "Lamp and photocell phaser simulated from J. Haible's Krautrock Phaser schematic (a clone of the Schulte Compact Phasing A): LFO with Schmitt trigger and integrator, lamp driver, two incandescent lamps as thermal model, eight LDR allpass stages, feedback after two stages, dry/wet MODULATION mix; lamps and photocells estimated", FEATURES};
+static const clap_plugin_descriptor_t DESC = {CLAP_VERSION_INIT, "de.tonestack.etlusch", "Etlusch Phaser (after Haible / Schulte Compact Phasing)", "tonestack", "", "", "", TS_VERSION, "Lamp and photocell phaser simulated from J. Haible's Krautrock Phaser schematic (a clone of the Schulte Compact Phasing A): LFO with Schmitt trigger and integrator, lamp driver, two incandescent lamps as thermal model, eight LDR allpass stages, feedback after two stages, dry/wet MODULATION mix; true stereo (two signal paths sharing the lamps) or mono like the unit; lamps and photocells estimated", FEATURES};
 static const clap_plugin_t *create(const clap_plugin_factory_t *, const clap_host_t *host, const char *id) {
   if (std::strcmp(id, DESC.id)) return nullptr; Plugin *pl = new Plugin(); pl->host = host; for (int i = 0; i < P_COUNT; i++) pl->val[i].store(PD[i].def); for (auto &x : pl->pk) x.store(0); for (auto &x : pl->liveLdr) x.store(0);
   pl->plug = {&DESC, pl, pl_init, pl_destroy, pl_activate, pl_deactivate, pl_start, pl_stop, pl_reset, pl_process, pl_ext, pl_main}; return &pl->plug; }

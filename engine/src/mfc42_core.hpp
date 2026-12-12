@@ -95,8 +95,15 @@ struct Cell {
     M[2 * 5 + 1] = -g / R / tau; M[2 * 5 + 4] = -g / R * p.rs / tau; M[2 * 5 + 2] = -1 / tau; b[2] = g / R / tau;
     M[3 * 5 + 0] = g / R / tau; M[3 * 5 + 3] = -1 / tau;
     M[4 * 5 + 0] = gq / R / tau; M[4 * 5 + 4] = -1 / tau; }
-  void design(const Parts &p, double g_, double gq_, double T_) {
-    if (g_ == g && gq_ == gq && T_ == T) return; g = g_; gq = gq_; T = T_; rs = p.rs; L = p.vsat;
+  // Übergang (ab 1.4): neue Koeffizienten werden über rn Abtastwerte linear angefahren (Steuerspannung glatt statt in Stufen im Takt der Firmware)
+  double tPhi[25] = {}, tGa[5] = {}, tGb[5] = {}, dPhi[25] = {}, dGa[5] = {}, dGb[5] = {}; int rn = 0;
+  // n ≤ 1: sofort; sonst über n Abtastwerte vom augenblicklichen Stand zum neuen
+  void design(const Parts &p, double g_, double gq_, double T_, int n = 0) {
+    if (g_ == g && gq_ == gq && T_ == T) return; g = g_; gq = gq_; T = T_; rs = p.rs; L = p.vsat; coef(p, tPhi, tGa, tGb);
+    if (n <= 1) { rn = 0; std::copy(tPhi, tPhi + 25, Phi); std::copy(tGa, tGa + 5, Ga); std::copy(tGb, tGb + 5, Gb); return; }
+    rn = n; for (int i = 0; i < 25; i++) dPhi[i] = (tPhi[i] - Phi[i]) / n; for (int i = 0; i < 5; i++) { dGa[i] = (tGa[i] - Ga[i]) / n; dGb[i] = (tGb[i] - Gb[i]) / n; } }
+  // exakte Diskretisierung bei g, gq, T
+  void coef(const Parts &p, double *Phi, double *Ga, double *Gb) const {
     double M[25], b[5]; model(p, g, gq, M, b);
     M7 A; A.n = 7; for (int i = 0; i < 5; i++) { for (int j = 0; j < 5; j++) A(i, j) = M[i * 5 + j] * T; A(i, 5) = b[i] * T; } A(5, 6) = 1;   // Eingang linear: du/dt = w (w·T = u1 − u0)
     // Ähnlichkeitsskalierung D = diag(1, 1, R, R, R, 1, 1) (Ströme als J·R): kleinere Norm, weniger Quadrierungen; zurück mit E = D⁻¹·expm(D·A·D⁻¹)·D
@@ -106,6 +113,8 @@ struct Cell {
   void reset() { for (auto &x : s) x = 0; up = 0; }
   // ein Abtastwert: Eingang u (V); Ausgänge HP, BP, LP, Notch (V)
   inline void step(double u, double *o) { double n[5];
+    if (rn > 0) { if (--rn == 0) { std::copy(tPhi, tPhi + 25, Phi); std::copy(tGa, tGa + 5, Ga); std::copy(tGb, tGb + 5, Gb); }
+      else { for (int i = 0; i < 25; i++) Phi[i] += dPhi[i]; for (int i = 0; i < 5; i++) { Ga[i] += dGa[i]; Gb[i] += dGb[i]; } } }
     // Hochpassknoten IC9B begrenzt (wie sein Ausgang): was über die Grenze ginge, wird am Eingang abgezogen – nur der Integrator J1 sieht u
     { const double hp = u - rs * s[4] - s[1]; u += softLim(hp, L) - hp; }
     for (int i = 0; i < 5; i++) { const double *r = Phi + i * 5; n[i] = r[0] * s[0] + r[1] * s[1] + r[2] * s[2] + r[3] * s[3] + r[4] * s[4] + Ga[i] * up + Gb[i] * u; }
@@ -299,6 +308,8 @@ struct Unit {
   double pk[2] = {};                           // Spitzen: Filterzellen (Anteil der Grenze), Ausgang (Anteil der Grenze)
   // eine benutzte Zelle schwingt von selbst (Cell::unstable); das Plugin schläft dann nicht ein, auch wenn das Anschwingen sehr langsam ist
   bool osc = false;
+  // Zellen, die im letzten Takt benutzt waren
+  bool usePrev[4] = {};
   // Überblendung PHASER, DISTORTION (0 aus … 1 an)
   double phMix = 0, dsMix = 0;
   bool ready = false, fixedOs = false;
@@ -376,7 +387,9 @@ struct Unit {
     for (int i = 0; i < R.nm; i++) { gCell[R.m[i]] = law.gain(law.cvCut(mc)); qCell[R.m[i]] = law.gain(law.cvRes(mr)); }
     for (int i = 0; i < R.nl; i++) { gCell[R.l[i]] = law.gain(law.cvCut(scl)); qCell[R.l[i]] = law.gain(law.cvRes(srl)); }
     for (int i = 0; i < R.nr; i++) { gCell[R.rr[i]] = law.gain(law.cvCut(scr)); qCell[R.rr[i]] = law.gain(law.cvRes(srr)); }
-    for (int i = 0; i < 4; i++) cell[i].design(p, gCell[i], qCell[i], 1 / fs);
+    // benutzte Zellen gleiten über einen Takt zu den neuen Koeffizienten (ab 1.4); eben eingeschaltete und alle beim Start oder Umschalten sofort
+    bool use[4] = {}; for (int i = 0; i < R.nm; i++) use[R.m[i]] = true; for (int i = 0; i < R.nl; i++) use[R.l[i]] = true; for (int i = 0; i < R.nr; i++) use[R.rr[i]] = true;
+    for (int i = 0; i < 4; i++) { cell[i].design(p, gCell[i], qCell[i], 1 / fs, dt > 0 && use[i] && usePrev[i] ? (int)(tickN * os) : 0); usePrev[i] = use[i]; }
     { bool o = false; for (int i = 0; i < R.nm; i++) o |= Cell::unstable(p, gCell[R.m[i]], qCell[R.m[i]]); for (int i = 0; i < R.nl; i++) o |= Cell::unstable(p, gCell[R.l[i]], qCell[R.l[i]]);
       for (int i = 0; i < R.nr; i++) o |= Cell::unstable(p, gCell[R.rr[i]], qCell[R.rr[i]]); osc = o; }
     // Pegel (Verstärkung = Weg², geschätzt), PAN gleiche Leistung

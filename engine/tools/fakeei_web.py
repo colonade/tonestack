@@ -71,7 +71,7 @@ rep(line_starting('  <div class="kipp" id="kipp"'),
     + '<span class="ks">Spitzenwert, 100 % = Grenze der Operationsverstärker (±7,5 V, Strich); beim Abspielen</span></div></div></div>')
 rep(line_starting('  <figcaption>Knopf nach oben oder unten ziehen'),
     '  <figcaption>Knopf nach oben oder unten ziehen = drehen; seitliches Wischen dreht nie. Am Rechner auch Mausrad, Pfeiltasten (mit Umschalt in großen Schritten) und Doppelklick = Grundstellung. '
-    'Die Firmware-Regler laufen wie am Gerät von 0 bis 127. Poltasten: nochmals antippen schaltet den Kanal ab; Mono 8 Pole und Stereo 4 Pole brauchen dieselben Filterzellen, die zuletzt gewählte gilt '
+    'Die Firmware-Regler laufen wie am Gerät von 0 bis 127, stufenlos. Poltasten: nochmals antippen schaltet den Kanal ab; Mono 8 Pole und Stereo 4 Pole brauchen dieselben Filterzellen, die zuletzt gewählte gilt '
     '(die andere Leuchte glimmt schwach). WAVE und CLOCK schalten weiter, TAP misst das Tempo aus den letzten Anschlägen, TRIGGER löst die Hüllkurve aus, solange er gedrückt ist. '
     'INPUT ROUTING (links): Stereodatei in den Stereokanal, ihre Summe in den Monokanal, oder beides.</figcaption>')
 # ---- Diagramm ----
@@ -121,7 +121,7 @@ VCA für OUTPUT) und der Baxandall-EQ der Bedienplatine mit MAIN VOLUME. Jede Fi
 </table>
 <p class="note"><b>Geschätzt</b> (die Firmware steckt im Maskenspeicher der CPU und ist nicht verfügbar): CUTOFF 20 Hz bis 20 kHz logarithmisch über 0 … 127; RESONANCE bis −76 dB am Resonanz-VCA
 (der ganze Bereich des 12-Bit-DAC), quadratisch über dem Weg; LEVEL, PAN, DISTORTION OUTPUT; LFO-Rate 0,05 … 20 Hz, Hüllkurvenzeiten 2 ms … 5 s, Phaser 0,05 … 10 Hz mit bis zu 2,6 Oktaven Hub ab 340 Hz (aus dem Steuerweg im Scan grob abgeschätzt);
-Steuertakt 1 kHz. Dazu die Laufzeit der Operationsverstärker (wie ein Tiefpass bei 1 MHz je Integrator), die bestimmt, ab welcher RESONANCE eine Zelle von selbst schwingt,
+Steuertakt 1 kHz, die Steuerspannungen gleiten über einen Takt zum neuen Wert (ab 1.4; am Gerät läuft CUTOFF laut einem Besitzer glatt durch). Dazu die Laufzeit der Operationsverstärker (wie ein Tiefpass bei 1 MHz je Integrator), die bestimmt, ab welcher RESONANCE eine Zelle von selbst schwingt,
 die Ausgangsgrenze ±7,5 V und die Dioden (wie 1N4148). Messungen am Gerät nach dem Messplan (docs/mfc42/MESSPLAN.md) ersetzen diese Werte.</p>
 <p class="note"><b>Abweichungen vom Gerät</b>: kein MIDI (kein MIDI-Clock, kein Notenauslöser – im Plugin Host-Tempo und der automatisierbare Parameter Trigger); beim Host-Takt folgt
 der LFO der Songposition (am Gerät laut einem Nutzerbericht nur die Rate); PHASER und DISTORTION blenden über 5 ms um, statt hart (mit Knacken) zu schalten; keine Eingangsstufe für Plattenspieler.</p>

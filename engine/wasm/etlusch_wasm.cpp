@@ -1,4 +1,4 @@
-// C-Schnittstelle des Etlusch-Kerns (etlusch_core.hpp) für WebAssembly: Stereo-Rechnung (ein Eingang (L+R)/2 wie am Gerät), Anzeige der Lampen,
+// C-Schnittstelle des Etlusch-Kerns (etlusch_core.hpp) für WebAssembly: Stereo-Rechnung (echtes Stereo: L und R je ein Signalweg; oder ein Eingang (L+R)/2 wie am Gerät), Anzeige der Lampen,
 // Frequenzgang wie im Plugin (beim augenblicklichen Zustand der Fotowiderstände).
 #include "etlusch_params.hpp"
 using namespace etlusch;

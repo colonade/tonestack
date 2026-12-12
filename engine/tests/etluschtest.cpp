@@ -5,6 +5,7 @@
 //  steuer:  Gleichspannungen des Tiefennetzes (W, P) gegen Handrechnung, LFO-Bereich, Lampe am Nennpunkt, Fotowiderstände in Grenzen
 //  reso:    Schwelle der Selbstoszillation (Schleifenverstärkung (R60 ∥ 50k)/(R62 + R63) = 1) und Begrenzung
 //  geraet:  Latenz, Umschalten 2×/4× ohne Knacken, NaN, Subnormale, Rechenzeit
+//  stereo:  echtes Stereo (ab 1.1): L = R am Eingang gibt dasselbe wie ein Eingang; nur L am Eingang lässt R still; Umschalten im Lauf
 //  wav:     build/etluschtest wav datei.f32 – fester Ablauf als Vergleich für den WebAssembly-Kern (tests/etluschwasm.js); plot: Frequenzgang zum Vergleich
 #include "etlusch_params.hpp"
 #include "dk.hpp"
@@ -106,10 +107,40 @@ static void testUnit(bool quick) { std::printf("[geraet] Latenz, Umschalten, Rob
     auto t0 = std::chrono::steady_clock::now(); for (int b = 0; b < n; b += 256) { s.period = 0.5 + 0.5 * std::sin(b * 1e-4); u.setTarget(s); u.process(l.data() + b, r.data() + b, std::min(256, n - b)); }
     const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); std::printf("  %d×: %.1f %% Echtzeit (eine Instanz, 48 kHz)\n", q ? 4 : 2, dt / sec * 100); chk(dt / sec < 0.5, "zu langsam"); } }
 
+static void testStereo() { std::printf("[stereo] echtes Stereo (zwei Signalwege, gemeinsame Steuerung)\n");
+  Parts p; Est e; const double fs = 48000; const int n = (int)fs * 2;
+  for (int q : {0, 1}) { Setting s; s.amp = 0.8; s.feedback = 0.6; s.qual = q;
+    // gleicher Eingang links und rechts: echtes Stereo gibt links und rechts dasselbe wie die Mischung aus einem Eingang (bitgleich)
+    std::vector<float> l(n), r(n); for (int i = 0; i < n; i++) l[i] = r[i] = (float)(0.3 * std::sin(2 * PI * 330 * i / fs) + 0.1 * std::sin(2 * PI * 2700 * i / fs));
+    std::vector<float> l2 = l, r2 = r; Setting m = s; m.outs = 0; s.outs = 2; Unit a, b; a.init(fs, 0, p, e, m); b.init(fs, 0, p, e, s); a.process(l.data(), r.data(), n); b.process(l2.data(), r2.data(), n);
+    bool same = true; for (int i = 0; i < n; i++) if (l[i] != l2[i] || r[i] != r2[i] || l2[i] != r2[i]) same = false;
+    std::printf("  %d×: L = R am Eingang, echtes Stereo gegen Mischung: %s\n", q ? 4 : 2, same ? "bitgleich" : "ABWEICHEND"); chk(same, "Stereo bei gleichem Eingang");
+    // nur links: rechts still (ein Signalweg je Kanal); links wie ein Gerät mit diesem Eingang allein
+    std::vector<float> l3(n), r3(n, 0.f); for (int i = 0; i < n; i++) l3[i] = (float)(0.3 * std::sin(2 * PI * 330 * i / fs)); std::vector<float> l4 = l3, r4 = l3;
+    Unit c, d; c.init(fs, 0, p, e, s); d.init(fs, 0, p, e, m); c.process(l3.data(), r3.data(), n); d.process(l4.data(), r4.data(), n);
+    double rmax = 0, lmax = 0, dmax = 0; for (int i = 0; i < n; i++) { rmax = std::max(rmax, (double)std::fabs(r3[i])); lmax = std::max(lmax, (double)std::fabs(l3[i])); dmax = std::max(dmax, (double)std::fabs(l3[i] - l4[i])); }
+    std::printf("  %d×: nur links am Eingang: rechts %.1f dBFS, links %.1f dBFS, links gegen ein Gerät mit diesem Eingang %.1f dB\n", q ? 4 : 2, db(rmax), db(lmax), db(dmax / lmax)); chk(rmax < 1e-6 && dmax < 1e-6 * lmax, "Kanäle getrennt"); }
+  // Umschalten der Ausgangsart im Lauf (0 → 2 → 1 → 2 → 0, dazu 2 → 0 → 2 schnell hintereinander): kein Sprung über den größten Schritt des Signals hinaus, endlich
+  for (int q : {0, 1}) { Setting s; s.amp = 0.6; s.qual = q; s.outs = 0; Unit u; u.init(fs, 0, p, e, s); const int m = 3 * n; std::vector<float> l(m), r(m);
+    for (int i = 0; i < m; i++) { l[i] = (float)(0.3 * std::sin(2 * PI * 200 * i / fs)); r[i] = (float)(0.3 * std::sin(2 * PI * 300 * i / fs)); }
+    const int sw[][2] = {{n / 2, 2}, {n, 1}, {3 * n / 2, 2}, {2 * n, 0}, {5 * n / 2, 2}, {5 * n / 2 + 100, 0}, {5 * n / 2 + 300, 2}};
+    for (int b = 0, k = 0; b < m; b += 50) { while (k < 7 && sw[k][0] <= b) { s.outs = sw[k][1]; u.setTarget(s); k++; } u.process(l.data() + b, r.data() + b, std::min(50, m - b)); }
+    bool fin = true; double mx = 0, st = 0; for (int i = 1; i < m; i++) { if (!std::isfinite(l[i]) || !std::isfinite(r[i])) fin = false; const double dd = std::max(std::fabs(l[i] - l[i - 1]), std::fabs(r[i] - r[i - 1]));
+      bool near = false; for (auto &w : sw) if (i > w[0] - 100 && i < w[0] + 2000) near = true; if (near) mx = std::max(mx, dd); else if (i > 4800) st = std::max(st, dd); }
+    std::printf("  %d×: Ausgangsart im Lauf umschalten (7 Wechsel): größter Schritt %.4f (sonst %.4f), danach %s\n", q ? 4 : 2, mx, st, u.stereo ? "rechter Signalweg läuft" : "AUS");
+    chk(fin && mx < 1.2 * st && u.stereo && u.settled, "Umschalten der Ausgangsart"); }
+  // nach dem Wechsel weg von echtem Stereo ruht der rechte Signalweg (keine Rechenzeit), die Anteile sind wieder genau 0 und 1
+  { Setting s; Unit u; u.init(fs, 0, p, e, s); std::vector<float> l(9600, 0.1f), r(9600, 0.1f); u.process(l.data(), r.data(), 4800); s.outs = 1; u.setTarget(s); u.process(l.data() + 4800, r.data() + 4800, 4800);
+    std::printf("  echtes Stereo → wie das Gerät: rechter Signalweg %s, fertig %s\n", u.stereo ? "LÄUFT NOCH" : "ruht", u.settled ? "ja" : "NEIN"); chk(!u.stereo && u.settled && u.wR[1] == 1 && u.gL == 0, "Stereo aus"); }
+  // Rechenzeit: echtes Stereo gegen einen Eingang
+  for (int o : {0, 2}) { Setting s; s.amp = 0.8; s.outs = o; Unit u; u.init(fs, 0, p, e, s); std::vector<float> l(n), r(n); for (int i = 0; i < n; i++) { l[i] = (float)(0.3 * std::sin(2 * PI * 220 * i / fs)); r[i] = (float)(0.3 * std::sin(2 * PI * 330 * i / fs)); }
+    auto t0 = std::chrono::steady_clock::now(); for (int b = 0; b < n; b += 256) u.process(l.data() + b, r.data() + b, std::min(256, n - b)); const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("  %s: %.1f %% Echtzeit (2×, 48 kHz)\n", o ? "echtes Stereo" : "ein Eingang", dt / 2 * 100); chk(dt / 2 < 0.5, "zu langsam"); } }
+
 // Fester Ablauf für den Vergleich mit WebAssembly (tests/etluschwasm.js): Parameter (etlusch_params.hpp) → settingOf, 48 kHz, Blöcke zu 128, 2 s Gleitton
-// links, Kosinus rechts, nach 1 s andere Einstellung (MANUAL aus, FEEDBACK hoch, 4×, Ausgänge wie das Gerät). Ausgabe: L und R abwechselnd als float32
+// links, Kosinus rechts, nach 1 s andere Einstellung (MANUAL aus, FEEDBACK hoch, 4×, Ausgänge erst wie das Gerät, dann echtes Stereo). Ausgabe: L und R abwechselnd als float32
 static double wavP(int i, int phase) { using namespace etlusch; double v = PD[i].def;
-  switch (i) { case P_AMP: return 8; case P_PER: return phase ? 2 : 3; case P_FB: return phase ? 9 : 4; case P_QUAL: return phase; case P_OUTS: return phase; case P_CX: return phase ? 3 : 2; case P_LEVEL: return 4; default: return v; } }
+  switch (i) { case P_AMP: return 8; case P_PER: return phase ? 2 : 3; case P_FB: return phase ? 9 : 4; case P_QUAL: return phase; case P_OUTS: return phase ? 2 : 1; case P_CX: return phase ? 3 : 2; case P_LEVEL: return 4; default: return v; } }
 static int wavOut(const char *path) { etl::Unit u; u.vin = etlusch::vinOf(4); u.init(48000, 0, etl::Parts(), etl::Est(), etlusch::settingOf([](int i) { return wavP(i, 0); }));
   const int FS = 48000, N = 2 * FS, B = 128; std::vector<float> out(2 * N), l(B), r(B); double ph = 0;
   for (int p = 0; p < N; p += B) { if (p == FS) u.setTarget(etlusch::settingOf([](int i) { return wavP(i, 1); }));
@@ -121,5 +152,5 @@ static int plotOut() { const etl::Setting s = etlusch::settingOf([](int i) { ret
   std::printf("%.6f,%.6f\n", 20 * std::log10(etl::respL(etl::Parts(), etl::Est(), s, l, 300) + 1e-30), 20 * std::log10(etl::respL(etl::Parts(), etl::Est(), s, l, 3000) + 1e-30)); return 0; }
 int main(int argc, char **argv) { if (argc > 2 && !std::strcmp(argv[1], "wav")) return wavOut(argv[2]); if (argc > 1 && !std::strcmp(argv[1], "plot")) return plotOut();
   const bool quick = argc > 1 && !std::strcmp(argv[1], "q");
-  testNet(); testTime(); testCtrl(); testReso(); testUnit(quick);
+  testNet(); testTime(); testCtrl(); testReso(); testUnit(quick); testStereo();
   std::printf(fails ? "%d Abweichung(en)\n" : "alle Prüfungen bestanden\n", fails); return fails ? 1 : 0; }

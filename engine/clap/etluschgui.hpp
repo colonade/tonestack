@@ -154,7 +154,7 @@ struct Gui {
     setrgb(c, 0x191b1f); cairo_rectangle(c, 0, 0, tsw::UW, STRIPU); cairo_fill(c); setrgb(c, 0x2a2d33); cairo_rectangle(c, 0, 0, tsw::UW, 1); cairo_fill(c);
     setrgb(c, 0x6c7079); tsw::text(c, "PLUGIN VERSION " TS_VERSION, 16, 20, 12, false);
     if (diag) { std::string d = diag(); setrgb(c, 0x8d919a); tsw::text(c, d.c_str(), tsw::UW - 16, 20, 12, false, 2); }
-    { setrgb(c, 0xdcdee2); tsw::text(c, "DRIVE", 30, 52, 13, true); const char *nm[2] = {"input stage U6", "mix U7 (out L)"};
+    { setrgb(c, 0xdcdee2); tsw::text(c, "DRIVE", 30, 52, 13, true); const char *nm[2] = {"input stage U6", "mix U7 (outputs)"};
       for (int k = 0; k < 2; k++) { double y = 66 + k * 30, x0 = 150, w = 230, a = std::min(1.2, pk[k]); setrgb(c, 0x9a9ea6); tsw::text(c, nm[k], 30, y + 13, 12, false);
         setrgb(c, 0x23262b); cairo_rectangle(c, x0, y, w, 16); cairo_fill(c); setrgb(c, a >= 0.99 ? 0xff5040 : a > 0.6 ? 0xf2c14e : 0x5cc46a); cairo_rectangle(c, x0, y, w * std::min(1.0, a), 16); cairo_fill(c);
         char t[32]; std::snprintf(t, 32, a < 0.001 ? "–" : "%.0f %%", a * 100); setrgb(c, 0xcfd1d6); tsw::text(c, t, x0 + w + 12, y + 13, 12, false); } }
@@ -168,7 +168,7 @@ struct Gui {
     tsw::smallKnobV(c, OUT_X, KN_Y, (v[P_OUT] + 24) / 48, "OUTPUT", vo, drag == 51 || hover == 51, false);
     auto box = [&](double y, int id, const char *name, const char *val) { setrgb(c, hover == id ? 0x2f333a : 0x23262b); tsw::rrect(c, SX, y, SW_, SH, 4); cairo_fill(c);
       setrgb(c, 0x9a9ea6); tsw::text(c, name, SX + 8, y + 14, 11, true); setrgb(c, 0xffb347); tsw::text(c, val, SX + SW_ - 8, y + 14, 12, true, 2); };
-    box(QY, 60, "QUALITY", ip(P_QUAL) ? "4x" : "2x"); box(CY, 61, "ALLPASS C", N_CX[ip(P_CX)]); box(OY, 62, "OUTPUTS", ip(P_OUTS) ? "L mix, R dry" : "mix on both");
+    box(QY, 60, "QUALITY", ip(P_QUAL) ? "4x" : "2x"); box(CY, 61, "ALLPASS C", N_CX[ip(P_CX)]); box(OY, 62, "OUTPUTS", ip(P_OUTS) == 2 ? "true stereo" : ip(P_OUTS) ? "L mix, R dry" : "mix on both");
     { char kb[600]; int kn = 0; for (int id = 0; id < P_COUNT; id++) if (id != P_OUT && id != P_LEVEL && id != P_QUAL && id != P_OUTS) sapp(kb, sizeof kb, kn, "%.4g|", v[id]);
       for (int k = 0; k < 8; k++) sapp(kb, sizeof kb, kn, "%.0f|", lv.ldr[k] > 0 ? std::log(lv.ldr[k]) * 400 : 0);
       std::string key(kb, kn); if (key != curveKey) { curves(v); curveKey = key; } }
@@ -209,7 +209,7 @@ struct Gui {
         int k = hitKnob(x, y);
         if (k >= 0) { if (k == lastClickId && now - lastClick < 0.35) setKnob(k, knobDefault(k)); else { drag = k; dragY0 = y; dragV0 = knobVal(k); if (gesture) gesture(knobParam(k), true); } lastClick = now; lastClickId = k; return true; }
         switch (hitSw(x, y)) { case 30: setP(P_MAN, manual() ? 0 : 1); return true; case 60: setP(P_QUAL, ip(P_QUAL) ? 0 : 1); return true;
-          case 61: setP(P_CX, (ip(P_CX) + 1) % 5); return true; case 62: setP(P_OUTS, ip(P_OUTS) ? 0 : 1); return true; default: break; }
+          case 61: setP(P_CX, (ip(P_CX) + 1) % 5); return true; case 62: setP(P_OUTS, (ip(P_OUTS) + 1) % 3); return true; default: break; }
         return false; }
       case 1: {
         if (drag >= 0) { setKnob(drag, dragV0 + (dragY0 - y) * (drag >= 50 ? 10.0 / 200 / uscale() : 10.0 / 250 / scale())); return true; }

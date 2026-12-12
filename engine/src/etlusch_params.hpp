@@ -8,13 +8,14 @@ struct PDef { const char *name; double lo, hi, def; const char *const *names; in
 static const char *N_MAN[] = {"LFO", "Manual"};
 static const char *N_CX[] = {"10 nF", "15 nF", "22 nF", "33 nF", "47 nF"};
 static const double CXV[] = {10e-9, 15e-9, 22e-9, 33e-9, 47e-9};
-static const char *N_OUTS[] = {"Mix on both outputs", "As the unit: L mix, R dry"};
+// Ausgänge: 2 ab 1.1 (Grundwert) echtes Stereo, L und R je ein Signalweg
+static const char *N_OUTS[] = {"Mix on both outputs", "As the unit: L mix, R dry", "True stereo"};
 static const char *N_QUAL[] = {"2x oversampling", "4x oversampling"};
 static const PDef PD[P_COUNT] = {
   {"Phasing amplitude", 0, 10, 6, 0, 0, 2}, {"Osc. period", 0, 10, 5, 0, 0, 2}, {"Feedback", 0, 10, 3, 0, 0, 2}, {"Modulation", 0, 10, 5, 0, 0, 2},
   {"Mode", 0, 1, 0, N_MAN, 2, 0},
   {"Reso trim R60 (kOhm)", 10, 470, 47, 0, 0, 0}, {"Lowlim trim", 0, 10, 6.2, 0, 0, 2}, {"Range trim R21 (Ohm)", 0, 1000, 470, 0, 0, 0},
-  {"Allpass capacitors", 0, 4, 2, N_CX, 5, 0}, {"Outputs", 0, 1, 0, N_OUTS, 2, 0},
+  {"Allpass capacitors", 0, 4, 2, N_CX, 5, 0}, {"Outputs", 0, 2, 2, N_OUTS, 3, 0},
   {"Level: 0 dBFS = dBu at the input", -20, 20, 0, 0, 0, 0}, {"Output level (dB)", -24, 24, 0, 0, 0, 0},
   {"Quality", 0, 1, 0, N_QUAL, 2, 0} };
 // Parameterwerte (v(i) = Wert des Parameters i in seinen Einheiten) → Einstellung des Rechenkerns

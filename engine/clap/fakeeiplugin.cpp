@@ -4,7 +4,7 @@
 // sind geschätzt. Abweichungen vom Gerät: MIDI-Clock → Tempo des Hosts (Songposition), MIDI-Note → Parameter „Trigger“ (automatisierbar).
 // Eingänge: Stereo-Eingang → Stereokanal, (L+R)/2 → Monokanal, wahlweise beide (Parameter „Input routing“). Modell: LEVEL (0 dBFS = x dBu), OUTPUT.
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.3"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.4"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "fakeei_params.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -54,21 +54,21 @@ static bool par_info(const clap_plugin_t *, uint32_t i, clap_param_info_t *info)
   info->flags = CLAP_PARAM_IS_AUTOMATABLE | (d.names ? CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_ENUM : 0);
   info->min_value = d.lo; info->max_value = d.hi; info->default_value = d.def; std::snprintf(info->name, sizeof info->name, "%s", d.name); std::snprintf(info->module, sizeof info->module, "%s", "FakeEi MFC42"); return true; }
 static bool par_value(const clap_plugin_t *p, clap_id id, double *out) { if (id >= P_COUNT) return false; *out = P(p)->val[id]; return true; }
-// Texte: Firmware-Regler als ganze Zahl 0 … 127 wie am Gerät, dahinter die geschätzte Bedeutung (aus dem gezeigten, gerundeten Wert)
+// Texte: Firmware-Regler 0 … 127 (stufenlos ab 1.4, eine Nachkommastelle), dahinter die geschätzte Bedeutung (aus dem gezeigten, gerundeten Wert)
 static bool par_v2t(const clap_plugin_t *, clap_id id, double v, char *buf, uint32_t n) {
   if (id >= P_COUNT) return false; const PDef &d = PD[id]; mfc::Law law; law.p = mfc::Parts(); law.fw = mfc::Fw();
   if (d.names) { int k = (int)std::lround(v); if (k < 0) k = 0; if (k >= d.nn) k = d.nn - 1; std::snprintf(buf, n, "%s", d.names[k]); return true; }
-  if (d.kind == 1) { const double r = std::round(v), x = r / 127;
+  if (d.kind == 1) { const double r = tsnum::rnd(v, 1), x = r / 127; char ns[24], dd[24]; std::snprintf(ns, sizeof ns, r == std::round(r) ? "%.0f" : "%.1f", r); std::snprintf(dd, sizeof dd, r == std::round(r) ? "%+.0f" : "%+.1f", r - 64);
     switch (id) {
-      case P_MCUT: case P_SCUT: { double f = law.fOf(x); std::snprintf(buf, n, f >= 1000 ? "%.0f (%.1f kHz)" : "%.0f (%.0f Hz)", r, f >= 1000 ? f / 1000 : f); break; }
-      case P_PAN: if (r == 64) std::snprintf(buf, n, "64 (center)"); else std::snprintf(buf, n, "%.0f (%s)", r, r < 64 ? "left" : "right"); break;
-      case P_DEPTH: std::snprintf(buf, n, "%.0f (%+.0f)", r, r - 64); break;
-      case P_LRPH: std::snprintf(buf, n, "%.0f (%.0f deg)", r, r * 180 / 127); break;
-      case P_RATE: { double h = law.fw.rate_lo * std::pow(law.fw.rate_hi / law.fw.rate_lo, x); std::snprintf(buf, n, "%.0f (%.2f Hz)", r, h); break; }
-      case P_ATT: case P_DEC: case P_REL: { double t = law.tOf(x); std::snprintf(buf, n, t < 1 ? "%.0f (%.0f ms)" : "%.0f (%.2f s)", r, t < 1 ? t * 1000 : t); break; }
-      case P_PHSPD: { double h = law.fw.ph_lo * std::pow(law.fw.ph_hi / law.fw.ph_lo, x); std::snprintf(buf, n, "%.0f (%.2f Hz)", r, h); break; }
-      case P_DISOUT: case P_MLEV: case P_SLEV: { const double g = law.gain(law.cvLev(x * x)); if (g < 1e-3) std::snprintf(buf, n, "%.0f (off)", r); else std::snprintf(buf, n, "%.0f (%.1f dB)", r, 20 * std::log10(g)); break; }
-      default: std::snprintf(buf, n, "%.0f", r); }
+      case P_MCUT: case P_SCUT: { double f = law.fOf(x); std::snprintf(buf, n, f >= 1000 ? "%s (%.1f kHz)" : "%s (%.0f Hz)", ns, f >= 1000 ? f / 1000 : f); break; }
+      case P_PAN: if (r == 64) std::snprintf(buf, n, "64 (center)"); else std::snprintf(buf, n, "%s (%s)", ns, r < 64 ? "left" : "right"); break;
+      case P_DEPTH: std::snprintf(buf, n, "%s (%s)", ns, dd); break;
+      case P_LRPH: std::snprintf(buf, n, "%s (%.0f deg)", ns, r * 180 / 127); break;
+      case P_RATE: { double h = law.fw.rate_lo * std::pow(law.fw.rate_hi / law.fw.rate_lo, x); std::snprintf(buf, n, "%s (%.2f Hz)", ns, h); break; }
+      case P_ATT: case P_DEC: case P_REL: { double t = law.tOf(x); std::snprintf(buf, n, t < 1 ? "%s (%.0f ms)" : "%s (%.2f s)", ns, t < 1 ? t * 1000 : t); break; }
+      case P_PHSPD: { double h = law.fw.ph_lo * std::pow(law.fw.ph_hi / law.fw.ph_lo, x); std::snprintf(buf, n, "%s (%.2f Hz)", ns, h); break; }
+      case P_DISOUT: case P_MLEV: case P_SLEV: { const double g = law.gain(law.cvLev(x * x)); if (g < 1e-3) std::snprintf(buf, n, "%s (off)", ns); else std::snprintf(buf, n, "%s (%.1f dB)", ns, 20 * std::log10(g)); break; }
+      default: std::snprintf(buf, n, "%s", ns); }
     return true; }
   if (d.kind == 2) { std::snprintf(buf, n, "%.2f", tsnum::rnd(v, 2)); return true; }
   if (id == P_OUT) std::snprintf(buf, n, "%+.1f dB", tsnum::rnd(v, 1));

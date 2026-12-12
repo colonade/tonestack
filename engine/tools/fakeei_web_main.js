@@ -10,7 +10,7 @@ const NPAR = PD.length;
 const DEF = PD.map(p => p.d); DEF[P.CLK] = 1;   // ohne Host: Takt aus TEMPO (BPM), Grundstellung 120
 const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
 function vclean(a) { a = Array.isArray(a) ? a : []; return PD.map((p, i) => { let v = typeof a[i] === 'number' ? a[i] : typeof a[i] === 'string' && a[i].trim() !== '' ? +a[i] : NaN; if (!Number.isFinite(v)) v = DEF[i]; v = Math.max(p.lo, Math.min(p.hi, v));
-  if (p.names || p.k === 1) v = Math.round(v); else if (p.k === 2) v = Math.round(v * 20) / 20; else if (i === P.TEMPO) v = Math.round(v * 10) / 10; else v = Math.round(v);
+  if (p.names) v = Math.round(v); else if (p.k === 1) v = Math.round(v * 100) / 100; else if (p.k === 2) v = Math.round(v * 20) / 20; else if (i === P.TEMPO) v = Math.round(v * 10) / 10; else v = Math.round(v);
   if (i === P.CLK && v === 2) v = 1; if (i === P.TRIG) v = 0; return v; }); }
 // bis 1.0 hieß die Seite „Kaskade 42“: deren Einstellung und Voreinstellungen übernehmen, solange unter dem neuen Namen noch nichts gespeichert ist
 let S; try { S = JSON.parse(localStorage.getItem('fakeei-mfc42-v1') || localStorage.getItem('kaskade-42-v1') || 'null'); } catch (e) { S = null; }
@@ -19,6 +19,8 @@ let cmp = null;
 const save = () => { try { localStorage.setItem('fakeei-mfc42-v1', JSON.stringify({ v: S.v, showRef: S.showRef })); } catch (e) {} };
 const dec = (x, d) => x.toFixed(d).replace('.', ',');
 const fmt = (x, d = 1) => (x >= 0 ? '+' : '−') + dec(Math.abs(x), d);
+// Firmware-Regler stufenlos (ab 1.4): ganze Werte ohne, sonst mit einer Nachkommastelle
+const kn = v => Number.isInteger(v) ? String(v) : dec(v, 1);
 const fmtHz = f => f >= 1000 ? dec(f / 1000, f >= 10000 ? 1 : 2).replace(/,?0+$/, '') + ' kHz' : Math.round(f) + ' Hz';
 const fOf = v => 20 * Math.pow(1000, v / 127);   // geschätzte Kennlinie CUTOFF (mfc::Fw)
 const tOf = v => 0.002 * Math.pow(2500, v / 127);   // A/D/R (geschätzt)
@@ -125,18 +127,18 @@ const BNAME = {mp2:'Mono 2 Pole', mp4:'Mono 4 Pole', mp8:'Mono 8 Pole', mlp:'Mon
 const KNOB = Object.fromEntries(GEO.knobs.map(g => [g.k, g])), BTN = Object.fromEntries(GEO.buttons.map(g => [g.k, g])), LED = Object.fromEntries(GEO.leds.map(g => [g.k, g]));
 const u01 = k => { const p = PD[KP[k]]; return (S.v[KP[k]] - p.lo) / (p.hi - p.lo); };
 const ang = k => -150 + 300 * u01(k);
-const setV = (i, x) => { const p = PD[i]; let n = Math.max(p.lo, Math.min(p.hi, x)); n = p.k === 1 || p.names ? Math.round(n) : p.k === 2 ? Math.round(n * 20) / 20 : i === P.TEMPO ? Math.round(n * 10) / 10 : Math.round(n);
+const setV = (i, x) => { const p = PD[i]; let n = Math.max(p.lo, Math.min(p.hi, x)); n = p.names ? Math.round(n) : p.k === 1 ? Math.round(n * 100) / 100 : p.k === 2 ? Math.round(n * 20) / 20 : i === P.TEMPO ? Math.round(n * 10) / 10 : Math.round(n);
   if (n !== S.v[i]) { S.v[i] = n; requestRender(); } };
 const kval = k => S.v[KP[k]];
 const kdrag = (k, v0, dy, touch) => { const p = PD[KP[k]], f = touch ? 1.25 : 1; return v0 + dy * (p.hi - p.lo) / 220 * f; };
 const kstep = (k, dir, big) => { const p = PD[KP[k]]; return kval(k) + dir * (p.k === 1 ? (big ? 8 : 1) : (big ? 1 : 0.1)); };
 function fval(k) { const i = KP[k], v = S.v[i];
-  switch (k) { case 'mcut': case 'scut': return `${v} (etwa ${fmtHz(fOf(v))}, geschätzt)`; case 'pan': return v === 64 ? '64 (Mitte)' : `${v} (${v < 64 ? 'links' : 'rechts'})`;
-    case 'depth': return `${v} (${v === 64 ? 'keine Modulation' : fmt(v - 64, 0)})`; case 'lrph': return `${v} (${Math.round(v * 180 / 127)}°)`;
-    case 'rate': return `${v} (${dec(0.05 * Math.pow(400, v / 127), 2)} Hz bei freiem Takt, geschätzt)`; case 'att': case 'dec': case 'rel': { const t = tOf(v); return `${v} (${t < 1 ? Math.round(t * 1000) + ' ms' : dec(t, 2) + ' s'})`; }
-    case 'phspd': return `${v} (${dec(0.05 * Math.pow(200, v / 127), 2)} Hz, geschätzt)`;
-    case 'disout': case 'mlev': case 'slev': { const g = levDb(v); return g === null ? `${v} (aus)` : `${v} (${fmt(g)} dB)`; }
-    default: return PD[i].k === 2 ? dec(v, 2) : String(v); } }
+  switch (k) { case 'mcut': case 'scut': return `${kn(v)} (etwa ${fmtHz(fOf(v))}, geschätzt)`; case 'pan': return v === 64 ? '64 (Mitte)' : `${kn(v)} (${v < 64 ? 'links' : 'rechts'})`;
+    case 'depth': return `${kn(v)} (${v === 64 ? 'keine Modulation' : fmt(v - 64, Number.isInteger(v) ? 0 : 1)})`; case 'lrph': return `${kn(v)} (${Math.round(v * 180 / 127)}°)`;
+    case 'rate': return `${kn(v)} (${dec(0.05 * Math.pow(400, v / 127), 2)} Hz bei freiem Takt, geschätzt)`; case 'att': case 'dec': case 'rel': { const t = tOf(v); return `${kn(v)} (${t < 1 ? Math.round(t * 1000) + ' ms' : dec(t, 2) + ' s'})`; }
+    case 'phspd': return `${kn(v)} (${dec(0.05 * Math.pow(200, v / 127), 2)} Hz, geschätzt)`;
+    case 'disout': case 'mlev': case 'slev': { const g = levDb(v); return g === null ? `${kn(v)} (aus)` : `${kn(v)} (${fmt(g)} dB)`; }
+    default: return PD[i].k === 2 ? dec(v, 2) : PD[i].k === 1 ? kn(v) : String(v); } }
 const KDEF = k => DEF[KP[k]];
 // Tasten wie im Plugin (fakeeigui.hpp): Polzahl nochmals drücken schaltet den Kanal ab; Mono 8 und Stereo 4 belegen dieselben Zellen – die zuletzt gewählte gilt
 let taps = [], trigHeld = false;

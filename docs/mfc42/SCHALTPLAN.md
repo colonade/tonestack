@@ -100,6 +100,10 @@ Schieberegister. Die MIDI-Werte von CC 78/79 (LP = 0, Notch = 1, HP = 2, BP = 3)
 ## Rein analoge Regler (Service Manual, Testmodus 2-2)
 INPUT VOL, MAIN VOL, EQ LOW/HIGH und PHONES LEVEL wirken direkt im Signalweg und werden von der CPU nicht gelesen. Alle anderen Regler liest
 die CPU (Anzeige 000–127 im Testmodus) und setzt sie über DAC und Schalter um.
+Die Anzeige 000–127 sagt nichts über die innere Auflösung: Laut einem Besitzer des Originals läuft CUTOFF beim Drehen glatt durch (auch selbstschwingend),
+ohne Tonhöhensprünge. Bis 1.3 rundete der Nachbau alle Firmware-Regler auf ganze Werte 0 … 127; bei CUTOFF (20 Hz … 20 kHz über 127 Schritte) waren das
+Sprünge von 94 Cent, in einer Aufnahme des Besitzers als Treppe gemessen (2058 → 1951 → 1846 … Hz, Verhältnis 1,0559 je Stufe). Ab 1.4 sind die Regler stufenlos;
+gestuft ist nur noch der 12-Bit-DAC: 2,5 V / 4096 = 0,61 mV = 0,0185 dB am SSM2164, bei CUTOFF 3,7 Cent je Stufe, etwa 3200 Stufen über den Bereich.
 
 ## Ein-/Ausgangspegel laut Testmodus 2-3 (Filter überbrückt, INPUT und MAIN VOL voll, EQ Mitte)
 | Eingang | Eingangspegel | Ausgang |
@@ -177,6 +181,10 @@ Ecken von Leitungen sind im Scan eindeutig; Kreuzungen sind nicht von Verbindung
 - Geschätzt: Kennlinien der Firmware (CUTOFF 20 Hz … 20 kHz logarithmisch; RESONANCE bis −76 dB am Resonanz-VCA, quadratisch; LEVEL/PAN/DISTORTION OUTPUT
   Verstärkung = Weg²; LFO 0,05 … 20 Hz; Hüllkurve 2 ms … 5 s (angezeigt als Dauer: Decay bis 0,1 %, Release bis 0,01 %); Phaser 0,05 … 10 Hz,
   340 Hz mit bis zu 2,6 Oktaven Hub (aus dem Steuerweg im Scan grob abgeschätzt); Steuertakt 1 kHz),
+  Übergang der Steuerspannung (ab 1.4): die Koeffizienten der Filterzellen gleiten über einen Steuertakt linear zum neuen Wert (der Phaser schon seit 1.3).
+  Am Gerät liegen die Halteglieder ohne Widerstand an den SSM2164; wie oft die CPU sie auffrischt, ist nicht bekannt. Mit harten Sprüngen im 1-kHz-Takt
+  entstanden bei LFO auf CUTOFF Störbänder bei k · 1 kHz um das Signal (−75 dB); gleitend liegen sie so tief wie bei einer Neuberechnung an jedem
+  Abtastwert (etwa −110 dB, engine/tests/mfc42test.cpp, [glatt]). Messung nach MESSPLAN.md Punkt 9 ersetzt diese Annahme.
   Laufzeit der Operationsverstärker (Tiefpass 1 MHz je Integratorzweig; bestimmt die Schwelle der Selbstoszillation), Ausgangsgrenze ±7,5 V,
   Dioden wie 1N4148 (Is 2,52 nA, n 1,752), MAIN-Kennlinie „A“ mit 15 % in der Mitte, 0 dBFS = +16 dBu an den Buchsen.
 - Aus dem Datenblatt: SSM2164 −33 mV/dB, Rauschen −94 dBu (20 kHz, 0 dB).

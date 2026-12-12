@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
   send(ButtonPress, kx(1520), kx(128), 4); tick(); chk("RANGE Mausrad: 490 Ohm", pv(7), 490);
   click(ux(1080), uy(54)); chk("QUALITY: 4x", pv(12), 1); click(ux(1080), uy(54)); chk("QUALITY: 2x", pv(12), 0);
   click(ux(1080), uy(82)); chk("ALLPASS C: 33 nF", pv(8), 3); for (int k = 0; k < 4; k++) click(ux(1080), uy(82)); chk("ALLPASS C: nach fünf Klicks wieder 22 nF", pv(8), 2);
-  click(ux(1080), uy(110)); chk("OUTPUTS: wie das Gerät", pv(9), 1); click(ux(1080), uy(110)); chk("OUTPUTS: Mischung auf beiden", pv(9), 0);
+  chk("OUTPUTS: Grundwert echtes Stereo (ab 1.1)", pv(9), 2); click(ux(1080), uy(110)); chk("OUTPUTS: Mischung auf beiden", pv(9), 0); click(ux(1080), uy(110)); chk("OUTPUTS: wie das Gerät", pv(9), 1); click(ux(1080), uy(110)); chk("OUTPUTS: echtes Stereo", pv(9), 2);
   send(ButtonPress, ux(820), uy(62), 1); for (int i = 1; i <= 5; i++) { send(MotionNotify, ux(820), uy(62) - i * 6, 0); tick(); } send(ButtonRelease, ux(820), uy(32), 1); tick(); { double l = pv(10); bool ok = l > 0; if (!ok) bad++; printf("LEVEL hoch: %g (Soll > 0)%s\n", l, ok ? "" : "   ABWEICHUNG"); }
   send(ButtonPress, ux(920), uy(62), 1); for (int i = 1; i <= 5; i++) { send(MotionNotify, ux(920), uy(62) - i * 6, 0); tick(); } send(ButtonRelease, ux(920), uy(32), 1); tick(); { double o = pv(11); bool ok = o > 0; if (!ok) bad++; printf("OUTPUT hoch: %g (Soll > 0)%s\n", o, ok ? "" : "   ABWEICHUNG"); }
   dbl(ux(820), uy(62)); dbl(ux(920), uy(62));

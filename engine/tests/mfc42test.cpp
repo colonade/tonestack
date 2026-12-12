@@ -7,6 +7,8 @@
 //  eq:      Baxandall flach, Anhebung/Absenkung in der richtigen Richtung
 //  phaser:  Allpässe (Kleinsignal) und Kerbe der Mischung
 //  geraet:  Durchgang, Pegel, Rechenzeit
+//  glatt:   Steuerspannungen ohne Stufen (ab 1.4): Treppen im Firmware-Takt gegen eine Rechnung mit Neuberechnung an jedem Abtastwert; CUTOFF
+//           stufenlos (selbstschwingend langsam gedreht: keine Tonhöhensprünge)
 //  wav:     build/mfc42test wav datei.f32 – fester Ablauf (Parameter wie im Plugin) als Vergleich für den WebAssembly-Kern (tests/fakeeiwasm.js)
 #include "fakeei_params.hpp"
 #include <chrono>
@@ -220,7 +222,7 @@ static void testRobust() { std::printf("[robust] 300 Zufallseinstellungen, Einga
 // Fester Ablauf für den Vergleich mit WebAssembly: Parameter (fakeei_params.hpp) → settingOf, 48 kHz, Blöcke zu 128, 2 s Sinus-Gleitton links, Kosinus rechts,
 // nach 1 s andere Einstellung. Ausgabe: L und R abwechselnd als float32
 static double wavP(int i, int phase) { double v = fakeei::PD[i].def;
-  switch (i) { case fakeei::P_SPOLE: return 2; case fakeei::P_MPOLE: return 1; case fakeei::P_MTYPE: return 2; case fakeei::P_ROUTE: return 2; case fakeei::P_SCUT: return phase ? 70 : 85; case fakeei::P_SRES: return 60;
+  switch (i) { case fakeei::P_SPOLE: return 2; case fakeei::P_MPOLE: return 1; case fakeei::P_MTYPE: return 2; case fakeei::P_ROUTE: return 2; case fakeei::P_SCUT: return phase ? 70.4 : 85; case fakeei::P_SRES: return 60;
     case fakeei::P_MODE: return 1; case fakeei::P_CLK: return 1; case fakeei::P_LRPH: return 64; case fakeei::P_PHON: return phase; case fakeei::P_DISON: return phase; case fakeei::P_MRES: return 40; default: return v; } }
 static int wavOut(const char *path) { mfc::Unit u; u.vin = fakeei::vinOf(16); u.init(48000, 2, mfc::Parts(), fakeei::settingOf([](int i) { return wavP(i, 0); }));
   const int FS = 48000, N = 2 * FS, B = 128; std::vector<float> out(2 * N); std::vector<float> l(B), r(B); double ph = 0;
@@ -233,6 +235,29 @@ static int wavOut(const char *path) { mfc::Unit u; u.vin = fakeei::vinOf(16); u.
 static int plotOut() { mfc::Setting s = fakeei::settingOf([](int i) { return fakeei::PD[i].def; }); mfc::Parts v; mfc::Fw fw; const double e0 = std::abs(mfc::Eq::resp(v, 0.5, 0.5, 1000));
   double r[2]; const double fq[2] = {1000, 20000}; for (int k = 0; k < 2; k++) r[k] = 20 * std::log10(std::abs(mfc::Eq::resp(v, s.hi, s.lo, fq[k])) / e0 * std::abs(mfc::response(v, fw, s, 1, fq[k])) + 1e-30);
   std::printf("%.4f,%.4f\n", r[0], r[1]); return 0; }
+// Glätte der Steuerspannungen (ab 1.4): LFO auf CUTOFF, Störbänder bei k · 1 kHz ± 137 Hz (Firmware-Takt um den Sinus) gegen eine Rechnung mit
+// Neuberechnung an jedem Abtastwert; CUTOFF selbstschwingend langsam gedreht wie per Automation: Tonhöhe ohne Sprünge
+static double bandPow(const std::vector<float> &x, int i0, double fs, double f) { double re = 0, im = 0; const int n = (int)x.size() - i0; for (int i = 0; i < n; i++) { const double w = 0.5 - 0.5 * std::cos(2 * PI * i / n), ph = 2 * PI * f * i / fs; re += w * x[i0 + i] * std::cos(ph); im += w * x[i0 + i] * std::sin(ph); } return re * re + im * im; }
+static void testSmooth() { std::printf("[glatt] Steuerspannungen ohne Treppen im Firmware-Takt, CUTOFF stufenlos\n"); const double fs = 48000; const int n = (int)fs * 3;
+  Setting s; s.mode = 1; s.wave = 0; s.clk = 0; s.rate = 0.55; s.depth = 1; s.dest = 1; s.tcut = true; s.spole = 1; s.stype = 0; s.sres = 0.6; s.scut = 0.35;
+  for (int ph : {0, 1}) { s.phon = ph; std::vector<float> out[2];
+    for (int k = 0; k < 2; k++) { Parts p; Unit u; if (k) u.fw.tick = 1 / fs; u.init(fs, 0, p, s); std::vector<float> l(n), r(n); for (int i = 0; i < n; i++) l[i] = r[i] = (float)(0.2 * std::sin(2 * PI * 137 * i / fs));
+      for (int b = 0; b < n; b += 128) u.process(l.data() + b, r.data() + b, std::min(128, n - b)); out[k] = l; }
+    double z[2] = {}, tot = 0; for (int i = 0; i < n / 2; i++) tot += out[1][n / 2 + i] * out[1][n / 2 + i];
+    for (int k = 0; k < 2; k++) for (int m = 1; m <= 6; m++) for (int sg : {-1, 1}) for (double d = -20; d <= 20; d += 2) z[k] += bandPow(out[k], n / 2, fs, m * 1000 + sg * 137 + d);
+    const double zm = db(std::sqrt(z[0] / tot / (n / 2.0))), zr = db(std::sqrt(z[1] / tot / (n / 2.0)));
+    std::printf("  LFO auf CUTOFF, LP 2 Pole, RES 76%s: Störbänder um k · 1 kHz %.1f dB, Bezug (jeder Abtastwert) %.1f dB\n", ph ? ", PHASER an" : "", zm, zr); chk(zm < zr + 3, "Treppen der Steuerspannung hörbar"); }
+  // CUTOFF selbstschwingend (Mono 2 Pole BP, RES 127; 2 s Anschwingen) per Automation alle 64 Werte von 60 auf 66 gedreht: Frequenz je 8 Perioden; größter Sprung gegen den mittleren Schritt
+  { Parts p; auto par = [](double cut) { return fakeei::settingOf([cut](int i) { switch (i) { case fakeei::P_MCUT: return cut; case fakeei::P_MRES: return 127.0; case fakeei::P_MPOLE: return 1.0;
+      case fakeei::P_MTYPE: return 2.0; case fakeei::P_SPOLE: return 0.0; case fakeei::P_ROUTE: return 1.0; case fakeei::P_MODE: return 0.0; default: return fakeei::PD[i].def; } }); };
+    Unit u; u.init(fs, 0, p, par(60)); const int m = (int)fs * 7; std::vector<float> l(m, 0.f), r(m, 0.f);
+    for (int b = 0; b < m; b += 64) { const double c = b < 2 * fs ? 60 : std::min(66.0, 60 + 6 * (b - 2 * fs) / (4 * fs)); u.setTarget(par(c)); u.process(l.data() + b, r.data() + b, 64); }
+    std::vector<double> zc; for (int i = (int)(1.5 * fs); i < m; i++) if (l[i - 1] < 0 && l[i] >= 0) zc.push_back(i - 1 + l[i - 1] / (l[i - 1] - l[i]));
+    std::vector<double> f8; for (size_t k = 8; k < zc.size(); k += 8) f8.push_back(8 * fs / (zc[k] - zc[k - 8]));
+    double mx = 0, sum = 0; int cnt = 0; for (size_t k = 1; k < f8.size(); k++) { const double d = std::fabs(std::log2(f8[k] / f8[k - 1])) * 1200; mx = std::max(mx, d); sum += d; cnt++; }
+    std::printf("  CUTOFF 60 → 66 in 4 s, selbstschwingend %.0f … %.0f Hz: größter Schritt je 8 Perioden %.2f Cent, im Mittel %.2f Cent (vorher Stufen von 94 Cent)\n", f8.front(), f8.back(), mx, sum / std::max(1, cnt));
+    chk(f8.size() > 100 && mx < 10, "Tonhöhe springt beim Drehen"); } }
+
 int main(int argc, char **argv) { if (argc > 2 && std::strcmp(argv[1], "wav") == 0) return wavOut(argv[2]); if (argc > 1 && std::strcmp(argv[1], "plot") == 0) return plotOut(); const bool q = argc > 1 && std::strcmp(argv[1], "q") == 0;
-  testCell(); testIdeal(); testTime(); testRoute(); testEq(); testPhaser(); testLfo(); testOsc(); testRes(); testPitch(); testRobust(); testReview(); testUnit(q);
+  testCell(); testIdeal(); testTime(); testRoute(); testEq(); testPhaser(); testLfo(); testOsc(); testRes(); testPitch(); testSmooth(); testRobust(); testReview(); testUnit(q);
   std::printf(fails ? "mfc42test: %d ABWEICHUNG(EN)\n" : "mfc42test: bestanden\n", fails); return fails ? 1 : 0; }

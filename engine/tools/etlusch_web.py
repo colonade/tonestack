@@ -66,12 +66,12 @@ rep(line_starting('  <div class="kipp" id="kipp"'),
     '<span class="ks">0 dBFS der Datei entspricht diesem Pegel an der Eingangsbuchse (Spitzenwert eines Sinus); höher = Eingangsstufe stärker ausgesteuert</span></div>'
     '<div class="kgrp"><label class="kt" for="acx">ALLPASS C</label><select id="acx" class="ksel"></select>'
     '<span class="ks">Kondensatoren der acht Allpässe (im Plan offen, auf dem bestückten Board 22 nF): größer = Kerben tiefer</span></div>'
-    '<div class="kgrp"><label class="kt" for="aouts">AUSGÄNGE</label><select id="aouts" class="ksel"><option value="0">Mischung auf beiden</option><option value="1">wie das Gerät: L Mischung, R trocken</option></select>'
-    '<span class="ks">Das Gerät hat einen Eingang; R führt dort das trockene Signal</span></div>'
+    '<div class="kgrp"><label class="kt" for="aouts">AUSGÄNGE</label><select id="aouts" class="ksel"><option value="2">echtes Stereo: L und R je ein Signalweg</option><option value="0">Mischung auf beiden</option><option value="1">wie das Gerät: L Mischung, R trocken</option></select>'
+    '<span class="ks">Das Gerät hat einen Eingang (dort führt R das trockene Signal); echtes Stereo rechnet zwei Signalwege an denselben Lampen</span></div>'
     '<div class="kgrp"><label class="kt" for="aqual">QUALITÄT</label><select id="aqual" class="ksel"><option value="0">2× Überabtastung</option><option value="1">4× Überabtastung</option></select>'
     '<span class="ks">4×: genauere Höhen bei starker Aussteuerung, doppelte Rechenlast</span></div>'
     '<div class="kgrp drive" id="drive"><span class="kt">DRIVE</span>'
-    + ''.join(f'<div class="stg"><span class="sn">{n}</span><span class="sb"><i></i></span><span class="sv">–</span></div>' for n in ['Eingangsstufe U6', 'Mischung U7 (Ausgang L)'])
+    + ''.join(f'<div class="stg"><span class="sn">{n}</span><span class="sb"><i></i></span><span class="sv">–</span></div>' for n in ['Eingangsstufe U6', 'Mischung U7 (Ausgänge)'])
     + '<span class="ks">Spitzenwert, 100 % = Grenze der 741 (±13 V, Strich); beim Abspielen</span></div></div></div>')
 rep(line_starting('  <figcaption>Knopf nach oben oder unten ziehen'),
     '  <figcaption>Knopf nach oben oder unten ziehen = drehen; seitliches Wischen dreht nie. Am Rechner auch Mausrad, Pfeiltasten (mit Umschalt in großen Schritten) und Doppelklick = Grundstellung. '
@@ -120,6 +120,7 @@ mit 15k/15k, die Koppelkondensatoren, MODULATION (R65) auf U7 und die Ausgangste
     <tr><td>Tiefennetz</td><td>Handrechnung W = P = 7,15 V (LFO), 3,49 V (MANUAL, PHASING 0)</td><td>exakt</td></tr>
     <tr><td>Selbstoszillation</td><td>Schleifenverstärkung (R60 ∥ 50k)/(R62 + R63) = 1 bei FEEDBACK 10 → R60 = 128,6 kΩ</td><td>klingt bei 0,85 × ab, schwingt bei 1,25 × begrenzt</td></tr>
     <tr><td>Lampe</td><td>Nennpunkt 7 V / 100 mA, Wärmezeitkonstante (Schätzung 50 ms)</td><td>100,0 mA, 50,1 ms</td></tr>
+    <tr><td>Echtes Stereo</td><td>gleicher Eingang links und rechts gegen einen Eingang; nur links am Eingang</td><td>bitgleich; rechts still (unter −300 dBFS)</td></tr>
     <tr><td>WebAssembly gegen C++</td><td>gleicher Ablauf, Stereo, 2 s</td><td>bitgleich</td></tr>
   </tbody>
 </table>
@@ -127,7 +128,7 @@ mit 15k/15k, die Koppelkondensatoren, MODULATION (R65) auf U7 und die Ausgangste
 ±12 % Streuung), die Lampen (2400 K bei 7 V, Widerstand ∝ T^1,2, Licht ∝ T^8,8, Wärmezeitkonstante 50 ms, die zweite 6 % träger), die Trimmer (RESO 47 kΩ, LOWLIM 6,2, RANGE 470 Ω wie auf dem
 bestückten Board), die Ausgangsgrenzen der 741 und die Dioden (wie 1N4148). Messungen an einem Gerät ersetzen diese Werte.</p>
 <p class="note"><b>Abweichungen vom Gerät</b>: keine Buchsen für Rate und Tiefe (bei Haible ohne Stecker wirkungslos), kein Relais-Bypass (dafür der Bypass des Players bzw. des Hosts);
-die Stereoeingänge werden zum einen Eingang des Geräts zusammengefasst.</p>
+das Gerät hat einen Eingang. Unter AUSGÄNGE wählbar: echtes Stereo (Grundstellung, ab 1.1: L und R laufen je durch einen eigenen Signalweg U6 bis U7, gesteuert von denselben Lampen, wie zwei Geräte an einem LFO), Mischung auf beiden (ein Eingang (L+R)/2, die Mischung an beiden Ausgängen) oder wie das Gerät (ein Eingang (L+R)/2, L Mischung, R trocken).</p>
 ''' + out[b:]
 rep(line_starting('<footer class="note panel">Nachbau nach dem Schaltplan des Akai MFC42'),
     '<footer class="note panel">Nachbau nach Jürgen Haibles Schaltplan „JH. Krautrock Phaser“ (Nachbau des Schulte Compact Phasing A); Frontplatte eigene Gestaltung '

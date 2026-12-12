@@ -66,6 +66,11 @@ Platzhalter im Plan: Cx (Allpass-Kondensatoren; auf einem bestückten Board 22n)
 - Signalweg mit 2× oder 4× Überabtastung (Kaiser-FIR, 64 Abtastwerte Laufzeit wie FakeEi): Eingangshochpass, U6-Netz (M, Schleifer, J) als lineares
   3×3-System je Abtastwert mit den Stufen 1 und 2 als affiner Funktion von M (Schleife ohne Verzögerung exakt), Allpässe trapezförmig mit zeitveränderlichem
   Fotowiderstand, 741 weich begrenzt (±13 V); Ausgangsnetz (C22/C29, C25/C26, R51, R65, R55, U7, C23/C24, Teiler) mit der Grundrate.
+- Ausgänge (ab 1.1, Rückmeldung eines Nutzers: das Ausgangssignal war mono): echtes Stereo (Grundstellung) mit zwei Signalwegen (U6 bis U7 und Teiler je
+  Kanal), gesteuert von demselben LFO, denselben Lampen und Fotowiderständen – wie zwei Geräte an einem Steuerteil; bei gleichem Eingang links und rechts
+  bitgleich zu einem Eingang, nur links am Eingang lässt rechts still (unter −300 dBFS). Dazu wie in 1.0 ein Eingang (L+R)/2 mit der Mischung an beiden
+  Ausgängen oder wie am Gerät (L Mischung, R trocken), unverändert bitgleich. Umschalten im Lauf blendet über 10 ms (der rechte Signalweg startet aus der Ruhe
+  und wird erst nach der Laufzeit eingeblendet); ohne echtes Stereo ruht er. Rechenzeit etwa das 1,7-Fache.
 - Prüfung: Kleinsignalformel gegen ein Knotennetz aller Bauteile des Signalwegs 0,001 dB; Zeitbereich gegen die Formel 0,08 dB; LFO gegen die Formel 0,04 %;
   Tiefennetz exakt; Lampe 100,0 mA bei 7 V; Selbstoszillation bei R60 > 128,6 kΩ (FEEDBACK 10), begrenzt; Latenz 64; Umschalten 2×/4× ohne Sprung;
-  NaN/Inf, +26 dBFS; WebAssembly bitgleich zu C++ (tests/etluschwasm.js).
+  NaN/Inf, +26 dBFS; echtes Stereo (gleicher Eingang bitgleich, Kanäle getrennt, Umschalten ohne Sprung); WebAssembly bitgleich zu C++ (tests/etluschwasm.js).

@@ -4,12 +4,12 @@
 const fs = require('fs');
 const [wasmPath, cppPath] = process.argv.slice(2);
 const imports = { wasi_snapshot_preview1: { fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0, proc_exit: () => {} } };
-// Parameter wie wavP in mfc42test.cpp (Nummern aus fakeei_params.hpp)
+// Parameter wie wavP in mfc42test.cpp (Nummern aus fakeei_params.hpp); CUTOFF 70,4 prüft die stufenlosen Firmware-Regler (ab 1.4)
 const P = { MPOLE: 4, MTYPE: 5, SCUT: 6, SRES: 7, SPOLE: 9, MRES: 1, MODE: 13, LRPH: 20, CLK: 26, PHON: 30, DISON: 33, ROUTE: 40, LEVEL: 41 };
 (async () => {
   let bad = 0; const r = await WebAssembly.instantiate(fs.readFileSync(wasmPath), imports), x = r.instance.exports; if (x._initialize) x._initialize();
   const FS = 48000, N = 2 * FS, B = 128, tg = () => new Float64Array(x.memory.buffer, x.fe_target_buffer(), 64);
-  const set = ph => { x.fe_defaults(); const t = tg(); t[P.SPOLE] = 2; t[P.MPOLE] = 1; t[P.MTYPE] = 2; t[P.ROUTE] = 2; t[P.SCUT] = ph ? 70 : 85; t[P.SRES] = 60; t[P.MODE] = 1; t[P.CLK] = 1; t[P.LRPH] = 64; t[P.PHON] = ph; t[P.DISON] = ph; t[P.MRES] = 40; t[P.LEVEL] = 16; };
+  const set = ph => { x.fe_defaults(); const t = tg(); t[P.SPOLE] = 2; t[P.MPOLE] = 1; t[P.MTYPE] = 2; t[P.ROUTE] = 2; t[P.SCUT] = ph ? 70.4 : 85; t[P.SRES] = 60; t[P.MODE] = 1; t[P.CLK] = 1; t[P.LRPH] = 64; t[P.PHON] = ph; t[P.DISON] = ph; t[P.MRES] = 40; t[P.LEVEL] = 16; };
   set(0); let t0 = Date.now(); x.fe_init(FS); const tInit = (Date.now() - t0) / 1000;
   const y = new Float32Array(2 * N); let ph = 0; t0 = Date.now();
   for (let p = 0; p < N; p += B) { if (p === FS) { set(1); x.fe_set_target(); }

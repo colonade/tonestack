@@ -66,7 +66,9 @@ struct Setting {
   bool manual = false;
   double reso = -1, lowlim = -1, range = -1;                   // Trimmer R60 (Ω), LOWLIM (Weg 0 … 1), R21 (Ω); < 0 = Grundstellung (Est)
   double cx = -1;                                               // Allpass-Kondensatoren (F); < 0 = Parts::cx
-  int outs = 0;                                                 // 0 Mischung auf beiden Ausgängen, 1 wie das Gerät (L Mischung, R trocken)
+  // 0 Mischung auf beiden Ausgängen (ein Eingang (L+R)/2), 1 wie das Gerät (L Mischung, R trocken), 2 echtes Stereo (ab 1.1): L und R je durch einen
+  // eigenen Signalweg (U6, acht Allpässe, Ausgangsnetz), gemeinsamer LFO und dieselben Lampen und Fotowiderstände, wie zwei Geräte an einer Steuerung
+  int outs = 2;
   int qual = 0;                                                 // 0 2× Überabtastung, 1 4×
 };
 
@@ -203,7 +205,7 @@ struct Audio {
 // ---------- Überabtastung (Kaiser-FIR, Polyphase; wie mfc::Os) ----------
 struct Os {
   static constexpr int LAT = 64;
-  int os = 1, N = 1, M = 1; std::vector<double> h; struct Ch { std::vector<double> xb, yb; int xi = 0, yi = 0; std::vector<double> dl; int di = 0; }; Ch ch[3];
+  int os = 1, N = 1, M = 1; std::vector<double> h; struct Ch { std::vector<double> xb, yb; int xi = 0, yi = 0; std::vector<double> dl; int di = 0; }; Ch ch[5];
   static double I0(double x) { double s = 1, t = 1; for (int k = 1; k < 60; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; if (t < 1e-17 * s) break; } return s; }
   void init(int os_) { os = os_ == 2 || os_ == 4 ? os_ : 1;
     for (auto &c : ch) { c = Ch(); c.dl.assign(LAT, 0.0); }
@@ -211,6 +213,7 @@ struct Os {
     N = os * LAT + 1; M = (N + os - 1) / os; h.assign(N, 0.0); const double fc = 0.48 / os, beta = 9, Mm = (N - 1) / 2.0; double sum = 0;
     for (int k = 0; k < N; k++) { double m = k - Mm, r = m / Mm, w = I0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / I0(beta); h[k] = (m == 0 ? 2 * fc : std::sin(2 * PI * fc * m) / (PI * m)) * w; sum += h[k]; }
     for (auto &x : h) x /= sum; for (auto &c : ch) { c.xb.assign(2 * M, 0.0); c.yb.assign(2 * N, 0.0); } }
+  void clearCh(int k) { Ch &c = ch[k]; std::fill(c.xb.begin(), c.xb.end(), 0.0); std::fill(c.yb.begin(), c.yb.end(), 0.0); std::fill(c.dl.begin(), c.dl.end(), 0.0); c.xi = c.yi = c.di = 0; }
   void clear() { for (auto &c : ch) { std::fill(c.xb.begin(), c.xb.end(), 0.0); std::fill(c.yb.begin(), c.yb.end(), 0.0); std::fill(c.dl.begin(), c.dl.end(), 0.0); c.xi = c.yi = c.di = 0; } }
   void push(int c, double x) { Ch &C = ch[c]; C.xi = C.xi == 0 ? M - 1 : C.xi - 1; C.xb[C.xi] = C.xb[C.xi + M] = x * os; }
   double up(int c, int ph) const { const Ch &C = ch[c]; double u = 0; for (int j = 0, k = ph; k < N; j++, k += os) u += h[k] * C.xb[C.xi + j]; return u; }
@@ -221,24 +224,29 @@ struct Os {
 
 // ---------- Gerät ----------
 struct Unit {
-  Parts p; Est e; Ctrl ctl; Audio au; Os ov[2]; int cur = 0; double fsB = 48000; int os = 2; Setting tgt; bool ready = false;
+  // au2: rechter Signalweg bei echtem Stereo (ab 1.1)
+  Parts p; Est e; Ctrl ctl; Audio au, au2; Os ov[2]; int cur = 0; double fsB = 48000; int os = 2; Setting tgt; bool ready = false;
   double vin = 1.095;                    // 0 dBFS = vin Volt Spitze am Eingang
   double sm[4] = {};                     // geglättete Potis (amp, feedback, mod, period)
   double pk[2] = {};                     // Spitzen: U6-Ausgang, Ausgang L (Anteil der Grenze)
   double adn = 1e-15;
   int fixedOs = 0;                       // > 0: Überabtastung fest (Prüfungen), sonst nach Setting::qual
+  // rechter Signalweg läuft (echtes Stereo); beim Einschalten startet er aus der Ruhe
+  bool stereo = false;
+  // Wechsel der Ausgangsart: aktuelle Art, Wartezeit des frisch gestarteten rechten Signalwegs, Länge der Überblendung (Werte), fertig überblendet, Anteile links und rechts
+  int outsCur = 2, wait = 0, XF = 480; bool settled = true; double gL = 1, wR[3] = {0, 0, 1};
   int fade = 0, fadeN = 96, pendOs = 0, mute = 0;   // Umschalten der Überabtastung: ausblenden, umschalten, stumm bis die Filter gefüllt sind, einblenden
   static constexpr int LAT = Os::LAT;
   int osFor(int q) const { int o = fixedOs > 0 ? fixedOs : (q ? 4 : 2); while (o > 1 && fsB * o > 200000) o /= 2; return o; }
   // os_ = 0: nach Setting::qual
   void init(double fs_, int os_, const Parts &pv, const Est &ev, const Setting &s) { fsB = fs_; fixedOs = os_; p = pv; e = ev; tgt = s; os = osFor(s.qual);
-    ov[0].init(os); cur = 0; ctl.init(p, e, fsB); au.init(p, e, 1 / (fsB * os), 1 / fsB); fadeN = std::max(1, (int)(0.002 * fsB)); fade = 0; pendOs = 0; mute = 0; snap(); warm(); ready = true; }
+    ov[0].init(os); cur = 0; ctl.init(p, e, fsB); au.init(p, e, 1 / (fsB * os), 1 / fsB); au2.init(p, e, 1 / (fsB * os), 1 / fsB); fadeN = std::max(1, (int)(0.002 * fsB)); fade = 0; pendOs = 0; mute = 0; outsCur = s.outs; wait = 0; settled = true; gL = s.outs == 2; for (int m = 0; m < 3; m++) wR[m] = m == s.outs; stereo = s.outs == 2; XF = std::max(1, (int)(0.01 * fsB)); snap(); warm(); ready = true; }
   void setTarget(const Setting &s) { tgt = s; const int o = osFor(s.qual); if (o != os && !pendOs) { pendOs = o; fade = fadeN; } }
   void snap() { sm[0] = tgt.amp; sm[1] = tgt.feedback; sm[2] = tgt.mod; sm[3] = tgt.period; }
   // Lampen vorgeheizt wie nach dem Einschalten (2 s rechnen, ohne Audio)
   void warm() { Setting s = cur_(); const double dt = 1 / fsB; for (int i = 0; i < (int)(2 * fsB); i++) ctl.step(dt, s); ctl.settle(); }
   Setting cur_() const { Setting s = tgt; s.amp = sm[0]; s.feedback = sm[1]; s.mod = sm[2]; s.period = sm[3]; return s; }
-  void reset() { au.reset(); ov[cur].clear(); }
+  void reset() { au.reset(); au2.reset(); ov[cur].clear(); }
   // Steuerteil ohne Audio weiterrechnen (Schlafen): LFO und Lampen laufen weiter
   void idle(int n) { if (!ready) return; const double dt = 1 / fsB; const Setting s = cur_(); for (int i = 0; i < n; i++) ctl.step(dt, s); }
   void process(float *l, float *r, int n) { if (!ready) { for (int i = 0; i < n; i++) l[i] = r[i] = 0; return; }
@@ -247,15 +255,31 @@ struct Unit {
       sm[0] += (tgt.amp - sm[0]) * ka; sm[1] += (tgt.feedback - sm[1]) * ka; sm[2] += (tgt.mod - sm[2]) * ka; sm[3] += (tgt.period - sm[3]) * ka;
       const Setting s = cur_(); ctl.step(dt, s);
       // Umschalten der Überabtastung in der Stille zwischen Aus- und Einblenden
-      if (pendOs && fade == 0) { os = pendOs; pendOs = 0; ov[0].init(os); au.T = 1 / (fsB * os); mute = LAT + 1; }
+      if (pendOs && fade == 0) { os = pendOs; pendOs = 0; ov[0].init(os); au.T = au2.T = 1 / (fsB * os); mute = LAT + 1; }
       const double xl = std::isfinite(l[i]) ? l[i] : 0, xr = std::isfinite(r[i]) ? r[i] : 0; adn = -adn;
-      const double x = 0.5 * (xl + xr) * vin + adn;   // ein Eingang (mono)
-      double D = 0, N = 0; Os &o = ov[0];
-      if (os == 1) { au.step(x, ctl.ldr, s, D, N); pk[0] = std::max(pk[0], std::fabs(D) / e.vsat); D = o.delay(0, D); N = o.delay(1, N); }
-      else { o.push(0, x); for (int q = 0; q < os; q++) { double d, w; au.step(o.up(0, q), ctl.ldr, s, d, w); o.put(0, d); o.put(1, w); pk[0] = std::max(pk[0], std::fabs(d) / e.vsat); if (q == 0) { D = o.down(0); N = o.down(1); } } }
-      if (!std::isfinite(D) || !std::isfinite(N)) { reset(); D = N = 0; }
-      double L, R; au.out(D, N, s, L, R); if (s.outs == 0) R = L;
-      pk[1] = std::max(pk[1], std::fabs(L) / (e.vsat * p.rdiv_lo / (p.rdiv_hi + p.rdiv_lo)));
+      // Wechsel der Ausgangsart (ab 1.1) im Lauf ohne Knacken: der Eingang des linken Signalwegs geht in XF Werten zwischen (L+R)/2 und L allein über (gL),
+      // der rechte Ausgang zwischen den Arten (Gewichte wR, Summe 1); ein frisch gestarteter rechter Signalweg liefert erst nach der Laufzeit (LAT) etwas, so lange bleibt der alte
+      if (s.outs != outsCur) { outsCur = s.outs; settled = false; if (outsCur == 2 && !stereo) { stereo = true; au2.reset(); for (int c = 2; c < 5; c++) ov[0].clearCh(c); wait = LAT + 1; } }
+      const bool st = stereo;
+      const double mix = 0.5 * (xl + xr);
+      double xin = outsCur == 2 ? xl : mix;
+      if (!settled) { const double tg = outsCur == 2 ? 1 : 0; gL = gL < tg ? std::min(tg, gL + 1.0 / XF) : std::max(tg, gL - 1.0 / XF); if (gL != tg) xin = mix + gL * (xl - mix); }
+      // echtes Stereo: jeder Kanal sein eigener Eingang; sonst ein Eingang (L+R)/2 wie am Gerät
+      const double x = xin * vin + adn, x2 = xr * vin + adn;
+      double D = 0, N = 0, D2 = 0, N2 = 0; Os &o = ov[0];
+      if (os == 1) { au.step(x, ctl.ldr, s, D, N); pk[0] = std::max(pk[0], std::fabs(D) / e.vsat); D = o.delay(0, D); N = o.delay(1, N);
+        if (st) { au2.step(x2, ctl.ldr, s, D2, N2); pk[0] = std::max(pk[0], std::fabs(D2) / e.vsat); D2 = o.delay(3, D2); N2 = o.delay(4, N2); } }
+      else { o.push(0, x); for (int q = 0; q < os; q++) { double d, w; au.step(o.up(0, q), ctl.ldr, s, d, w); o.put(0, d); o.put(1, w); pk[0] = std::max(pk[0], std::fabs(d) / e.vsat); if (q == 0) { D = o.down(0); N = o.down(1); } }
+        if (st) { o.push(2, x2); for (int q = 0; q < os; q++) { double d, w; au2.step(o.up(2, q), ctl.ldr, s, d, w); o.put(3, d); o.put(4, w); pk[0] = std::max(pk[0], std::fabs(d) / e.vsat); if (q == 0) { D2 = o.down(3); N2 = o.down(4); } } } }
+      if (!std::isfinite(D) || !std::isfinite(N) || !std::isfinite(D2) || !std::isfinite(N2)) { reset(); D = N = D2 = N2 = 0; }
+      double L, Rd, L2 = 0, R2; au.out(D, N, s, L, Rd); if (st) au2.out(D2, N2, s, L2, R2);
+      const double ro[3] = {L, Rd, L2};
+      double R = ro[outsCur];
+      if (!settled) { const int t = outsCur;
+        if (t == 2 && wait > 0) wait--; else { const double rest = 1 - wR[t]; wR[t] = std::min(1.0, wR[t] + 1.0 / XF); for (int m = 0; m < 3; m++) if (m != t) wR[m] = rest > 0 ? wR[m] * (1 - wR[t]) / rest : 0; }
+        if (wR[t] >= 1 && gL == (t == 2 ? 1 : 0)) { settled = true; for (int m = 0; m < 3; m++) wR[m] = m == t; if (t != 2 && stereo) { stereo = false; au2.reset(); } }
+        else R = wR[0] * ro[0] + wR[1] * ro[1] + wR[2] * ro[2]; }
+      pk[1] = std::max(pk[1], std::max(std::fabs(L), outsCur == 2 ? std::fabs(R) : 0.0) / (e.vsat * p.rdiv_lo / (p.rdiv_hi + p.rdiv_lo)));
       double g = 1; if (pendOs && fade > 0) g = (double)(--fade) / fadeN; else if (mute > 0) { g = 0; if (--mute == 0) fade = -fadeN; } else if (fade < 0) g = 1 - (double)(-(++fade)) / fadeN;
       l[i] = (float)(g * L / vin); r[i] = (float)(g * R / vin); } }
   void takePeaks(double *o) { o[0] = pk[0]; o[1] = pk[1]; pk[0] = pk[1] = 0; }

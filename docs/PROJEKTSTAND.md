@@ -37,6 +37,24 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
+## Rückmeldungen eines Profis: Etlusch 1.1 echtes Stereo, FakeEi MFC42 1.4 glatte Regler (2026-12-12, DEB 1.20266-1, Web 2026-12-12-2)
+- **Etlusch** („nicht true stereo, er macht das Ausgangssignal mono“): neue Grundstellung Outputs = True stereo (Parameter 0 … 2, 2 neu). Zweiter Signalweg
+  `Audio au2` (U6 bis U7 und Teiler) mit eigenen Os-Kanälen 2–4, gemeinsam Ctrl (LFO, Lampen, Fotowiderstände `ctl.ldr`). Gleicher Eingang L = R: bitgleich zu
+  Mode 0 (geprüft 2×/4×); nur L am Eingang: R unter −300 dBFS. Outs 0/1 bitgleich zu 1.0 (Vergleich gegen den Kern von HEAD, mit Umschalten 2×/4×).
+  Umschalten der Ausgangsart im Lauf: Eingang des linken Wegs (gL) und rechter Ausgang (Gewichte wR, Summe 1) über 10 ms; ein frisch gestarteter rechter Weg wird
+  erst nach LAT + 1 eingeblendet, ohne echtes Stereo ruht er (`stereo`, `settled`). Test `etluschtest` [stereo] (auch 7 Wechsel schnell hintereinander, größter
+  Schritt unter dem des Signals). Rechenzeit etwa 1,7-fach. Anzeige „mix U7 (outputs)“; Web: Auswahl AUSGÄNGE mit „echtes Stereo“ zuerst. `etluschtest wav`
+  rechnet jetzt Outs 1 → 2 (etluschwasm.js gleich angepasst), WebAssembly bitgleich.
+- **FakeEi MFC42** (Video eines Besitzers des Originals, ausgewertet: Tonspur, Bilder, Sprache): CUTOFF sprang in Tonhöhenstufen, im Original „ganz smooth“;
+  mit Phaser „irgendwie verzerrt“. In der Tonspur gemessen: Treppe 2058 → 1951 → 1846 → 1750 → 1656 → 1567 → 1486 → 1406 → 1333 Hz, je Stufe 1,0559 = 94 Cent
+  = unsere Rundung auf 0 … 127. Geändert: Firmware-Regler (kind 1) stufenlos (`settingOf` ohne Rundung, Oberfläche ohne Rasten, Text mit einer Nachkommastelle,
+  Web speichert auf 0,01); gestuft bleibt der 12-Bit-DAC (CUTOFF 3,7 Cent je Stufe, 3244 Stufen). Filterzellen gleiten über einen Firmware-Takt zu neuen
+  Koeffizienten (`Cell::design(…, n)`, lineare Rampe von Phi/Ga/Gb, `usePrev`: eben eingeschaltete Zellen und Start sofort). Test `mfc42test` [glatt]:
+  Störbänder bei k · 1 kHz ± 137 Hz mit LFO auf CUTOFF −110,5 dB (Bezug: Neuberechnung an jedem Abtastwert −111,5 dB; 1.3: −74,6 dB), mit Phaser −83,6 dB
+  (Bezug −79,8; 1.3: −73,6); selbstschwingend 60 → 66 in 4 s: größter Schritt 4,6 Cent je 8 Perioden (1.3: 92 Cent). Der alte Kern fällt in allen drei
+  Prüfungen durch. Rechenzeit unverändert. Gespeicherte Einstellungen bleiben gültig. Ob die CPU des Geräts die Halteglieder öfter als 1 ms auffrischt,
+  ist offen (MESSPLAN Punkt 9).
+
 ## Wisent Echoreck 1.10: alle Befunde der Fehlerprüfung umgesetzt (2026-12-12, DEB 1.20264-1, Web 2026-12-12-1)
 Der Nutzer ließ die Fehlerprüfung des Wisent (Stand 1.9, zwölf getrennte Prüfungen, `docs/wisent/fehlerpruefung/BERICHT.md`, Commit 5665534) „gleich alles umsetzen“.
 Was je Befund geändert ist und welche Prüfung es belegt: `docs/wisent/fehlerpruefung/UMSETZUNG.md`. Der Klang ändert sich.

@@ -229,7 +229,8 @@ struct Gui {
   // Knopfstellung 0 … 10 (für Ziehen und Mausrad)
   double knobVal(int i) const { int id = knobParam(i); const PDef &d = PD[id]; return (getP(id) - d.lo) / (d.hi - d.lo) * 10; }
   void setKnob(int i, double uu) { uu = std::max(0.0, std::min(10.0, uu)); int id = knobParam(i); const PDef &d = PD[id]; double x = d.lo + (d.hi - d.lo) * uu / 10;
-    if (d.kind == 1) x = std::round(x); else if (d.kind == 2) x = std::round(x * 20) / 20; else if (id == P_OUT) x = std::round(x * 2) / 2; else x = std::round(x);
+    // Firmware-Regler stufenlos (ab 1.4)
+    if (d.kind == 1) {} else if (d.kind == 2) x = std::round(x * 20) / 20; else if (id == P_OUT) x = std::round(x * 2) / 2; else x = std::round(x);
     setP(id, x); }
   double knobDefault(int i) const { int id = knobParam(i); const PDef &d = PD[id]; return (d.def - d.lo) / (d.hi - d.lo) * 10; }
 #ifndef TS_OWNVIEW

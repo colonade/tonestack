@@ -33,8 +33,9 @@ static const PDef PD[P_COUNT] = {
   {"Input routing", 0, 2, 0, N_ROUTE, 3, 0}, {"Level: 0 dBFS = dBu at the inputs", 0, 30, 16, 0, 0, 0}, {"Output level (dB)", -24, 24, 0, 0, 0, 0},
   {"Quality", 0, 1, 0, N_QUAL, 2, 0} };
 // Parameterwerte (v(i) = Wert des Parameters i in seinen Einheiten) → Einstellung des Rechenkerns
-// Firmware-Regler werden auf ganze Werte 0 … 127 gerundet wie am Gerät (Anzeige und Rechnung stimmen dann überein)
-template <class F> inline mfc::Setting settingOf(F v) { mfc::Setting s; auto g = [&](int i, double k) { double x = v(i); if (!std::isfinite(x)) x = PD[i].def; return std::max(0.0, std::min(1.0, x / k)); }; auto f = [&](int i) { return std::round(g(i, 127) * 127) / 127; }; auto a = [&](int i) { return g(i, 10); };
+// Firmware-Regler 0 … 127 stufenlos (ab 1.4; vorher auf ganze Werte gerundet wie die Anzeige im Testmodus): am Gerät laufen CUTOFF und die anderen
+// Regler glatt durch, gestuft ist nur der 12-Bit-DAC (Rückmeldung eines Besitzers des Originals)
+template <class F> inline mfc::Setting settingOf(F v) { mfc::Setting s; auto g = [&](int i, double k) { double x = v(i); if (!std::isfinite(x)) x = PD[i].def; return std::max(0.0, std::min(1.0, x / k)); }; auto f = [&](int i) { return g(i, 127); }; auto a = [&](int i) { return g(i, 10); };
   auto e = [&](int i) { double x = v(i); if (!std::isfinite(x)) x = PD[i].def; return std::max((int)PD[i].lo, std::min((int)PD[i].hi, (int)std::lround(x))); };
   s.mcut = f(P_MCUT); s.mres = f(P_MRES); s.mlev = f(P_MLEV); s.pan = f(P_PAN); s.mpole = e(P_MPOLE); s.mtype = e(P_MTYPE);
   s.scut = f(P_SCUT); s.sres = f(P_SRES); s.slev = f(P_SLEV); s.spole = e(P_SPOLE); s.stype = e(P_STYPE); s.link = e(P_LINK); s.inv = e(P_INV);

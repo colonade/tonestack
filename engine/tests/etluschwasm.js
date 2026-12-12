@@ -9,7 +9,7 @@ const P = { AMP: 0, PER: 1, FB: 2, CX: 8, OUTS: 9, LEVEL: 10, QUAL: 12 };
 (async () => {
   let bad = 0; const r = await WebAssembly.instantiate(fs.readFileSync(wasmPath), imports), x = r.instance.exports; if (x._initialize) x._initialize();
   const FS = 48000, N = 2 * FS, B = 128, tg = () => new Float64Array(x.memory.buffer, x.et_target_buffer(), 64);
-  const set = ph => { x.et_defaults(); const t = tg(); t[P.AMP] = 8; t[P.PER] = ph ? 2 : 3; t[P.FB] = ph ? 9 : 4; t[P.QUAL] = ph; t[P.OUTS] = ph; t[P.CX] = ph ? 3 : 2; t[P.LEVEL] = 4; };
+  const set = ph => { x.et_defaults(); const t = tg(); t[P.AMP] = 8; t[P.PER] = ph ? 2 : 3; t[P.FB] = ph ? 9 : 4; t[P.QUAL] = ph; t[P.OUTS] = ph ? 2 : 1; t[P.CX] = ph ? 3 : 2; t[P.LEVEL] = 4; };
   set(0); let t0 = Date.now(); x.et_init(FS); const tInit = (Date.now() - t0) / 1000;
   const y = new Float32Array(2 * N); let ph = 0; t0 = Date.now();
   for (let p = 0; p < N; p += B) { if (p === FS) { set(1); x.et_set_target(); }

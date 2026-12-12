@@ -1,5 +1,5 @@
 Etlusch Phaser (after Haible / Schulte Compact Phasing) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.0
+Version 1.1
 
 Two formats, one engine
   Etlusch.clap and Etlusch.vst3 contain the same code and sound identical.
@@ -77,8 +77,12 @@ What it is
       board); selectable 10 ... 47 nF
 
   Differences from the unit:
-    - one input as on the unit: the plugin sums left and right. Outputs:
-      the mix on both (default) or, as on the unit, L mix and R dry.
+    - the unit has one input. Outputs (since 1.1): true stereo (default):
+      left and right each run through their own signal path (input stage U6,
+      eight all-passes, mix U7), both driven by the same LFO, lamps and
+      photocells - like two units on one LFO; or, with one input (left and
+      right summed), the mix on both outputs, or as on the unit, L mix and
+      R dry.
     - no jacks for rate and depth, no relay bypass (use the host's bypass).
 
 Parameters
@@ -86,8 +90,8 @@ Parameters
   pots; Modulation 0 = dry, 10 = wet only = vibrato, in between phasing),
   Mode (LFO / Manual), Reso trim R60 (10 ... 470 kOhm), Lowlim trim
   (0 ... 10), Range trim R21 (0 ... 1000 ohm), Allpass capacitors (10 / 15 /
-  22 / 33 / 47 nF), Outputs (Mix on both outputs / As the unit: L mix, R
-  dry), Level: 0 dBFS = dBu at the input (-20 ... +20, default 0), Output
+  22 / 33 / 47 nF), Outputs (True stereo / Mix on both outputs / As the
+  unit: L mix, R dry), Level: 0 dBFS = dBu at the input (-20 ... +20, default 0), Output
   level (-24 ... +24 dB), Quality (2x / 4x oversampling).
 
 User interface
@@ -103,9 +107,15 @@ User interface
 
 Latency and CPU
   64 samples (oversampling filter), at all settings, also with Quality 4x.
-  About 3 % of one core at 48 kHz (2x), about 5 % at 4x. After 2 s of
+  About 5 % of one core at 48 kHz with true stereo (2x), about 3 % with one
+  input; 4x about 1.7 times as much. After 2 s of
   silence at the input (and a silent output) the plugin goes idle; LFO and
   lamps keep running. Any parameter change wakes it.
 
 Changes
+  1.1  True stereo (feedback from a user: the output was mono): new default
+       for Outputs. Left and right each have their own signal path; LFO, lamps
+       and photocells are shared. With the same signal on both inputs the
+       result is bit-identical to one input. Switching Outputs while playing
+       cross-fades over 10 ms. The other two settings sound exactly as in 1.0.
   1.0  First version.

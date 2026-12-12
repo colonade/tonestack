@@ -43,8 +43,8 @@ rm -r -- "$W"
 ./engine/build/cultec_test all r | grep -E "\\[|ABWEICHUNG|fertig|FEHLER"
 ./engine/build/svt3test q
 ./engine/build/svt3amp
-./engine/build/mfc42test q | grep -E "^\[|ABWEICHUNG|bestanden|größte|Tonhöhe|Echtzeit"
-./engine/build/etluschtest q | grep -E "^\[|ABWEICHUNG|bestanden|größte|Echtzeit|Schwelle"
+./engine/build/mfc42test q | grep -E "^\[|ABWEICHUNG|bestanden|größte|Tonhöhe|Echtzeit|Störbänder|Cent"
+./engine/build/etluschtest q | grep -E "^\[|ABWEICHUNG|bestanden|größte|Echtzeit|Schwelle|bitgleich|rechts|Ausgangsart"
 ./engine/build/b15pre | tail -1
 ./engine/build/svtpre | tail -1
 ./engine/build/slopre | tail -1

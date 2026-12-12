@@ -1,5 +1,5 @@
 FakeEi MFC42 Filter (after Akai MFC42) - CLAP and VST3 plugin for REAPER and other hosts (Linux x86-64 and ARM64, Windows x86-64)
-Version 1.3
+Version 1.4
 
 Two formats, one engine
   FakeEi_MFC42.clap and FakeEi_MFC42.vst3 contain the same code and sound
@@ -81,7 +81,9 @@ What it is
       12-bit DAC, 0 ... 2.5 V), quadratic over the travel; LEVEL, PAN
       (constant power) and DISTORTION OUTPUT with gain = travel squared
     - LFO rate 0.05 ... 20 Hz, envelope times 2 ms ... 5 s, phaser 0.05 ...
-      10 Hz with up to five octaves of sweep from 180 Hz; control tick 1 kHz
+      10 Hz with up to 2.6 octaves of sweep from 340 Hz; control tick 1 kHz;
+      the control voltages glide to each new value within one tick (since
+      1.4; on the unit CUTOFF sweeps smoothly according to an owner)
     - lag of the op-amps (like a 1 MHz low pass per integrator); it decides
       from which RESONANCE a cell oscillates on its own. At low cutoff
       frequencies the oscillation builds up slowly.
@@ -96,7 +98,7 @@ What it is
 
 Parameters
   Mono and stereo channel: Cutoff, Resonance, Level (0 ... 127 as on the
-  unit), Mono pan, Poles (Off / 2 / 4 / 8, stereo Off / 2 / 4), Filter type
+  unit, continuous), Mono pan, Poles (Off / 2 / 4 / 8, stereo Off / 2 / 4), Filter type
   (Low pass / High pass / Band pass / Notch), Link (stereo cutoff follows
   the mono cutoff), Invert (with link: mirrored), Mono input and Stereo
   input (0 ... 10, analog pots).
@@ -136,6 +138,18 @@ Latency and CPU
   change wakes it.
 
 Changes
+  1.4  Smooth control voltages (feedback from an owner of the original unit:
+       the cutoff stepped in pitch jumps instead of sweeping smoothly):
+       - Firmware knobs (CUTOFF, RESONANCE, LEVEL, PAN, DEPTH, RATE, ...) are
+         continuous; until 1.3 they were rounded to whole steps 0 ... 127,
+         which for CUTOFF meant pitch steps of 94 cent. Only the 12-bit DAC
+         steps remain (CUTOFF: 3.7 cent per step, about 3200 steps over the
+         range). Values are shown with one decimal.
+       - The filter coefficients glide to each new control voltage over one
+         firmware update (1 ms) instead of jumping: with the LFO or envelope on
+         CUTOFF the 1 kHz zipper sidebands are gone (-75 dB before, now as low
+         as a computation with an update at every sample, about -110 dB).
+       - Saved settings load unchanged (whole values stay whole).
   1.3  Result of an independent review of every part, checked against the factory
        schematic scan:
        - Phaser rebuilt after the scan: IC16A sums the input and a fixed positive
@@ -155,7 +169,7 @@ Changes
          the knob. Parameter changes and transport changes act at their sample
          inside the block. Random wave repeatable (tied to the cycle number).
        - DEPTH 64 = no modulation and PAN 64 = centre exactly. Firmware knobs work
-         in whole steps 0 ... 127 like the device.
+         in whole steps 0 ... 127 like the device (continuous since 1.4).
        - Host tempo limited to 30 ... 300 BPM; without host tempo the last one is
          kept. The LFO keeps running while the plugin is idle.
        - Robust against NaN/Inf input; no denormal slowdown in the web version.
