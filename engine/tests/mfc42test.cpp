@@ -10,12 +10,21 @@
 //  glatt:   Steuerspannungen ohne Stufen (ab 1.4): Treppen im Firmware-Takt gegen eine Rechnung mit Neuberechnung an jedem Abtastwert; CUTOFF
 //           stufenlos (selbstschwingend langsam gedreht: keine Tonhöhensprünge)
 //  anzeige: Aussteuerung (ab 1.5) mit Hochpassknoten und Phaser-OTAs; Eingangsstufen begrenzt
+//  fix16:   Befunde der Baugruppenprüfung (ab 1.6): zyklische Hüllkurve mit S/R, kurzer TRIGGER, PAN linear, Rampen der Pegel, IC2 ohne Aliasing,
+//           EQ und QUALITY ohne Speicheranforderung, Phaser-Steuerweg (C178, lineares Gesetz), Gleichanteil, Host-Tempo, Denormale einer Zelle
 //  wav:     build/mfc42test wav datei.f32 – fester Ablauf (Parameter wie im Plugin) als Vergleich für den WebAssembly-Kern (tests/fakeeiwasm.js)
 #include "fakeei_params.hpp"
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <new>
 using namespace mfc;
+// Speicheranforderungen zählen (Prüfung „ohne Speicheranforderung im Audio-Faden“)
+static long g_new = 0;
+void *operator new(std::size_t n) { g_new++; if (void *p = std::malloc(n ? n : 1)) return p; throw std::bad_alloc(); }
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
 static int fails = 0;
 static void chk(bool ok, const char *what) { if (!ok) { fails++; std::printf("  ABWEICHUNG: %s\n", what); } }
 static double db(double x) { return 20 * std::log10(std::max(x, 1e-30)); }
@@ -26,9 +35,13 @@ static dk::Net cellNet(const Parts &p, double g, double gq) { dk::Net o; const d
   o.src("in", 1e-3, 0);
   o.r("in", "n9a", p.rs); o.r("n9a", "o9a", p.rs); opamp("0", "n9a", "o9a");                       // R246, R248
   o.r("o9a", "n9b", p.rs); o.r("lp", "n9b", p.rs); o.r("n9b", "hp", p.rs); opamp("0", "n9b", "hp");  // R249, R251, R252
-  o.vccs("n11a", "0", "hp", "0", g / p.rv); o.c("n11a", "bp", p.ci); opamp("0", "n11a", "bp");       // R322 → IC31A → IC11A, C271
-  o.vccs("n11b", "0", "bp", "0", g / p.rv); o.c("n11b", "lp", p.ci); opamp("0", "n11b", "lp");       // R324 → IC31B → IC11B, C272
-  o.vccs("n9a", "0", "bp", "0", gq / p.rv);                                                          // R318 → IC31D → Summierpunkt IC9A
+  // SSM2164-Kanäle invertieren (Strom in den Summierpunkt = −g·u/R), die Integratoren ebenfalls: BP = −(ω/s)·HP, LP = (ω/s)²·HP (ab 1.6 auch im Modell)
+  // R322 → IC31A → IC11A, C271
+  o.vccs("0", "n11a", "hp", "0", g / p.rv); o.c("n11a", "bp", p.ci); opamp("0", "n11a", "bp");
+  // R324 → IC31B → IC11B, C272
+  o.vccs("0", "n11b", "bp", "0", g / p.rv); o.c("n11b", "lp", p.ci); opamp("0", "n11b", "lp");
+  // R318 → IC31D → Summierpunkt IC9A
+  o.vccs("0", "n9a", "bp", "0", gq / p.rv);
   o.out("hp"); o.out("bp"); o.out("lp"); o.out("o9a"); return o; }
 
 static void testCell() { std::printf("[zelle] Zustandsmodell gegen DK-Netz (VCAs ohne Nacheilung)\n");
@@ -126,17 +139,38 @@ static void testEq() { std::printf("[eq] Baxandall (IC1) Betrag in dB bei 30 Hz 
 // Phaser nach dem Scan: IC16A-Summierer mit Mitkopplung über IC16B, vier Allpässe, Mischung IC18A. Kleinsignal gegen die Formel
 //   A = ((s − ωa)/(s + ωa))⁴, HP = −Rf·sC/(1 + sRC), X1 = g1·U/(1 + g2·HP·A), Ausgang = −(Rf/27K + Rf/47K·A)·X1
 static void testPhaser() { std::printf("[phaser] Kleinsignal gegen die Formel (Aufbau laut Scan), Allpass-Frequenz 500 Hz, 96 kHz\n");
-  Parts p; Phaser ph; const double fs = 96000, fa = 500; ph.init(p, 1 / fs); ph.setFreq(fa); double worst = 0, nl = 0, nh = 0, mnl = 1e9, mnh = 1e9, band = 0;
+  Parts p; Phaser ph; const double fs = 96000, fa = 500; ph.init(p, 1 / fs); ph.iabc = fa * 2 * PI * p.ph_c * 2 * p.ph_vt / ph.ky; double worst = 0, nl = 0, nh = 0, mnl = 1e9, mnh = 1e9, band = 0;
   for (double f = 60; f < 12000; f *= 1.03) { ph.reset(); double mx = 0; const int N = (int)(fs * std::max(0.4, 30 / f)); const double amp = 0.003;
     for (int i = 0; i < N; i++) { double y = ph.step(amp * std::sin(2 * PI * f * i / fs)); if (i > N / 2) mx = std::max(mx, std::fabs(y)); }
-    typedef std::complex<double> C; const C sj(0, 2 * PI * f), wa(2 * PI * fa, 0); const C A = std::pow((sj - wa) / (sj + wa), 4);
+    // je Stufe (ab 1.6 mit Basisstrom der Puffer gb = dIB/dy und der Steilheit im Ruhepunkt): Y/X = (sC − gm·kx)/(sC + gm·ky + gb); Nassweg ohne Gleichanteil (0,5 Hz)
+    typedef std::complex<double> C; const C sj(0, 2 * PI * f); C A = 1; ph.reset();
+    for (int st = 0; st < 4; st++) { const double th = ph.F[st] / ph.iabc, gm = ph.iabc * ph.a * (1 - th * th), gb = p.ph_ib / (p.ph_vcc - p.ph_vbias); A *= (sj * p.ph_c - gm * ph.kx) / (sj * p.ph_c + gm * ph.ky + gb); }
+    const C hd = sj / (sj + 2 * PI * 0.5);
     const C HP = -p.ph_hf * sj * p.ph_hc / (1.0 + sj * p.ph_hr * p.ph_hc); const double g1 = 1 + p.ph_rf16a / p.ph_r470, g2 = p.ph_rf16a / p.ph_r470;
-    const C X1 = g1 / (1.0 + g2 * HP * A), out = -(p.ph_rf / p.ph_rdry + p.ph_rf / p.ph_rwet * A) * X1; const double ref = db(std::abs(out)), got = db(mx / amp);
+    const C X1 = g1 / (1.0 + g2 * HP * A), out = -(p.ph_rf / p.ph_rdry + p.ph_rf / p.ph_rwet * A * hd) * X1; const double ref = db(std::abs(out)), got = db(mx / amp);
     worst = std::max(worst, std::fabs(got - ref)); if (f < fa && got < mnl) { mnl = got; nl = f; } if (f > fa && f < 4 * fa && got < mnh) { mnh = got; nh = f; } if (f > 8000) band = std::max(band, got); }
   std::printf("  größte Abweichung von der Formel %.2f dB; Kerben %.0f Hz (%.1f dB) und %.0f Hz (%.1f dB), Erwartung %.0f / %.0f Hz; breites Band über 8 kHz %+.1f dB\n",
     worst, nl, mnl, nh, mnh, fa * 0.4142, fa * 2.4142, band);
-  chk(worst < 0.5, "Phaser weicht von der Formel ab"); chk(std::fabs(nl / (fa * 0.4142) - 1) < 0.08 && std::fabs(nh / (fa * 2.4142) - 1) < 0.08, "Kerben nicht bei 0,414·f und 2,414·f");
-  chk(band > 7 && band < 11, "breites Band nicht etwa +9 dB (Mitkopplung)"); }
+  chk(worst < 0.2, "Phaser weicht von der Formel ab"); chk(std::fabs(nl / (fa * 0.4142) - 1) < 0.08 && std::fabs(nh / (fa * 2.4142) - 1) < 0.08, "Kerben nicht bei 0,414·f und 2,414·f");
+  chk(band > 7 && band < 11, "breites Band nicht etwa +9 dB (Mitkopplung)");
+  // Großsignal: Phaser::step (Schleife einmal linearisiert) gegen dieselbe Diskretisierung mit voll gelöster Schleife (Halbieren über X1, je Stufe Newton
+  // bis zur Konvergenz, OTA und Begrenzer ohne Linearisierung); 1 kHz, 0,3 … 4 V, Allpässe 500 Hz, 96 kHz
+  { std::printf("  Großsignal gegen die voll gelöste Schleife:");
+    for (double amp : {0.3, 1.0, 2.0, 4.0}) { Phaser a; a.init(p, 1 / fs); a.iabc = ph.iabc; a.reset(); Phaser r = a; double e2 = 0, s2 = 0;
+      for (int i = 0; i < (int)(0.2 * fs); i++) { const double u = amp * std::sin(2 * PI * 1000 * i / fs), ya = a.step(u);
+        const double R = r.p.ph_hr, gC = 2 * r.p.ph_hc / r.T, ieq = gC * r.hpX + r.hpS, A1 = gC / (1 + R * gC), B1 = -ieq / (1 + R * gC);
+        const double g1 = 1 + r.p.ph_rf16a / r.p.ph_r470, g2 = r.p.ph_rf16a / r.p.ph_r470, c = g1 * u + g2 * r.p.ph_hf * B1, K = g2 * r.p.ph_hf * A1, h = r.T / (2 * r.p.ph_c), kxy = r.kx + r.ky;
+        double zs[4], Xs[4];
+        auto chain = [&](double X1) { double w = X1; for (int st = 0; st < 4; st++) { const double X = w, ib = r.IB[st]; double z = r.q[st];
+            for (int it = 0; it < 200; it++) { const double th = std::tanh(r.a * (kxy * X - r.ky * z)), g = z - r.q[st] - h * (r.iabc * th + ib + r.F[st] + ib), d = 1 + h * r.iabc * r.a * r.ky * (1 - th * th), dz = g / d; z -= dz; if (std::fabs(dz) < 1e-15) break; }
+            zs[st] = z; Xs[st] = X; w = softLim(X - z, r.p.vsat); } return w; };
+        double lo = -r.p.vsat, hi = r.p.vsat; for (int it = 0; it < 200; it++) { const double m = 0.5 * (lo + hi); if (softLim(c + K * chain(m), r.p.vsat) - m > 0) lo = m; else hi = m; }
+        const double X1 = 0.5 * (lo + hi), w = chain(X1);
+        for (int st = 0; st < 4; st++) { r.q[st] = zs[st]; r.F[st] = r.iabc * std::tanh(r.a * (kxy * Xs[st] - r.ky * zs[st])); r.IB[st] = r.ibOf(Xs[st] - zs[st]); }
+        r.wPrev = w; r.wdc += r.kdc * (w - r.wdc); { const double vc = (w + R * ieq) / (1 + R * gC); r.hpS = gC * vc - ieq; r.hpX = vc; }
+        const double yr = -(r.p.ph_rf / r.p.ph_rdry * X1 + r.p.ph_rf / r.p.ph_rwet * (w - r.wdc)); if (i > (int)(0.1 * fs)) { e2 += (ya - yr) * (ya - yr); s2 += yr * yr; } }
+      const double ed = 10 * std::log10(e2 / s2 + 1e-300); std::printf(" %.1f V %.0f dB", amp, ed); chk(ed < -40, "Phaser großsignal weicht von der gelösten Schleife ab"); }
+    std::printf("\n"); } }
 
 // Prüfungen aus dem Code-Review (1.3): Distortion, Umschalten, Denormale, Firmware (DEPTH/PAN-Mitte, Hüllkurve als Tor, Zufall), Überabtastung umschalten
 static void testReview() { std::printf("[review] Distortion, Umschalten, Denormale, Firmware, Quality\n"); Parts p;
@@ -146,7 +180,7 @@ static void testReview() { std::printf("[review] Distortion, Umschalten, Denorma
     // Newton gegen Bisektion derselben Knotengleichung (der Rest ist in v streng fallend): gleicher Zustand, gleiche Rechnung bis auf den Löser
     Dist a; a.init(p, 1 / 96000.0); double worst = 0;
     for (int i = 0; i < 9600; i++) { const double x = 0.66 * std::sin(2 * PI * 4321 * i / 96000.0) * (1 + 3 * (i % 997 == 0)); Dist r = a; const double T = r.T;
-      const double G = -p.ds_rf / p.ds_rin, al = T / (2 * p.ds_rf * p.ds_cf), y = softLim((r.y19 * (1 - al) + al * G * (x + r.xin)) / (1 + al), p.vsat), hc = T / (2 * p.ds_c279);
+      const double G = -p.ds_rf / p.ds_rin, al = std::tan(std::min(T / (2 * p.ds_rf * p.ds_cf), 0.49 * PI)), y = softLim((r.y19 * (1 - al) + al * G * (x + r.xin)) / (1 + al), p.vsat), hc = T / (2 * p.ds_c279);
       const double src = y - r.vc - hc * r.ic, Rs = p.ds_rs + hc, gC = p.ds_c / T, ieq = gC * r.d, nvt = p.ds_n * 0.02585;
       auto res = [&](double v) { const double e = std::exp(std::min(60.0, std::fabs(v) / nvt)); return (src - v) / Rs - v / p.ds_rv - p.ds_is * (e - 1) * (v < 0 ? -1 : 1) - (gC * v - ieq); };
       double lo = -3, hi = 3; for (int k = 0; k < 200; k++) { const double m = 0.5 * (lo + hi); if (res(m) > 0) lo = m; else hi = m; }
@@ -165,7 +199,7 @@ static void testReview() { std::printf("[review] Distortion, Umschalten, Denorma
   // DEPTH 64 und PAN 64
   { Setting st; st.mode = 1; st.clk = 0; st.rate = 0.8; st.depth = 64 / 127.0; st.dest = 1; st.tcut = true; st.tres = true; Unit u; u.init(48000, 2, p, st); std::vector<float> a(480), b(480); double g0 = u.gCell[2], mxd = 0;
     for (int k = 0; k < 200; k++) { u.process(a.data(), b.data(), 480); mxd = std::max(mxd, std::fabs(u.gCell[2] / g0 - 1)); }
-    std::printf("  DEPTH 64: größte Änderung der Eckfrequenz %.2e; PAN 64: L/R %.4f\n", mxd, (st.pan = 64 / 127.0, u.setTarget(st), u.firm(0), u.gPanL / u.gPanR)); chk(mxd < 1e-12, "DEPTH 64 moduliert"); chk(std::fabs(u.gPanL / u.gPanR - 1) < 1e-9, "PAN 64 nicht in der Mitte"); }
+    std::printf("  DEPTH 64: größte Änderung der Eckfrequenz %.2e; PAN 64: L/R %.4f\n", mxd, (st.pan = 64 / 127.0, u.setTarget(st), u.firm(0), u.rPanL.v / u.rPanR.v)); chk(mxd < 1e-12, "DEPTH 64 moduliert"); chk(std::fabs(u.rPanL.v / u.rPanR.v - 1) < 1e-9, "PAN 64 nicht in der Mitte"); }
   // Hüllkurve: TRIGGER 10 ms bei Decay 127 → nach 200 ms praktisch aus (Tor); ENVELOPE zyklisch unverändert
   { Setting st; st.mode = 0; st.a = 0; st.d = 1; st.s = 0.5; st.r = 0; Unit u; u.init(48000, 1, p, st); std::vector<float> a(480), b(480); st.trig = true; u.setTarget(st); u.process(a.data(), b.data(), 480);
     st.trig = false; u.setTarget(st); for (int k = 0; k < 20; k++) u.process(a.data(), b.data(), 480); std::printf("  TRIGGER 10 ms, Decay 127: Hüllkurve nach 200 ms %.4f\n", u.env); chk(u.env < 0.01, "Hüllkurve folgt dem Loslassen nicht"); }
@@ -184,23 +218,24 @@ static void testUnit(bool quick) { std::printf("[geraet] Durchgang (Filter aus),
   Setting s; s.mpole = 0; s.spole = 0; Unit u; u.init(48000, 2, Parts(), s);
   const int N = 48000; std::vector<float> l(N), r(N); for (int i = 0; i < N; i++) l[i] = r[i] = (float)(0.1 * std::sin(2 * PI * 1000 * i / 48000.0));
   u.process(l.data(), r.data(), N); double mx = 0; for (int i = N / 2; i < N; i++) mx = std::max(mx, (double)std::fabs(l[i]));
-  { Parts p; const double ex = db(taper(s.main, p.logm) * (1 + p.out_rf / p.out_rg) * std::abs(Eq::resp(p, s.hi, s.lo, 1000)));
+  { Parts p; const double ex = db(taperA(s.main) * (1 + p.out_rf / p.out_rg) * std::abs(Eq::resp(p, s.hi, s.lo, 1000)));
     std::printf("  Verstärkung %.2f dB (Erwartung aus EQ, MAIN %.2f und IC2: %.2f dB)\n", db(mx / 0.1), s.main, ex); chk(std::fabs(db(mx / 0.1) - ex) < 0.1, "Durchgangsverstärkung"); }
   // Laufzeit: Impuls
   { Unit v; v.init(48000, 2, Parts(), s); std::vector<float> a(512, 0.f), b(512, 0.f); a[0] = b[0] = 0.5f; v.process(a.data(), b.data(), 512); int pk = 0; for (int i = 0; i < 512; i++) if (std::fabs(a[i]) > std::fabs(a[pk])) pk = i;
-    std::printf("  Laufzeit %d Abtastwerte (Überabtastung %d)\n", pk, Unit::LAT); chk(pk == Unit::LAT, "Laufzeit"); }
+    std::printf("  Laufzeit %d Abtastwerte (LAT %d)\n", pk, Unit::LAT); chk(pk == Unit::LAT, "Laufzeit"); }
   // Rechenzeit: alle vier Zellen, LFO auf die Eckfrequenz, Phaser und Distortion an
   Setting t; t.mpole = 2; t.spole = 1; t.route = 2; t.mode = 1; t.clk = 0; t.rate = 0.7; t.phon = true; t.dison = true; t.mres = 0.7; t.sres = 0.7;
-  for (int os : {1, 2}) { Unit w; w.init(48000, os, Parts(), t); const int sec = quick ? 2 : 6; std::vector<float> a(256), b(256); auto t0 = std::chrono::steady_clock::now(); long n = 0;
+  // Grenzen großzügig für langsame Rechner (hier gemessen: 13 / 27 / 53 %); sie sollen grobe Rückschritte fangen
+  for (int os : {1, 2, 4}) { Unit w; w.init(48000, os, Parts(), t); const int sec = quick ? 2 : 6; std::vector<float> a(256), b(256); auto t0 = std::chrono::steady_clock::now(); long n = 0;
     for (int blk = 0; blk < sec * 48000 / 256; blk++) { for (int i = 0; i < 256; i++) { a[i] = (float)(0.3 * std::sin(2 * PI * 110 * n / 48000.0)); b[i] = a[i]; n++; } w.process(a.data(), b.data(), 256); }
     double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); std::printf("  Überabtastung %d: %.1f %% Echtzeit (ein Kern)\n", os, 100 * el / sec);
-    chk(el / sec < 0.25, "zu langsam"); } }
+    chk(el / sec < 0.18 * os, "zu langsam"); } }
 
 static void testLfo() { std::printf("[lfo] Tempo 120, Viertel: LFO-Periode; Host-Takt an der Songposition\n");
-  Setting s; s.mode = 1; s.clk = 1; s.tempo = 120; s.beat = 3; s.wave = 2; Unit u; u.init(48000, 1, Parts(), s);
-  std::vector<float> a(48), b(48); double last = 0; int wraps = 0; for (int k = 0; k < 4000; k++) { u.process(a.data(), b.data(), 48); if (u.modNow < last - 0.5) wraps++; last = u.modNow; }
+  Setting s; s.mode = 1; s.clk = 1; s.tempo = 120; s.beat = 3; s.wave = 2; s.depth = 1; Unit u; u.init(48000, 1, Parts(), s);
+  std::vector<float> a(48), b(48); double last = 0; int wraps = 0; for (int k = 0; k < 4000; k++) { u.process(a.data(), b.data(), 48); if (u.modNow > last + 0.5) wraps++; last = u.modNow; }
   std::printf("  4 s: %d Umläufe (Erwartung 8)\n", wraps); chk(wraps == 8 || wraps == 7, "LFO-Tempo");
-  s.clk = 2; u.setTarget(s); u.transport(true, 90, 2.25, true); u.process(a.data(), b.data(), 48); std::printf("  Host 2,25 Viertel, Sägezahn: %.3f (Erwartung 0,25)\n", u.modNow); chk(std::fabs(u.modNow - 0.25) < 0.01, "Host-Takt"); }
+  s.clk = 2; u.setTarget(s); u.transport(true, 90, 2.25, true); u.process(a.data(), b.data(), 48); std::printf("  Host 2,25 Viertel, fallender Sägezahn: %.3f (Erwartung 0,75)\n", u.modNow); chk(std::fabs(u.modNow - 0.75) < 0.01, "Host-Takt"); }
 
 // Tonhöhe der Selbstoszillation gegen die Kennlinie der Eckfrequenz (Nulldurchgänge)
 static void testPitch() { std::printf("[tonhoehe] Selbstoszillation (RES 127, 2 Pole BP, Mono) gegen die geschätzte Kennlinie CUTOFF → Hz\n"); Law law; law.p = Parts();
@@ -218,14 +253,15 @@ static void testRobust() { std::printf("[robust] 300 Zufallseinstellungen, Einga
     Unit u; u.init(rr() < 0.5 ? 44100 : 96000, rr() < 0.5 ? 1 : 2, Parts(), s); std::vector<float> l(4096), r(4096);
     for (int b = 0; b < 6; b++) { for (int i = 0; i < 4096; i++) { l[i] = (float)(2 * rr() - 1); r[i] = (float)(((i * 7) % 400) / 200.0 - 1); } u.process(l.data(), r.data(), 4096);
       for (int i = 0; i < 4096; i++) { if (!std::isfinite(l[i]) || !std::isfinite(r[i])) bad++; mx = std::max(mx, (double)std::max(std::fabs(l[i]), std::fabs(r[i]))); } } }
-  std::printf("  nicht endlich: %d, größter Ausgang %.2f (Grenze der Operationsverstärker %.2f)\n", bad, mx, Parts().vsat / 6.93); chk(bad == 0, "NaN/Inf"); chk(mx <= Parts().vsat / 6.93 + 1e-6, "Ausgang über der Grenze"); }
+  // hinter dem Koppelkondensator (ab 1.6, 0,16 Hz) kann ein Sprung von +Grenze auf −Grenze kurz bis zur doppelten Grenze reichen (|y − vc| ≤ 2·max|y|)
+  std::printf("  nicht endlich: %d, größter Ausgang %.2f (Grenze der Operationsverstärker %.2f, hinter dem Koppelkondensator höchstens doppelt)\n", bad, mx, Parts().vsat / 6.93); chk(bad == 0, "NaN/Inf"); chk(mx <= 2 * Parts().vsat / 6.93 + 1e-6, "Ausgang über der Grenze"); }
 
-// Fester Ablauf für den Vergleich mit WebAssembly: Parameter (fakeei_params.hpp) → settingOf, 48 kHz, Blöcke zu 128, 2 s Sinus-Gleitton links, Kosinus rechts,
+// Fester Ablauf für den Vergleich mit WebAssembly: Parameter (fakeei_params.hpp) → settingOf (Überabtastung nach Quality wie Plugin und Seite, ab 1.6), 48 kHz, Blöcke zu 128, 2 s Sinus-Gleitton links, Kosinus rechts,
 // nach 1 s andere Einstellung. Ausgabe: L und R abwechselnd als float32
 static double wavP(int i, int phase) { double v = fakeei::PD[i].def;
   switch (i) { case fakeei::P_SPOLE: return 2; case fakeei::P_MPOLE: return 1; case fakeei::P_MTYPE: return 2; case fakeei::P_ROUTE: return 2; case fakeei::P_SCUT: return phase ? 70.4 : 85; case fakeei::P_SRES: return 60;
     case fakeei::P_MODE: return 1; case fakeei::P_CLK: return 1; case fakeei::P_LRPH: return 64; case fakeei::P_PHON: return phase; case fakeei::P_DISON: return phase; case fakeei::P_MRES: return 40; default: return v; } }
-static int wavOut(const char *path) { mfc::Unit u; u.vin = fakeei::vinOf(16); u.init(48000, 2, mfc::Parts(), fakeei::settingOf([](int i) { return wavP(i, 0); }));
+static int wavOut(const char *path) { mfc::Unit u; u.vin = fakeei::vinOf(16); u.init(48000, 0, mfc::Parts(), fakeei::settingOf([](int i) { return wavP(i, 0); }));
   const int FS = 48000, N = 2 * FS, B = 128; std::vector<float> out(2 * N); std::vector<float> l(B), r(B); double ph = 0;
   for (int p = 0; p < N; p += B) { if (p == FS) u.setTarget(fakeei::settingOf([](int i) { return wavP(i, 1); }));
     for (int i = 0; i < B; i++) { const double f = 60 * std::pow(100.0, (p + i) / (double)N); ph += 2 * PI * f / FS; l[i] = (float)(0.4 * std::sin(ph)); r[i] = (float)(0.4 * std::cos(ph)); }
@@ -272,13 +308,91 @@ static void testMeter() { std::printf("[anzeige] Aussteuerung mit Hochpassknoten
     std::printf("  Zelle BP 240 Hz, 2 kHz mit 6,5 V: Integratoren %.0f %%, mit Hochpassknoten %.0f %% der Grenze\n", mi / p.vsat * 100, md / p.vsat * 100); chk(mi / p.vsat < 0.2 && md / p.vsat > 0.8, "Hochpassknoten fehlt in der Anzeige"); }
   // Eingangsstufen: 15 V (LEVEL +24 dBu, −1 dBFS) und 30 V ergeben fast denselben Ausgang, die Anzeige steht über 100 %
   const double a15 = run(s, 15, 1000, pk), p15 = pk[0], a30 = run(s, 30, 1000, pk);
-  std::printf("  Eingang 15 V / 30 V Spitze: Ausgang %.3f / %.3f V eff, Anzeige %.0f %% / %.0f %%\n", a15, a30, p15 * 100, pk[0] * 100); chk(a30 / a15 < 1.1 && p15 > 1.9 && pk[0] > 3.9, "Eingangsstufe nicht begrenzt");
+  std::printf("  Eingang 15 V / 30 V Spitze: Ausgang %.3f / %.3f V eff, Anzeige %.0f %% / %.0f %%\n", a15, a30, p15 * 100, pk[0] * 100); const double vs = Parts().vsat; chk(a30 / a15 < 1.1 && p15 > 0.95 * 15 / vs && pk[0] > 0.95 * 30 / vs, "Eingangsstufe nicht begrenzt");
   // Phaser: klein linear, groß übersteuert; aus = 0
   Setting t = s; t.spole = 0; t.phon = true; t.phdep = 0; run(t, 0.05, 1000, pk); const double p0 = pk[2]; run(t, 2, 1000, pk); const double p2 = pk[2]; t.phon = false; run(t, 2, 1000, pk);
-  std::printf("  Phaser (Filter aus, Allpässe 340 Hz), 1 kHz: 0,05 V → %.0f %%, 2 V → %.0f %%, Phaser aus → %.0f %%\n", p0 * 100, p2 * 100, pk[2] * 100); chk(p0 < 0.1 && p2 > 0.95 && pk[2] == 0, "Phaser-Anzeige");
+  // klein: Signalanteil (bis 1.5 allein 6 %) plus der Ruhestrom, mit dem jeder OTA den Basisstrom des Puffers deckt (ab 1.6, 0,5 µA / 10,8 µA = 5 %)
+  std::printf("  Phaser (Filter aus, Allpässe 346 Hz), 1 kHz: 0,05 V → %.0f %%, 2 V → %.0f %%, Phaser aus → %.0f %%\n", p0 * 100, p2 * 100, pk[2] * 100); chk(p0 < 0.15 && p2 > 0.95 && pk[2] == 0, "Phaser-Anzeige");
   // unter der Grenze der Eingangsstufen ändert die Begrenzung nichts (bitgleich mit einer Rechnung ohne sie ist hier nicht möglich; 5 V gegen 0,05 V hochgerechnet: linear)
   { Setting w = s; w.sres = 0; const double b5 = run(w, 5, 1000, pk), b005 = run(w, 0.05, 1000, pk) * 100; std::printf("  5 V gegen 0,05 V × 100: %.6f / %.6f V eff\n", b5, b005); chk(std::fabs(b5 / b005 - 1) < 1e-4, "Eingangsstufe begrenzt schon unter der Grenze"); } }
 
+// Befunde der Baugruppenprüfung (ab 1.6)
+static void testFix16() { std::printf("[fix16] Befunde der Baugruppenprüfung\n"); Parts p; const double fs = 48000;
+  // Hüllkurve über die Zeit (je Firmware-Takt ein Wert)
+  auto envRun = [&](Setting s, double sec, bool trig, std::vector<double> &e) { Unit u; u.init(fs, 1, p, s); if (trig) u.trigger(); std::vector<float> a(48, 0.f), b(48, 0.f);
+    for (int k = 0; k < (int)(sec * 1000); k++) { u.process(a.data(), b.data(), 48); e.push_back(u.env); } };
+  auto afterPeak = [](const std::vector<double> &e, double sl, double &mx) { size_t ip = 0; for (size_t i = 0; i < e.size(); i++) if (e[i] > e[ip]) ip = i; mx = e[ip];
+    double md = 1; for (size_t i = ip; i < e.size(); i++) md = std::min(md, std::fabs(e[i] - sl)); return md; };
+  // K1: ENVELOPE (zyklisch) läuft A → D auf S → R; S und R wirken
+  { Setting s; s.mode = 2; s.clk = 0; s.rate = 0.5; s.a = 0; s.d = 0.3; s.r = 0.3; double m[2], md[2], pk[2]; const double sv[2] = {0.3, 0.8};
+    for (int k = 0; k < 2; k++) { s.s = sv[k]; std::vector<double> e; envRun(s, 2.5, false, e); md[k] = afterPeak(e, sv[k], pk[k]); double a = 0; for (double v : e) a += v; m[k] = a / e.size(); }
+    Setting t = s; t.s = 0.3; t.r = 0.6; std::vector<double> e; envRun(t, 2.5, false, e); double mr = 0; for (double v : e) mr += v; mr /= e.size();
+    std::printf("  ENVELOPE S 0,3 / 0,8: Spitze %.3f / %.3f, nächster Abstand zu S %.4f / %.4f, Mittel %.3f / %.3f; R 0,6 statt 0,3: Mittel %.3f\n", pk[0], pk[1], md[0], md[1], m[0], m[1], mr);
+    chk(pk[0] > 0.999 && pk[1] > 0.999 && md[0] < 0.01 && md[1] < 0.01 && m[1] > 1.3 * m[0] && mr > 1.3 * m[0], "ENVELOPE: S/R wirken nicht"); }
+  // K7: TRIGGER kürzer als ein Takt: ganzer Durchgang
+  { Setting s; s.mode = 0; s.a = 0.2; s.d = 0.4; s.s = 0.5; s.r = 0.4; std::vector<double> e; envRun(s, 3.0, true, e); double pk; const double md = afterPeak(e, 0.5, pk);
+    std::printf("  TRIGGER kurz: Spitze %.3f, nächster Abstand zu S %.4f, nach 3 s %.4f\n", pk, md, e.back()); chk(pk > 0.999 && md < 0.01 && e.back() == 0, "kurzer TRIGGER läuft nicht durch"); }
+  // W13: ENVELOPE → aus leert die Hüllkurve
+  { Setting s; s.mode = 2; s.clk = 0; s.rate = 0.5; s.a = 0.3; s.d = 0.5; s.s = 0.6; s.r = 0.5; Unit u; u.init(fs, 1, p, s); std::vector<float> a(48, 0.f), b(48, 0.f);
+    int k = 0; while (u.env < 0.5 && k++ < 2000) u.process(a.data(), b.data(), 48); const double e0 = u.env; s.mode = 0; u.setTarget(s); u.process(a.data(), b.data(), 48);
+    std::printf("  ENVELOPE → aus bei %.3f: danach %.4f\n", e0, u.env); chk(e0 >= 0.5 && u.env == 0, "ENVELOPE → aus klingt nach"); }
+  // K2: PAN linear (Mitte −6 dB); Grenze des DAC höchstens Code 4095 (W7)
+  { Setting s; s.pan = 64 / 127.0; Unit a; a.init(fs, 1, p, s); s.pan = 0; Unit b; b.init(fs, 1, p, s); const double d = db(a.rPanL.v / b.rPanL.v);
+    Law law; law.p = p; const double qm = law.quant(10 * p.cv_max) / p.cv_max * 4096;
+    std::printf("  PAN 64 gegen 0, links: %.2f dB (linear −6,02 dB); DAC-Höchstwert Code %.0f\n", d, qm); chk(std::fabs(d + 6.02) < 0.05, "PAN nicht linear"); chk(std::fabs(qm - 4095) < 1e-9, "DAC über Code 4095"); }
+  // K6: Sprung von MONO LEVEL und LEVEL (vin) ohne Klick: größter Schritt zwischen zwei Abtastwerten gegen den Lauf
+  { Setting s; s.route = 1; s.mpole = 0; s.spole = 0; s.mlev = 1; Unit u; u.vin = 2; u.init(fs, 2, p, s); const int n = 4800; std::vector<float> a(n), b(n); long t = 0;
+    auto blk = [&]() { for (int i = 0; i < n; i++, t++) a[i] = b[i] = (float)(0.3 * std::sin(2 * PI * 100 * t / fs)); u.process(a.data(), b.data(), n); double mx = 0; for (int i = 1; i < n; i++) mx = std::max(mx, (double)std::fabs(a[i] - a[i - 1])); return mx; };
+    blk(); const double run = blk(); s.mlev = 0.5; u.setTarget(s); const double j1 = blk(); u.setVin(0.5); const double j2 = blk() * 4;
+    std::printf("  Sprung MONO LEVEL 127 → 64: größter Schritt %.4f, LEVEL ×1/4: %.4f (auf den alten Pegel bezogen), im Lauf %.4f\n", j1, j2, run); chk(j1 < 1.5 * run && j2 < 1.5 * run, "Pegelsprung klickt"); }
+  // K4: IC2 mit der hohen Rate: MAIN voll, 5 kHz mit 3 V Spitze (IC2 übersteuert); Faltungsprodukte bei 23 kHz (5. Harmonische) und 13 kHz (7.) gegen die Grundwelle
+  { Setting s; s.mpole = 0; s.spole = 0; s.main = 1; s.qual = 1; Unit u; u.vin = 5; u.init(fs, 0, p, s); const int n = 48000; std::vector<float> a(n), b(n);
+    for (int i = 0; i < n; i++) a[i] = b[i] = (float)(0.6 * std::sin(2 * PI * 5000 * i / fs)); u.process(a.data(), b.data(), n);
+    const double f0 = bandPow(a, n / 2, fs, 5000), f23 = bandPow(a, n / 2, fs, 23000), f13 = bandPow(a, n / 2, fs, 13000), h3 = bandPow(a, n / 2, fs, 15000);
+    std::printf("  IC2 übersteuert (Überabtastung %d): 3. Harmonische %.1f dB, Faltung 23 kHz %.1f dB, 13 kHz %.1f dB\n", u.os, 10 * std::log10(h3 / f0), 10 * std::log10(f23 / f0 + 1e-30), 10 * std::log10(f13 / f0 + 1e-30));
+    // bis 1.5 nach dem Heruntertasten begrenzt: −32,5 dB (Baugruppenprüfung); mit 4× bleibt nur die Faltung sehr hoher Harmonischer (37. und höher)
+    chk(h3 / f0 > 1e-3 && f23 / f0 < 1e-6 && f13 / f0 < 1e-6, "IC2 faltet zurück"); }
+  // W30/W31: EQ an Ort und Stelle: ohne Speicheranforderung, Zeitbereich gegen Kleinsignal bei 1 kHz und 10 kHz
+  { Eq e; e.init(p, 96000); const long n0 = g_new; e.set(0.8, 0.3); e.set(0.2, 0.9); e.set(0.8, 0.3); const long na = g_new - n0; double worst = 0;
+    for (double f : {1000.0, 10000.0}) { e.reset(); double mx = 0; const int N = 96000; for (int i = 0; i < N; i++) { const double y = e.step(std::sin(2 * PI * f * i / 96000.0)); if (i > N / 2) mx = std::max(mx, std::fabs(y)); }
+      worst = std::max(worst, std::fabs(db(mx) - db(std::abs(Eq::resp(p, 0.8, 0.3, f))))); }
+    std::printf("  EQ umgestellt: %ld Speicheranforderungen; Zeitbereich gegen Kleinsignal bei 1 / 10 kHz: höchstens %.3f dB\n", na, worst); chk(na == 0, "EQ fordert Speicher an"); chk(worst < 0.05, "EQ Zeitbereich"); }
+  // W37: QUALITY umschalten ohne Speicheranforderung
+  { Setting s; s.qual = 0; Unit u; u.init(fs, 0, p, s); std::vector<float> a(4800, 0.1f), b(4800, 0.1f); u.process(a.data(), b.data(), 4800); s.qual = 1; u.setTarget(s); const long n0 = g_new;
+    u.process(a.data(), b.data(), 4800); s.qual = 0; u.setTarget(s); u.process(a.data(), b.data(), 4800); std::printf("  QUALITY 2× → 4× → 2×: %ld Speicheranforderungen\n", g_new - n0); chk(g_new == n0, "QUALITY fordert Speicher an"); }
+  // K10: Phaser-Steuerweg: Strom linear in der DAC-Spannung, Allpass 2,5 V / 0 V, C178 hält den Strom träge
+  { Setting s; s.phon = true; s.phdep = 0; Unit u; u.init(fs, 2, p, s); const double f25 = u.ph[0].freqOf(u.phIin(2.5) / p.ph_nota), f0 = u.ph[0].freqOf(u.phIin(0) / p.ph_nota);
+    const double lin = u.phIin(1.25) / (0.5 * (u.phIin(0) + u.phIin(2.5))) - 1; const double i0 = u.phI; u.phV = 0; const double it = u.phIin(0); int k = 0; double t63 = -1;
+    for (k = 0; k < (int)(0.05 * u.fs); k++) { u.phCtl(); if (t63 < 0 && u.phI - i0 >= 0.632 * (it - i0)) t63 = k / u.fs; }
+    std::printf("  Allpass bei 2,5 V %.0f Hz, bei 0 V %.0f Hz; Gesetz linear (Mitte %.1e); Sprung 2,5 → 0 V: 63 %% nach %.2f ms, nach 50 ms %.4f des Ziels\n", f25, f0, lin, t63 * 1000, u.phI / it);
+    chk(std::fabs(f25 - 346) < 2 && std::fabs(f0 - 2060) < 15 && std::fabs(lin) < 1e-12 && t63 > 0.5e-3 && t63 < 10e-3 && std::fabs(u.phI / it - 1) < 1e-3, "Phaser-Steuerweg"); }
+  // W23: OTA-Strom höchstens Iabc, auch bei 88,2 kHz und 2 V / 5 kHz
+  { Phaser ph; ph.init(p, 1 / 88200.0); ph.iabc = 1.1e-5; ph.reset(); double mx = 0; for (int i = 0; i < 88200; i++) { ph.step(2 * std::sin(2 * PI * 5000 * i / 88200.0)); for (double f : ph.F) mx = std::max(mx, std::fabs(f) / ph.iabc); }
+    std::printf("  Phaser 2 V / 5 kHz bei 88,2 kHz: größter OTA-Strom %.6f · Iabc\n", mx); chk(mx <= 1, "OTA-Strom über Iabc"); }
+  // W20: Gleichanteil am Eingang verschwindet (Koppelkondensatoren am Ein- und Ausgang)
+  { Setting s; s.mpole = 0; s.spole = 0; Unit u; u.vin = 1; u.init(fs, 1, p, s); const int n = 48000; std::vector<float> a(n), b(n); double m = 0;
+    for (int k = 0; k < 10; k++) { for (int i = 0; i < n; i++) a[i] = b[i] = (float)(0.5 + 0.1 * std::sin(2 * PI * 1000 * i / fs)); u.process(a.data(), b.data(), n); }
+    for (int i = 0; i < n; i++) m += a[i]; m /= n; std::printf("  Eingang 0,5 V Gleichanteil: Ausgang nach 10 s im Mittel %.2e\n", m); chk(std::fabs(m) < 1e-4, "Gleichanteil kommt durch"); }
+  // W15: Host-Tempo unter 30 BPM wird übernommen
+  { Setting s; s.clk = 2; Unit u; u.init(fs, 1, p, s); u.transport(true, 20, 0, true); std::vector<float> a(480, 0.f), b(480, 0.f); u.process(a.data(), b.data(), 480);
+    std::printf("  Host 20 BPM: Tempo %.1f\n", u.tempoNow); chk(u.tempoNow == 20, "Host-Tempo begrenzt"); }
+  // W8: einzelne Zelle ohne Rauschen nach einem Impuls: keine Denormale
+  { Law law; law.p = p; Cell c; c.design(p, law.gain(law.cvCut(0.5)), law.gain(law.cvRes(0.3)), 1 / 96000.0); double o[4]; c.step(1, o); for (int i = 0; i < 96000 * 20; i++) c.step(0, o); int sub = 0;
+    for (double v : c.s) sub += std::fpclassify(v) == FP_SUBNORMAL; std::printf("  Zelle 20 s nach einem Impuls: %d subnormale Zustände\n", sub); chk(sub == 0, "Denormale in der Zelle"); }
+  // W19: Polarität Mono gegen Stereo in BOTH (gleichphasig), Enden von PAN, LINK/INVERT
+  { auto run = [&](double ml, double sl) { Setting s; s.route = 2; s.mpole = 0; s.spole = 0; s.mlev = ml; s.slev = sl; Unit u; u.vin = 1; u.init(fs, 1, p, s); const int n = 9600; std::vector<float> a(n), b(n);
+      for (int i = 0; i < n; i++) a[i] = b[i] = (float)(0.1 * std::sin(2 * PI * 1000 * i / fs)); u.process(a.data(), b.data(), n); return a; };
+    const std::vector<float> ys = run(0, 1), ym = run(1, 0); double c = 0, es = 0, em = 0; for (size_t i = 4800; i < ys.size(); i++) { c += ys[i] * ym[i]; es += ys[i] * ys[i]; em += ym[i] * ym[i]; }
+    const double r = c / std::sqrt(es * em); std::printf("  BOTH: Stereo- gegen Monoweg Korrelation %+.4f (gleichphasig +1)\n", r); chk(r > 0.999, "Mono und Stereo gegenphasig"); }
+  { Setting s; s.pan = 0; Unit a; a.init(fs, 1, p, s); s.pan = 1; Unit b; b.init(fs, 1, p, s); const double l0 = db(a.rPanL.v), r0 = db(a.rPanR.v), l1 = db(b.rPanL.v), r1 = db(b.rPanR.v);
+    std::printf("  PAN 0: L %.1f dB, R %.1f dB; PAN 127: L %.1f dB, R %.1f dB\n", l0, r0, l1, r1); chk(std::fabs(l0) < 0.05 && r0 < -75 && l1 < -75 && std::fabs(r1) < 0.05, "Enden von PAN"); }
+  { Law law; law.p = p; law.fw = Fw(); Setting s; s.mpole = 1; s.spole = 1; s.mcut = 0.7; s.scut = 0.2; s.link = true; s.inv = false; s.mode = 0; Unit a; a.init(fs, 1, p, s); s.inv = true; Unit b; b.init(fs, 1, p, s);
+    const double gm = law.gain(law.cvCut(0.7)), gi = law.gain(law.cvCut(0.3)); const Route R = routeOf(1, 1);
+    std::printf("  LINK: Stereo %.6f = Mono %.6f; mit INVERT %.6f = CUTOFF 1 − 0,7: %.6f\n", a.gCell[R.l[0]], gm, b.gCell[R.l[0]], gi);
+    chk(a.gCell[R.l[0]] == gm && a.gCell[R.rr[0]] == gm && b.gCell[R.l[0]] == gi && b.gCell[R.rr[0]] == gi && a.gCell[R.m[0]] == gm, "LINK/INVERT"); }
+  // W21: Grundwert von vin = fakeei::vinOf(16)
+  { Unit u; std::printf("  vin %.6f, vinOf(16) %.6f\n", u.vin, fakeei::vinOf(16)); chk(std::fabs(u.vin / fakeei::vinOf(16) - 1) < 1e-12, "vin ≠ vinOf(16)"); } }
+
 int main(int argc, char **argv) { if (argc > 2 && std::strcmp(argv[1], "wav") == 0) return wavOut(argv[2]); if (argc > 1 && std::strcmp(argv[1], "plot") == 0) return plotOut(); const bool q = argc > 1 && std::strcmp(argv[1], "q") == 0;
-  testCell(); testIdeal(); testTime(); testRoute(); testEq(); testPhaser(); testLfo(); testOsc(); testRes(); testPitch(); testSmooth(); testMeter(); testRobust(); testReview(); testUnit(q);
+  testCell(); testIdeal(); testTime(); testRoute(); testEq(); testPhaser(); testLfo(); testOsc(); testRes(); testPitch(); testSmooth(); testMeter(); testRobust(); testReview(); testFix16(); testUnit(q);
   std::printf(fails ? "mfc42test: %d ABWEICHUNG(EN)\n" : "mfc42test: bestanden\n", fails); return fails ? 1 : 0; }

@@ -1,7 +1,7 @@
 // GUI-Test (FakeEi MFC42): Plugin laden, Fenster in ein Elternfenster einbetten (Xvfb), Audio rechnen, Mausereignisse senden, Bild speichern.
 //   fakeeiguitest FakeEi_MFC42.clap bild.png
 // Prüft: CUTOFF ziehen (stufenlos 0 … 127, ab 1.4), Doppelklick, Mausrad auf RESONANCE, Poltasten (nochmals drücken = aus; Mono 8 und Stereo 4 lösen einander ab),
-// Typtasten, LFO/ENV, WAVE, CLOCK, TAP (Tempo aus dem Abstand), BEAT, TRIGGER (gehalten), INPUT ROUTING, LEVEL, OUTPUT, QUALITY. Rückgabe 1 bei Abweichung.
+// Typtasten, LFO/ENV, WAVE, CLOCK, TAP (Tempo aus dem Abstand der letzten zwei Drücke), RATE (schaltet auf freien Takt), BEAT, TRIGGER (gehalten), INPUT ROUTING, LEVEL, OUTPUT, QUALITY. Rückgabe 1 bei Abweichung.
 #include "clap-1.2.2/include/clap/clap.h"
 #include <X11/Xlib.h>
 #include <cairo/cairo.h>
@@ -75,15 +75,20 @@ int main(int argc, char **argv) {
   click(kx(1232), kx(Y2)); chk("WAVE: Rechteck", pv(14), 1);
   click(kx(1100), kx(Y3)); chk("CLOCK: Host → Rate", pv(26), 0);
   click(kx(1040), kx(Y3)); click(kx(1040), kx(Y3)); chk("TAP zweimal (1 s Abstand): 60 BPM", pv(27), 60); chk("TAP schaltet auf Tempo", pv(26), 1);
+  // ab 1.6: Tempo aus den letzten zwei Drücken (Anleitung S. 15; ein Mittel über drei Drücke mit 1 s und 0,5 s ergäbe 80); Drehen an RATE schaltet auf RATE
+  tms -= 500; click(kx(1040), kx(Y3)); chk("TAP dritter Druck nach 0,5 s: 120 BPM", pv(27), 120);
+  { const double r0 = pv(19); send(ButtonPress, kx(1105), kx(Y1), 4); tick(); chk("RATE Mausrad hoch: zwei Schritte", pv(19), r0 + 2, 1e-9); chk("RATE schaltet auf freien Takt", pv(26), 0); }
   click(kx(1390), kx(Y3)); chk("BEAT 1/16", pv(28), 5);
   click(kx(1128), kx(Y2)); chk("LFO vor TRIGGER", pv(13), 1);
   send(ButtonPress, kx(1452), kx(Y2), 1); tick(); chk("TRIGGER gehalten", pv(25), 1); chk("TRIGGER schaltet LFO/ENV ab (Anleitung)", pv(13), 0); send(ButtonRelease, kx(1452), kx(Y2), 1); tick(); chk("TRIGGER losgelassen", pv(25), 0);
   click(kx(116), kx(Y3 - 4)); chk("INPUT ROUTING: Mono", pv(40), 1); click(kx(116), kx(Y3 - 4)); click(kx(116), kx(Y3 - 4)); chk("INPUT ROUTING: zurück auf Stereo", pv(40), 0);
   send(ButtonPress, ux(900), uy(62), 1); for (int i = 1; i <= 5; i++) { send(MotionNotify, ux(900), uy(62) - i * 6, 0); tick(); } send(ButtonRelease, ux(900), uy(32), 1); tick(); { double l = pv(41); bool ok = l > 16; if (!ok) bad++; printf("LEVEL hoch: %g (Soll > 16)%s\n", l, ok ? "" : "   ABWEICHUNG"); }
   send(ButtonPress, ux(1100), uy(62), 1); for (int i = 1; i <= 5; i++) { send(MotionNotify, ux(1100), uy(62) - i * 6, 0); tick(); } send(ButtonRelease, ux(1100), uy(32), 1); tick(); { double o = pv(42); bool ok = o > 0; if (!ok) bad++; printf("OUTPUT hoch: %g (Soll > 0)%s\n", o, ok ? "" : "   ABWEICHUNG"); }
-  click(ux(1150), uy(134)); chk("QUALITY 4x", pv(43), 1); click(ux(1150), uy(134)); chk("QUALITY zurück auf 2x", pv(43), 0);
+  click(ux(1150), uy(134)); chk("QUALITY 2x (Grundwert ab 1.6: 4x)", pv(43), 0); click(ux(1150), uy(134)); chk("QUALITY zurück auf 4x", pv(43), 1);
   click(kx(840), kx(Y2)); chk("Stereo Tiefpass", pv(10), 0); click(kx(1128), kx(Y2)); click(kx(1560), kx(Y2));
   audio(80); printf("Ausgang Spitze: %.3f\n", outPk); if (!(outPk > 0.01 && outPk < 5)) bad++;
+  // 96 kHz: QUALITY 4x läuft als 2x, die Oberfläche sagt es (ab 1.6)
+  p->stop_processing(p); p->deactivate(p); p->activate(p, 96000, 32, 512); p->start_processing(p);
   send(MotionNotify, kx(250), kx(112), 0); for (int i = 0; i < 6; i++) tick(); usleep(200000);
   char t[96]; for (uint32_t id = 0; id < params->count(p); id++) { double v; params->get_value(p, id, &v); clap_param_info_t inf; params->get_info(p, id, &inf); params->value_to_text(p, id, v, t, 96); printf("  %s = %s\n", inf.name, t); }
   cairo_surface_t *xs = cairo_xlib_surface_create(d, par, DefaultVisual(d, DefaultScreen(d)), w, h); cairo_surface_write_to_png(xs, argv[2]); cairo_surface_destroy(xs);

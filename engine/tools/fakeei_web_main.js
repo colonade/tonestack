@@ -5,12 +5,14 @@ const NS = 'http://www.w3.org/2000/svg';
 // k: 0 Zahl/Wahl, 1 Firmware-Regler 0 … 127, 2 Poti 0 … 10
 const PD = __PD__;
 const P = {}; ['MCUT','MRES','MLEV','PAN','MPOLE','MTYPE','SCUT','SRES','SLEV','SPOLE','STYPE','LINK','INV','MODE','WAVE','DEST','TCUT','TRES','DEPTH','RATE','LRPH','ATT','DEC','SUS','REL','TRIG',
-  'CLK','TEMPO','BEAT','TRIP','PHON','PHSPD','PHDEP','DISON','DISOUT','MINP','SINP','HIGH','LOW','MAIN','ROUTE','LEVEL','OUT','QUAL'].forEach((k, i) => P[k] = i);
+  'CLK','TEMPO','BEAT','TRIP','PHON','PHSPD','PHDEP','DISON','DISOUT','MINP','SINP','HIGH','LOW','MAIN','ROUTE','LEVEL','OUT','QUAL','BYPASS'].forEach((k, i) => P[k] = i);
 const NPAR = PD.length;
 const DEF = PD.map(p => p.d); DEF[P.CLK] = 1;   // ohne Host: Takt aus TEMPO (BPM), Grundstellung 120
+// QUALITÄT auf der Seite in der Grundstellung 2× (im Plugin ab 1.6 4×): 4× braucht im Browser etwa 40 % eines Kerns, auf schwachen Geräten zu viel
+DEF[P.QUAL] = 0;
 const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
 function vclean(a) { a = Array.isArray(a) ? a : []; return PD.map((p, i) => { let v = typeof a[i] === 'number' ? a[i] : typeof a[i] === 'string' && a[i].trim() !== '' ? +a[i] : NaN; if (!Number.isFinite(v)) v = DEF[i]; v = Math.max(p.lo, Math.min(p.hi, v));
-  if (p.names) v = Math.round(v); else if (p.k === 1) v = Math.round(v * 100) / 100; else if (p.k === 2) v = Math.round(v * 20) / 20; else if (i === P.TEMPO) v = Math.round(v * 10) / 10; else v = Math.round(v);
+  if (p.names) v = Math.round(v); else if (p.k === 1) v = Math.round(v * 100) / 100; else if (p.k === 2) v = Math.round(v * 20) / 20; else v = Math.round(v);
   if (i === P.CLK && v === 2) v = 1; if (i === P.TRIG) v = 0; return v; }); }
 // bis 1.0 hieß die Seite „Kaskade 42“: deren Einstellung und Voreinstellungen übernehmen, solange unter dem neuen Namen noch nichts gespeichert ist
 let S; try { S = JSON.parse(localStorage.getItem('fakeei-mfc42-v1') || localStorage.getItem('kaskade-42-v1') || 'null'); } catch (e) { S = null; }
@@ -127,10 +129,12 @@ const BNAME = {mp2:'Mono 2 Pole', mp4:'Mono 4 Pole', mp8:'Mono 8 Pole', mlp:'Mon
 const KNOB = Object.fromEntries(GEO.knobs.map(g => [g.k, g])), BTN = Object.fromEntries(GEO.buttons.map(g => [g.k, g])), LED = Object.fromEntries(GEO.leds.map(g => [g.k, g]));
 const u01 = k => { const p = PD[KP[k]]; return (S.v[KP[k]] - p.lo) / (p.hi - p.lo); };
 const ang = k => -150 + 300 * u01(k);
-const setV = (i, x) => { const p = PD[i]; let n = Math.max(p.lo, Math.min(p.hi, x)); n = p.names ? Math.round(n) : p.k === 1 ? Math.round(n * 100) / 100 : p.k === 2 ? Math.round(n * 20) / 20 : i === P.TEMPO ? Math.round(n * 10) / 10 : Math.round(n);
+const setV = (i, x) => { const p = PD[i]; let n = Math.max(p.lo, Math.min(p.hi, x)); n = p.names ? Math.round(n) : p.k === 1 ? Math.round(n * 100) / 100 : p.k === 2 ? Math.round(n * 20) / 20 : Math.round(n);
   if (n !== S.v[i]) { S.v[i] = n; requestRender(); } };
 const kval = k => S.v[KP[k]];
 const kdrag = (k, v0, dy, touch) => { const p = PD[KP[k]], f = touch ? 1.25 : 1; return v0 + dy * (p.hi - p.lo) / 220 * f; };
+// Drehen an RATE schaltet auf freien Takt (Anleitung S. 15; ab 1.6 wie im Plugin)
+const setK = (k, x) => { if (KP[k] === P.RATE && S.v[P.CLK] !== 0) setV(P.CLK, 0); setV(KP[k], x); };
 const kstep = (k, dir, big) => { const p = PD[KP[k]]; return kval(k) + dir * (p.k === 1 ? (big ? 8 : 1) : (big ? 1 : 0.1)); };
 function fval(k) { const i = KP[k], v = S.v[i];
   switch (k) { case 'mcut': case 'scut': return `${kn(v)} (etwa ${fmtHz(fOf(v))}, geschätzt)`; case 'pan': return v === 64 ? '64 (Mitte)' : `${kn(v)} (${v < 64 ? 'links' : 'rechts'})`;
@@ -151,8 +155,9 @@ function press(b) { const v = S.v, flip = i => setV(i, v[i] ? 0 : 1);
     case 'link': flip(P.LINK); break; case 'inv': flip(P.INV); break;
     case 'lfo': setV(P.MODE, v[P.MODE] === 1 ? 0 : 1); break; case 'env': setV(P.MODE, v[P.MODE] === 2 ? 0 : 2); break;
     case 'wave': setV(P.WAVE, (v[P.WAVE] + 1) % 4); break; case 'dest': flip(P.DEST); break; case 'tcut': flip(P.TCUT); break; case 'tres': flip(P.TRES); break;
-    case 'tap': { const now = performance.now() / 1000; if (taps.length && now - taps[taps.length - 1] > 2) taps = []; taps.push(now); if (taps.length > 5) taps.shift();
-      if (taps.length >= 2) { const bpm = 60 * (taps.length - 1) / (taps[taps.length - 1] - taps[0]); if (bpm >= 30 && bpm <= 300) { setV(P.TEMPO, bpm); setV(P.CLK, 1); } } break; }
+    // TAP: Tempo aus dem Abstand der letzten zwei Anschläge, ganze BPM (Anleitung S. 15; ab 1.6 wie im Plugin)
+    case 'tap': { const now = performance.now() / 1000; if (taps.length && now - taps[taps.length - 1] > 2) taps = []; taps.push(now); if (taps.length > 2) taps.shift();
+      if (taps.length === 2) { const bpm = 60 / (taps[1] - taps[0]); if (bpm >= 30 && bpm <= 300) { setV(P.TEMPO, Math.round(bpm)); setV(P.CLK, 1); } } break; }
     case 'clk': setV(P.CLK, v[P.CLK] === 0 ? 1 : 0); break;
     case 'trip': flip(P.TRIP); break; case 'phon': flip(P.PHON); break; case 'dison': flip(P.DISON); break;
     case 'route': setV(P.ROUTE, (v[P.ROUTE] + 1) % 3); break; } }
@@ -184,13 +189,14 @@ function makeView(box, svgV, xr) {
     grp.addEventListener('pointerdown', e => { if (e.button > 0) return; st = {x:e.clientX, y:e.clientY, v:kval(k), mode:'?'}; grp.setPointerCapture(e.pointerId); e.preventDefault(); });
     grp.addEventListener('pointermove', e => { if (!st) return; const dx = e.clientX - st.x, dy = st.y - e.clientY;
       if (st.mode === '?') { if (Math.abs(dy) > 6 && Math.abs(dy) >= Math.abs(dx)) st.mode = 'turn'; else if (Math.abs(dx) > 10) st.mode = 'none'; }
-      if (st.mode === 'turn') { setV(KP[k], kdrag(k, st.v, dy, e.pointerType !== 'mouse')); grp.classList.add('aktiv'); } });
+      if (st.mode === 'turn') { setK(k, kdrag(k, st.v, dy, e.pointerType !== 'mouse')); grp.classList.add('aktiv'); } });
     const end = () => { if (!st) return; st = null; grp.classList.remove('aktiv'); };
     grp.addEventListener('pointerup', end); grp.addEventListener('pointercancel', () => { st = null; grp.classList.remove('aktiv'); });
-    grp.addEventListener('wheel', e => { e.preventDefault(); setV(KP[k], kstep(k, e.deltaY < 0 ? 1 : -1, false)); }, {passive:false});
-    grp.addEventListener('dblclick', () => setV(KP[k], KDEF(k)));
+    // Mausrad wie im Plugin (ab 1.6): Firmware-Regler zwei Schritte, Potis 0,2
+    grp.addEventListener('wheel', e => { e.preventDefault(); setK(k, kval(k) + (e.deltaY < 0 ? 1 : -1) * (PD[KP[k]].k === 1 ? 2 : 0.2)); }, {passive:false});
+    grp.addEventListener('dblclick', () => setK(k, KDEF(k)));
     grp.addEventListener('keydown', e => { const m = {ArrowUp:1, ArrowRight:1, ArrowDown:-1, ArrowLeft:-1, PageUp:2, PageDown:-2}[e.key];
-      if (m !== undefined) { setV(KP[k], kstep(k, Math.sign(m), e.shiftKey || Math.abs(m) > 1)); e.preventDefault(); } else if (e.key === 'Home') { setV(KP[k], KDEF(k)); e.preventDefault(); } });
+      if (m !== undefined) { setK(k, kstep(k, Math.sign(m), e.shiftKey || Math.abs(m) > 1)); e.preventDefault(); } else if (e.key === 'Home') { setK(k, KDEF(k)); e.preventDefault(); } });
   }
   for (const b of Object.keys(BTN)) { const g = BTN[b]; if (!inX(g.x, xr)) continue; const x0 = g.x - g.w / 2, y0 = g.y - g.h / 2;
     const sg = el('g', {class:'fbtn', tabindex:'0', role: b === 'trig' || b === 'tap' ? 'button' : 'switch', 'aria-label':BNAME[b]}, svgV);
@@ -238,14 +244,18 @@ function updFront() {
 // Die Meldungen kommen nur etwa alle 80 ms: die Phase der TAP-Leuchte bis zur nächsten Meldung mit dem Tempo fortschreiben (Viertel bzw. LFO-Rate)
 function tapPhase() { const dt = (performance.now() - (live.t || 0)) / 1000, hz = S.v[P.CLK] === 0 ? live.rate : live.tempo / 60, x = live.phase + Math.min(0.5, dt) * hz; return x - Math.floor(x); }
 let tapTimer = 0;
+// Spitzenhaltung wie im Plugin (ab 1.6): fällt je 33 ms auf das 0,85-Fache
+let pkT = 0;
 window.FEQ.peaks = p => { if (!p) { live.playing = false; live.pk = [0, 0, 0]; live.mod = 0; clearInterval(tapTimer); tapTimer = 0; updLive(); return; }
-  live.playing = true; live.pk = [p[0], p[1], p[6] || 0]; live.tempo = p[2]; live.mod = p[3]; live.phase = p[4]; live.rate = p[5]; live.t = performance.now();
+  const now = performance.now(), dk = Math.pow(0.85, Math.min(100, (now - (pkT || now)) / 33)); pkT = now;
+  live.playing = true; live.pk = [Math.max(p[0], live.pk[0] * dk), Math.max(p[1], live.pk[1] * dk), Math.max(p[6] || 0, live.pk[2] * dk)]; live.tempo = p[2]; live.mod = p[3]; live.phase = p[4]; live.rate = p[5]; live.t = performance.now();
   if (!tapTimer) tapTimer = setInterval(updTap, 30);
   updLive(); };
 
 // ---------- Leiste, Einstellungen ----------
-{ const sel = $('alevel'); for (let d = 30; d >= 0; d -= 2) { const o = document.createElement('option'); o.value = String(d); o.textContent = '+' + d + ' dBu' + (d === 16 ? ' (Grundstellung)' : ''); sel.appendChild(o); }
-  if (S.v[P.LEVEL] % 2) S.v[P.LEVEL] = 16; sel.value = String(S.v[P.LEVEL]); sel.onchange = e => { setV(P.LEVEL, +e.target.value); render(); }; }
+// LEVEL in ganzen dBu (ab 1.6 auch ungerade: eine importierte Voreinstellung mit 15 dBu ließ die Auswahl vorher leer)
+{ const sel = $('alevel'); for (let d = 30; d >= 0; d--) { const o = document.createElement('option'); o.value = String(d); o.textContent = '+' + d + ' dBu' + (d === 16 ? ' (Grundstellung)' : ''); sel.appendChild(o); }
+  sel.value = String(S.v[P.LEVEL]); sel.onchange = e => { setV(P.LEVEL, +e.target.value); render(); }; }
 $('aqual').value = String(S.v[P.QUAL]); $('aqual').onchange = e => { setV(P.QUAL, +e.target.value); render(); };
 $('showRef').checked = S.showRef; $('showRef').onchange = e => { S.showRef = e.target.checked; render(); };
 $('pMid').onclick = () => { const lv = S.v[P.LEVEL]; S.v = vclean(DEF); S.v[P.LEVEL] = lv; render(); };
@@ -287,6 +297,7 @@ plist('');
 // Aussteuerung in der Leiste
 // Zeilen in Signalrichtung: Eingang, Filter und Summen (pk 0), Phaser-OTAs (pk 2, ab 1.5), Ausgang (pk 1)
 window.FEQ.meters = pk => { const rows = document.querySelectorAll('#drive .stg'), ix = [0, 2, 1];
+// Balken bis 120 %, Strich bei 100 % (Grenze); ab 1.6 im Plugin ebenso
   rows.forEach((r, k) => { const a = Math.min(1.2, pk[ix[k]] || 0), i = r.querySelector('i'), sv = r.querySelector('.sv'); const w = (Math.min(1, a / 1.2) * 100).toFixed(1) + '%'; if (i.style.width !== w) i.style.width = w;
     const over = a >= 0.99; i.classList.toggle('over', over); sv.classList.toggle('over', over); const t = a < 0.001 ? '–' : Math.round(a * 100) + ' %'; if (sv.textContent !== t) sv.textContent = t; }); };
 render();

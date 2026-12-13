@@ -44,6 +44,7 @@ rm -r -- "$W"
 ./engine/build/svt3test q
 ./engine/build/svt3amp
 ./engine/build/mfc42test q | grep -E "^\[|ABWEICHUNG|bestanden|größte|Tonhöhe|Echtzeit|Störbänder|Cent"
+./engine/build/fakeeiplugtest engine/build/FakeEi_MFC42.clap | grep -E "^\[|ABWEICHUNG|bestanden|Bypass|schläft|wach"
 ./engine/build/etluschtest q | grep -E "^\[|ABWEICHUNG|bestanden|größte|Echtzeit|Schwelle|bitgleich|rechts|Ausgangsart"
 ./engine/build/b15pre | tail -1
 ./engine/build/svtpre | tail -1

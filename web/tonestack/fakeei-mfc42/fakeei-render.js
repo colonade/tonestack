@@ -10,7 +10,8 @@ onmessage = async e => {
   if (m.params) { last = m.params; if (eng) { eng.setTarget(m.params); postMessage({ ready: true, latency: eng.lat }); } }
   if (m.wasm) { fs = m.fs || fs;
     try { const rr = await WebAssembly.instantiate(m.wasm, imports); eng = new FeWasm(rr.instance || rr, fs); if (last) eng.setTarget(last); postMessage({ wasm: true, latency: eng.lat }); }
-    catch (err) { postMessage({ wasm: false, error: String(err) }); }
+    // gescheitert: nichts weiter (ab 1.6; vorher lief eine Datei-Rechnung mit eng = null weiter und warf im Worker einen TypeError)
+    catch (err) { postMessage({ wasm: false, error: String(err) }); return; }
     if (!m.render) return; }
   if (m.render) {   // ganze Datei: m.render = [L, R] (Float32Array), Ergebnis [L, R] gleich lang
     const [xl, xr] = m.render, n = xl.length, yl = new Float32Array(n), yr = new Float32Array(n), lat = eng.lat, B = 4096, tl = new Float32Array(B), tr = new Float32Array(B); let last_ = 0;

@@ -1,4 +1,4 @@
-# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-12)
+# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-13)
 
 Lies diese Datei zuerst, wenn das Projekt in einem neuen Gespräch weitergeht. Sie fasst alles zusammen, was aus dem bisherigen Verlauf wichtig ist.
 
@@ -36,6 +36,32 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - Gitterstopper: Laney ohne eigene vor V102B/V103B, 470 kΩ/1 MΩ liegen schon davor (Versuch 2026-10-29: < 0,3 dB); Loldano 68 k/470 k/220 k nach Plan.
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
+
+## FakeEi MFC42 1.6: alle Befunde der Baugruppenprüfung behoben (2026-12-13, DEB 1.20268-1, Web 2026-12-13-1)
+- Anlass: Bericht „FakeEi MFC42 Baugruppenprüfung“ (sieben Baugruppen unabhängig gegen Scan, Service Manual und Anleitung geprüft, K1–K10 und W1–W44);
+  der Nutzer: „Alle Befunde beheben bitte“. Was nur das Gerät klärt, ist als Annahme dokumentiert und im MESSPLAN ergänzt (Punkte 2, 4–8, 10, neu 13 LINK
+  und 14 MAIN, „Optional“: R336 per Zweipunktmessung an IC21, Versorgung der BU4053).
+- Kern (mfc42_core.hpp): ENVELOPE zyklisch A → D auf S → R (K1, S und R wirkten nicht); kurzer TRIGGER ein ganzer Durchgang (K7); ENVELOPE → aus leert;
+  PAN linear, Mitte −6 dB (K2, Testmodus 2-3: −8,6 statt −5,6 dBs); Pegel-VCAs, vin (LEVEL) und Eingangsweg gleiten (K6); MAIN/IC2 mit der hohen Rate (K4);
+  Grenze ±8 V, Knie 0,9 (K8, NJM4558-Datenblatt); Phaser-Steuerweg nach Scan: IC21B/IC21A linear, R391, C178 (dI/dt = (Iin − I)·I/(C·2VT)), 346 Hz … 2,06 kHz
+  (K10); Basisstrom der Darlington-Puffer mit Ruhepunkt, Gleichanteil des Nasswegs vor IC18A entfernt (Annahme), OTA-Strom aus der genauen Kennlinie (W23,
+  W25); BP-Vorzeichen −(ω/s)·HP (W3); Stereo 4 Pole VCF1 → VCF3 / VCF2 → VCF4 (W4); drv vor der Begrenzung (W5); DAC höchstens Code 4095 (W7); Zelle ohne
+  Denormale (W8); fallender Sägezahn (W10); Host-Tempo 1 … 999 (W15); MOD-Lampe mit DEPTH; IC19-Pol vorverzerrt (W29); EQ an Ort und Stelle mit
+  dk::InPlace je Überabtastung vorab gebaut (W30, W37: keine Speicheranforderung); Koppel-Hochpässe Eingang 0,34 Hz / Ausgang 0,16 Hz (W20, C168/C169);
+  Kennlinie „A“ aus zwei Geraden für INPUT und MAIN (W32); Umblendung PHASER/DISTORTION nacheinander (W28); Grundwert Quality 4× (K5, K9).
+- Plugin/Oberfläche: Texteingabe in Hz/kHz/ms/s/dB/deg, BEAT „4“ = 1/4, unbekannte Einheit abgelehnt (K3, W40); Bypass-Parameter (Eingang um 64 verzögert,
+  5 ms), Zustand mit Leerzeichen, fehlendes Quality lädt 2×; Ereigniswarteschlange ohne Sperre (W36); Schlafen vor OUTPUT mit Grundrauschen-Erkennung (W38);
+  TAP aus den letzten zwei Anschlägen, RATE schaltet auf freien Takt, Tempo ganze BPM (W16); Anzeige der wirksamen Überabtastung (W39); DRIVE wie die Seite
+  bis 120 % mit Strich (W42); unter X11 nur die Anzeigeflächen neu zeichnen, Kurvenschlüssel genau (W41); „Invert cutoff (with link)“ (W18).
+- Web/WebAssembly: LEVEL gleitet, OUTPUT wirkt (W44), Worker ohne TypeError, LEVEL in ganzen dBu, WAV-Export in der Rate der Datei (WAV/FLAC/MP3/Ogg aus dem
+  Kopf, sonst Wiedergaberate), Spitzenhaltung und Mausrad wie im Plugin (W42), Texte (W43); Grundstellung der Seite bleibt 2× (4× braucht im Browser etwa
+  40 % eines Kerns).
+- Tests: mfc42test [fix16] (Hüllkurve, TRIGGER, PAN, Rampen, IC2-Faltung −78 dB, EQ/QUALITY ohne Speicheranforderung, Steuerweg, F ≤ Iabc, Gleichanteil,
+  Host-Tempo, Denormale, vin), Phaser-Formel mit Basisstrom (0,09 dB) und Großsignal gegen voll gelöste Schleife (−51 … −78 dB), Zellen-Netz mit invertierenden
+  VCAs; neu engine/tests/fakeeiplugtest.cpp (Texteingabe, Zustand, Bypass bitgleich, Schlafen) in build.sh und scripts/linux-tests.sh; fakeeiguitest mit
+  TAP/RATE und 96 kHz. Rechenzeit-Grenzen von mfc42test großzügiger (0,18 × Überabtastung; 1.5 lag hier schon bei 25 % für 2×).
+- Dokumente: SCHALTPLAN.md (BP-Vorzeichen, IC49-Belegung, Kreuzungen, TR3/TR4 statt Relais, C168/C169, C?81, Steuerweg mit Formeln, Basisstrom, +9 dB nur über
+  der Allpass-Frequenz, R429/R430, NJM13700), MESSPLAN.md, README-FakeEiMFC42.txt (1.6).
 
 ## FakeEi MFC42 1.5: Grund der Verzerrung, Anzeige mit Phaser, Eingangsstufen begrenzt (2026-12-12, DEB 1.20267-1, Web 2026-12-12-3)
 - Anlass: Bildschirmfoto und Ausgabe-WAV des Nutzers (LEVEL +24 dBu, 4×, Stereo 2 Pole BP 240 Hz, RES etwa 59, ENV auf Mono-RES, Phaser an), „verzerrt“.
@@ -239,7 +265,7 @@ jeder vorher mit einem eigenen Prüfprogramm nachgewiesen und nach der Korrektur
   - Polzahl: Mono 1 / 1–2 / 1–4, Stereo L 3 / 3–1, R 4 / 4–2; Mono 8 und Stereo 4 schließen sich aus (die zuletzt gewählte Taste gilt).
   - Zweifache Überabtastung (Kaiser-Polyphase wie Cultec), Laufzeit 64 Abtastwerte, bei 1x als Verzögerung.
 - Prüfungen engine/tests/mfc42test.cpp (in scripts/linux-tests.sh): Zelle gegen DK-Netz der Planwerte 6·10⁻⁵, gegen die SVF-Formel exakt, Diskretisierung
-  0,25 dB bei 5 kHz/96 kHz mit Fehler ∝ T² (Verhältnis 4,03), Polzahl-Belegung, EQ (−2,3 dB flach, ±9…11 dB), Phaser-Kerbe −10,1 dB, LFO-Takt und
+  0,25 dB bei 5 kHz/96 kHz mit Fehler ∝ T² (Verhältnis 4,03), Polzahl-Belegung, EQ (±9…11 dB; Mitte nicht flach, sondern −2,5/−3,1/−3,5 dB bei 50 Hz/1 kHz/10 kHz durch R314, bis 2026-12-13 hier falsch „−2,3 dB flach“), Phaser-Kerbe −10,1 dB, LFO-Takt und
   Host-Position, Selbstoszillation (ab RES ≈ 0,8–0,9 je nach Eckfrequenz; tief unten baut sie sich langsam auf), Tonhöhe = Kennlinie (0,13 % bei 20 kHz),
   300 Zufallseinstellungen endlich und begrenzt, Durchgang 0,47 dB (Grundstellung MAIN 6), Rechenzeit 8 % (1x) / 17 % (2x, alles an) eines Kerns.
   WebAssembly gegen C++ (engine/tests/kaskadewasm.js, „mfc42test wav“): bitgleich. paramtext, rtcheck, clapstress, swrand und kaskadeguitest (3×) bestanden.

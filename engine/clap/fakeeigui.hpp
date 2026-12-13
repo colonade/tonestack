@@ -61,6 +61,8 @@ struct Gui {
 #endif
   std::function<double(int)> getP; std::function<void(int,double)> setP; std::function<std::string()> diag; std::function<void(int,bool)> gesture;
   std::function<void(std::vector<double>&, std::vector<double>&)> computeCurves; std::function<void(double*)> peaks; std::function<void(Live&)> live;
+  // Abtastrate des Hosts (für die wirksame Überabtastung, ab 1.6)
+  std::function<double()> rate;
   std::vector<double> curve, refCurve; std::string curveKey; double pk[3] = {0, 0, 0}; Live lv;
   ~Gui() { if (img) cairo_surface_destroy(img); if (base) cairo_surface_destroy(base); }
   template <class... A> static void sapp(char *b, size_t cap, int &n, const char *f, A... a) { if (n < 0 || (size_t)n >= cap - 1) return; int k = std::snprintf(b + n, cap - n, f, a...); if (k > 0) n = (int)std::min((size_t)(n + k), cap - 1); }
@@ -177,7 +179,9 @@ struct Gui {
     // Zeilen in Signalrichtung: Eingang, Filter und Summen (pk 0), Phaser-OTAs (pk 2, ab 1.5), Ausgang (pk 1)
     { setrgb(c, 0xdcdee2); tsw::text(c, "DRIVE", 30, 52, 13, true); const char *nm[3] = {"input, filter + mix", "phaser OTAs", "output IC1/IC2"}; const int ix[3] = {0, 2, 1};
       for (int k = 0; k < 3; k++) { double y = 62 + k * 26, x0 = 160, w = 240, a = std::min(1.2, pk[ix[k]]); setrgb(c, 0x9a9ea6); tsw::text(c, nm[k], 30, y + 13, 12, false);
-        setrgb(c, 0x23262b); cairo_rectangle(c, x0, y, w, 16); cairo_fill(c); setrgb(c, a >= 0.99 ? 0xff5040 : a > 0.6 ? 0xf2c14e : 0x5cc46a); cairo_rectangle(c, x0, y, w * std::min(1.0, a), 16); cairo_fill(c);
+        // Balken bis 120 %, Strich bei 100 % = Grenze (ab 1.6 wie die Webseite; vorher voll schon bei 100 %)
+        setrgb(c, 0x23262b); cairo_rectangle(c, x0, y, w, 16); cairo_fill(c); setrgb(c, a >= 0.99 ? 0xff5040 : a > 0.6 ? 0xf2c14e : 0x5cc46a); cairo_rectangle(c, x0, y, w * a / 1.2, 16); cairo_fill(c);
+        setrgb(c, 0x8d919a); cairo_rectangle(c, x0 + w / 1.2 - 1, y - 2, 2, 20); cairo_fill(c);
         char t[32]; std::snprintf(t, 32, a < 0.001 ? "–" : "%.0f %%", a * 100); setrgb(c, 0xcfd1d6); tsw::text(c, t, x0 + w + 12, y + 13, 12, false); } }
     { int m = effM(), st = effS(); const char *pn[4] = {"off", "2-pole", "4-pole", "8-pole"}, *tn[4] = {"LP", "HP", "BP", "notch"};
       // schwingt ein Kanal von selbst (ohne Modulation)? Die Kurve zeigt dann nur eine endliche Spitze, das Gerät schwingt mit voller Aussteuerung
@@ -192,7 +196,11 @@ struct Gui {
     { const bool q4 = ip(P_QUAL) == 1; setrgb(c, hover == 60 ? 0x2f333a : 0x23262b); tsw::rrect(c, QX, QY, QW, QH, 4); cairo_fill(c);
       setrgb(c, 0x9a9ea6); tsw::text(c, "QUALITY", QX + 8, QY + 14, 11, true); setrgb(c, q4 ? 0x9a9ea6 : 0xffb347); tsw::text(c, "2x", QX + 100, QY + 14, 12, true);
       setrgb(c, q4 ? 0xffb347 : 0x9a9ea6); tsw::text(c, "4x", QX + 140, QY + 14, 12, true); }
-    { char kb[600]; int kn = 0; for (int id = 0; id < P_COUNT; id++) if (id != P_OUT && id != P_LEVEL && id != P_TRIG && id != P_TEMPO) sapp(kb, sizeof kb, kn, "%.4g|", v[id]);
+    // QUALITY 4× läuft ab 88,2 kHz als 2× (interne Rate höchstens 200 kHz, wie mfc::Unit::osFor); ab 1.6 angezeigt
+    if (rate) { const double fs = rate(); const int req = ip(P_QUAL) ? 4 : 2; int eff = req; while (eff > 1 && fs * eff > 200000) eff /= 2;
+      if (eff != req) { char t[120]; std::snprintf(t, sizeof t, "quality %dx runs as %dx at %.1f kHz (internal rate up to 200 kHz)", req, eff, fs / 1000); setrgb(c, 0xffb347); tsw::text(c, t, 470, 142, 11, false); } }
+    // Schlüssel der Kurven mit den genauen Werten (ab 1.6; vorher vier Stellen: kleine Änderungen zeichneten die Kurve nicht neu)
+    { char kb[1400]; int kn = 0; for (int id = 0; id < P_COUNT; id++) if (id != P_OUT && id != P_LEVEL && id != P_TRIG && id != P_TEMPO && id != P_BYPASS) sapp(kb, sizeof kb, kn, "%.17g|", v[id]);
       std::string key(kb, kn); if (computeCurves && key != curveKey) { computeCurves(curve, refCurve); curveKey = key; } }
     { cairo_save(c); cairo_translate(c, 0, STRIPU); setrgb(c, 0x14161a); cairo_rectangle(c, 0, 0, tsw::UW, PLOTU); cairo_fill(c);
       double px0 = 58, px1 = tsw::UW - 18, py0 = 36, py1 = PLOTU - 40;
@@ -219,8 +227,9 @@ struct Gui {
       case KB_TCUT: flip(P_TCUT); break; case KB_TRES: flip(P_TRES); break;
       // gehalten wie die Taste am Gerät; laut Anleitung schaltet TRIGGER LFO/ENVELOPE ab („the control is cancelled“) und startet die Hüllkurve
       case KB_TRIG: held = b; if (gesture) gesture(P_TRIG, true); if (ip(P_MODE) != 0) setP(P_MODE, 0); setP(P_TRIG, 1); break;
-      case KB_TAP: { if (!taps.empty() && now - taps.back() > 2.0) taps.clear(); taps.push_back(now); if (taps.size() > 5) taps.erase(taps.begin());
-        if (taps.size() >= 2) { double bpm = 60 * (taps.size() - 1) / (taps.back() - taps.front()); if (bpm >= 30 && bpm <= 300) { setP(P_TEMPO, std::round(bpm * 10) / 10); if (ip(P_CLK) != 1) setP(P_CLK, 1); } } break; }
+      // TAP: Tempo aus dem Abstand der letzten zwei Drücke, in ganzen BPM (Anleitung S. 15; bis 1.5 Mittel über bis zu fünf Drücke, Zehntel)
+      case KB_TAP: { if (!taps.empty() && now - taps.back() > 2.0) taps.clear(); taps.push_back(now); if (taps.size() > 2) taps.erase(taps.begin());
+        if (taps.size() == 2) { double bpm = 60 / (taps[1] - taps[0]); if (bpm >= 30 && bpm <= 300) { setP(P_TEMPO, std::round(bpm)); if (ip(P_CLK) != 1) setP(P_CLK, 1); } } break; }
       case KB_CLK: setP(P_CLK, (ip(P_CLK) + 1) % 3); break;
       case KB_B0: case KB_B1: case KB_B2: case KB_B3: case KB_B4: case KB_B5: setP(P_BEAT, b - KB_B0); break;
       case KB_TRIP: flip(P_TRIP); break; case KB_PHON: flip(P_PHON); break; case KB_DISON: flip(P_DISON); break;
@@ -232,6 +241,8 @@ struct Gui {
   void setKnob(int i, double uu) { uu = std::max(0.0, std::min(10.0, uu)); int id = knobParam(i); const PDef &d = PD[id]; double x = d.lo + (d.hi - d.lo) * uu / 10;
     // Firmware-Regler stufenlos (ab 1.4)
     if (d.kind == 1) {} else if (d.kind == 2) x = std::round(x * 20) / 20; else if (id == P_OUT) x = std::round(x * 2) / 2; else x = std::round(x);
+    // Drehen an RATE schaltet auf freien Takt (Anleitung S. 15, ab 1.6)
+    if (id == P_RATE && ip(P_CLK) != 0) setP(P_CLK, 0);
     setP(id, x); }
   double knobDefault(int i) const { int id = knobParam(i); const PDef &d = PD[id]; return (d.def - d.lo) / (d.hi - d.lo) * 10; }
 #ifndef TS_OWNVIEW
@@ -268,13 +279,28 @@ struct Gui {
       default: return false;
     }
   }
-  std::string lastSig;
-  std::string signature() { if (peaks) peaks(pk); if (live) live(lv); char b[900]; int n = 0; for (int i = 0; i < P_COUNT; i++) sapp(b, sizeof b, n, "%.4g|", getP(i));
-    sapp(b, sizeof b, n, "%d|%d|%d|%d|%.0f|%.0f|%.0f|%.0f|%.0f|%d", drag, hover, held, W, pk[0] * 50, pk[1] * 50, pk[2] * 50, lv.tempo * 10, lv.mod * 40, tapOn(lv)); std::string s(b, n); if (diag) s += diag(); return s; }
+  // Neu zeichnen: ändern sich nur Anzeigen (Aussteuerung, Leuchten TAP/MOD/PEAK, Tempo des Hosts, Rechenlast), unter X11 nur deren Flächen (ab 1.6;
+  // vorher immer das ganze Fenster, bei 2800 px etwa 20 ms je Bild). Mac und Windows zeichnen die ganze Ansicht (das System setzt sie zusammen)
+  std::string lastSig, lastLive;
+  std::string sigStatic() { char b[2000]; int n = 0; for (int i = 0; i < P_COUNT; i++) sapp(b, sizeof b, n, "%.17g|", getP(i));
+    sapp(b, sizeof b, n, "%d|%d|%d|%d|%d", drag, hover, held, W, H); return std::string(b, n); }
+  std::string sigLive() { if (peaks) peaks(pk); if (live) live(lv); char b[200]; int n = 0;
+    sapp(b, sizeof b, n, "%.0f|%.0f|%.0f|%.0f|%.0f|%d|%d", pk[0] * 50, pk[1] * 50, pk[2] * 50, lv.tempo * 10, lv.mod * 40, tapOn(lv), lv.running); std::string s(b, n); if (diag) s += diag(); return s; }
+  std::string signature() { return sigStatic() + sigLive(); }
 #ifndef TS_OWNVIEW
   void gone() { if (xs) { cairo_surface_destroy(xs); xs = nullptr; } win = 0; }
   void pump() { if (!dpy) return; bool redraw = false; while (XPending(dpy)) { XEvent ev; XNextEvent(dpy, &ev); if (win && ev.type == DestroyNotify && ev.xdestroywindow.window == win) { gone(); continue; } if (win && ev.xany.window == win && handle(ev)) redraw = true; }
-    if (!win) return; std::string sig = signature(); if (redraw || sig != lastSig) { lastSig = sig; draw(); } }
+    if (!win) return; std::string ss = sigStatic(), sl = sigLive(); if (redraw || ss != lastSig) { lastSig = ss; lastLive = sl; draw(); } else if (sl != lastLive) { lastLive = sl; drawLive(); } }
+  // nur die Flächen der Anzeigen (Fensterpixel), je mit eigener Gruppe (so groß wie die Fläche)
+  void drawRects(const double *r, int nr) { if (!xs) return; cairo_t *c = cairo_create(xs);
+    for (int k = 0; k < nr; k++) { const double *q = r + 4 * k; cairo_save(c); cairo_rectangle(c, std::floor(q[0]), std::floor(q[1]), std::ceil(q[2]) + 2, std::ceil(q[3]) + 2); cairo_clip(c);
+      cairo_push_group(c); drawTo(c); cairo_pop_group_to_source(c); cairo_set_operator(c, CAIRO_OPERATOR_SOURCE); cairo_paint(c); cairo_restore(c); }
+    cairo_destroy(c); cairo_surface_flush(xs); XFlush(dpy); }
+  void drawLive() { const double s = scale(), u = uscale(); double r[4 * 8]; int n = 0; auto add = [&](double x, double y, double w, double h) { r[4 * n] = x; r[4 * n + 1] = y; r[4 * n + 2] = w; r[4 * n + 3] = h; n++; };
+    // DRIVE-Zeilen, Rechenlast oben rechts im Modellstreifen, Leuchten TAP/MOD/PEAK und die Tempoanzeige auf der Frontplatte
+    add(20 * u, FH * s + 40 * u, 440 * u, 108 * u); add((tsw::UW - 430) * u, FH * s, 430 * u, 32 * u);
+    for (int i : {KL_TAP, KL_MOD, KL_PK}) add((FELED[i][0] - 14) * s, (FELED[i][1] - 14) * s, 28 * s, 28 * s);
+    add((FEDISP[0] - 2) * s, (FEDISP[1] - 2) * s, (FEDISP[2] + 4) * s, (FEDISP[3] + 4) * s); drawRects(r, n); }
 #endif
 };
 } // namespace fegui
