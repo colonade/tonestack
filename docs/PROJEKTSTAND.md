@@ -62,6 +62,12 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   TAP/RATE und 96 kHz. Rechenzeit-Grenzen von mfc42test großzügiger (0,18 × Überabtastung; 1.5 lag hier schon bei 25 % für 2×).
 - Dokumente: SCHALTPLAN.md (BP-Vorzeichen, IC49-Belegung, Kreuzungen, TR3/TR4 statt Relais, C168/C169, C?81, Steuerweg mit Formeln, Basisstrom, +9 dB nur über
   der Allpass-Frequenz, R429/R430, NJM13700), MESSPLAN.md, README-FakeEiMFC42.txt (1.6).
+- Bewusst geblieben: beim Umschalten von Quality je 2 ms Aus- und Einblenden (die Lücke ersetzt einen Knacks); die 8-Bit-Stufen des A/D der CPU sind nicht
+  nachgebildet (der Host liefert stufenlose Werte); EQ-Trapezregel ohne Vorverzerrung (HIGH voll bei 192 kHz +0,08 dB bei 20 kHz).
+- Release geprüft: Tag …_fakeei-1.6_etlusch-1.1, 107 Dateien, Größe, Digest und alle SHA256SUMS stimmen; 92 gleichnamige Dateien unverändert;
+  verify 216 „identisch“; Prüfbilder mac-/win-fakeei.png angesehen (Fassung 1.6, DRIVE mit Strich bei 100 %, Quality 4×); Seite nach dem Release
+  ausgeliefert (sw.js 2026-12-13-1), Downloads FakeEi 1.6 und DEB 1.20268-1 mit den Prüfsummen des Release; Seite mit Playwright geprüft (keine
+  Konsolenfehler, RATE-Rad schaltet auf freien Takt, WAV-Export einer 48-kHz-Datei bei 44,1-kHz-Kontext mit 48 kHz).
 
 ## FakeEi MFC42 1.5: Grund der Verzerrung, Anzeige mit Phaser, Eingangsstufen begrenzt (2026-12-12, DEB 1.20267-1, Web 2026-12-12-3)
 - Anlass: Bildschirmfoto und Ausgabe-WAV des Nutzers (LEVEL +24 dBu, 4×, Stereo 2 Pole BP 240 Hz, RES etwa 59, ENV auf Mono-RES, Phaser an), „verzerrt“.
