@@ -66,6 +66,11 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   neue Anzeige zeigt es; mit Sinus symmetrisch. Ob das echte Gerät so reagiert, ist offen (Koppelglieder der Treiber, Gitterstrom der Kathodenfolger).
 - Offen aus dem Forenbeitrag: kein Großsignalverhalten der Lautsprecher (Hub, Erwärmung); Sag mit Wirkung auf die Vorstufe nur mit NETZTEIL „Nach Plan“
   (einfaches Netzteil 20 Ω, sackt nur etwa 12 V); nur C15/C16 wählbar; Schutzschaltung (FAULT) nicht gerechnet.
+- Release geprüft: Tag …_svtcl-1.21_…_etlusch-1.1, 107 Dateien, Größe, Digest und alle SHA256SUMS stimmen; 92 gleichnamige Dateien unverändert;
+  verify 216 „identisch“; Prüfbilder mac-/win-svtcl.png angesehen (zweite Reihe da; im Mac-Bild steht „2x606“ dicht am Knopf, nur Optik); Web-Paket lokal
+  gepackt: 48 Download-Links, alle Dateien mit den Prüfsummen des Release, sw.js 2026-12-27-1; Pages nach dem Plugins-Lauf neu ausgeliefert (die Seite selbst
+  ist aus dieser Umgebung nicht erreichbar). Seite mit Playwright geprüft (alter Speicherstand → Widerstand/5/50 µF, Diagramm folgt der Last, Anzeige je 6550,
+  Leistung, Ladeelko- und Netzteil-Umbau, PREAMP; keine Konsolenfehler).
 - Ohne Code-Änderung am selben Tag: CUTOFF im Mono-Bereich des FakeEi wirkt nur bei Route ST, Stereo 4 Pole oder abgeschaltetem Mono-Pol nicht (kein Fehler;
   Nutzer: „Nichts ändern“); Recherche Audio Evolution Mobile (Android): keine Plugins von Dritten, ToneBoosters nur als Partner eingebaut, AAP nur in
   Versuchs-Hosts; nutzbar sind Bearbeitung offline (WAV aus der Seite) oder ein zweites Gerät.
