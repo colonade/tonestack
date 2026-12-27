@@ -62,7 +62,31 @@ Eigenes, kleineres Netz: Vorverstärker bis C26/R33 (FX SEND, mit R80 und wahlwe
 
 ## Lautsprecher (ab 1.12, geschätzt)
 
-Eine übliche 8×10-Box, geschlossen (zwei getrennte Kammern je vier Lautsprecher), etwa 32 l je Lautsprecher. Angepasst an die üblichen Herstellerangaben (−3 dB bei 58 Hz und 5 kHz, −10 dB bei 40 Hz, bezogen auf 150 Hz … 1 kHz): Re 6 Ω, Le 0,1 mH (Anpassgröße), R2 20 Ω, Fs 49,8 Hz, Qms 4, Qes 0,896, Vas 40 l, Vb 32 l, Kegel-Tiefpass 7 kHz (Q 0,7). Als Filter auf die Spannung am Abgriff (`engine/src/spkv.hpp`), auf 1 kHz normiert; die Last im Netz bleibt ohmsch.
+SVT-810E, geschlossen, etwa 32 l je Lautsprecher (Kammeraufteilung für das Modell ohne Belang). Angepasst an die Herstellerangaben (−3 dB bei 58 Hz und 5 kHz, −10 dB bei 40 Hz, bezogen auf 150 Hz … 1 kHz): Re 6 Ω, Le 0,1 mH (Anpassgröße), R2 20 Ω, Fs 49,8 Hz, Qms 4, Qes 0,896, Vas 40 l, Vb 32 l, Kegel-Tiefpass 7 kHz (Q 0,7). Als Filter auf die Spannung am Abgriff (`engine/src/spkv.hpp`), auf 1 kHz normiert.
+
+## Last am Abgriff (ab 1.21, Parameter „Load“)
+
+Bis 1.20 hing am gewählten Abgriff ein Widerstand mit dem Wert des Abgriffs (4 Ω bzw. 2 Ω); Abgriff und Last schalteten zusammen, die Spannung am Abgriff kannte keinen Lautsprecher. Ab 1.21 ist die Last unabhängig wählbar und steckt als lineare Ersatzschaltung im Netz (`engine/src/spkz.hpp`, keine zusätzlichen nichtlinearen Tore):
+
+- Ersatzschaltung (Thiele/Small, Impedanz-Analogie): Re, Le, dann parallel Cmes = Qes/(2π fs Re), Lces = Re/(2π fs Qes), Res = Re·Qms/Qes und der Boxzweig: geschlossen Lceb = Lces·Vb/Vas, Bassreflex Lceb in Reihe mit Cmep = 1/((2π fb)² Lceb) und Rel = 2π fb Lceb/QL. n gleiche Boxen parallel: Impedanzen durch n.
+- 0 Widerstand (= Abgriff, Grundstellung, Klang wie bis 1.20).
+- 1 SVT-810E, 4 Ω: acht 32-Ω-Lautsprecher parallel. Re 27,5 Ω und Le 2,72 mH je Lautsprecher aus dem Datenblatt des Ersatztyps Eminence Legend B810 (ob er dem Original entspricht, ist nicht belegt); Fs, Qms, Qes, Vas, Vb wie das Schallfilter oben. Ergebnis: Re 3,44 Ω, Spitze 18,8 Ω bei 74,7 Hz, 3,5 Ω um 300–500 Hz, 11 Ω bei 5 kHz.
+- 2 zwei SVT-810E parallel (2 Ω).
+- 3 TL606, 8 Ω: Electro-Voice-Bauplan, 1 × 15" EVM-15B (Fs 43 Hz, Re 5,2 Ω, Le 0,5 mH, Qms 13, Qes 0,31, Vas 260 l; Daten nach ThieleSmall.com/Parham), etwa 85 l netto (3,2 ft³ innen), Bassreflex auf etwa 55 Hz (Forenangaben), QL 7 angenommen. Ergebnis: Spitzen 103 Ω bei 24 Hz und 63 Ω bei 100 Hz, Minimum 6,2 Ω bei 53 Hz, 16 Ω bei 5 kHz.
+- 4 zwei TL606 parallel (4 Ω).
+- Gemessene Impedanzkurven der Boxen sind nicht veröffentlicht; alle Werte geschätzt.
+- Damit beim Umschalten die Zustände des Netzes nicht neu geordnet werden, sind die Box-Bauteile immer im Netz (beim Widerstand an einem eigenen Knoten ohne Verbindung, geschlossen: Cmep als 1 F, Rel als 1 mΩ).
+- SPEAKER (Schall): bei Widerstand und SVT-810E das Filter oben; bei TL606 aus derselben Ersatzschaltung (Schalldruck ∝ s² · Strom im Boxzweig = Volumenbeschleunigung von Membran und Kanal, Trapezregel), auf 1 kHz normiert, ohne zusätzlichen Kegel-Tiefpass (Abfall oben aus Le).
+- Innenwiderstand der Endstufe im Modell (aus Kleinsignal mit Widerstand und mit 810E): etwa 3,1 Ω am 4-Ω-Abgriff bei 75 Hz (Dämpfungsfaktor etwa 1,3;
+  unabhängige Prüfung: 3,0–3,4 Ω zwischen 40 Hz und 5 kHz). Nicht gemessen, es gibt keine veröffentlichten Werte. Er bestimmt die Größe der Wechselwirkung:
+  810E an 4 Ω bei 75 Hz +3,7 dB, TL606 am 4-Ω-Abgriff bei 100 Hz +4,5 dB gegenüber dem Widerstand.
+- SVT-810E: Last (Re 3,44 Ω, Le 0,34 mH, Le/Re 99 µs) und Schallfilter (Re 6 Ω, Le 0,1 mH, R2 20 Ω, Le/Re 17 µs, Anpassgröße) haben verschiedene
+  Schwingspulen-Werte; aus der Ersatzschaltung der Last gerechnet läge der Schall bei 5 kHz bei −9,4 statt −2,6 dB. Bewusst so: das Filter trifft die Herstellerkurve.
+- Wechsel der Last unter Signal: 5 ms ausblenden, umschalten, 60 ms stumm weiterrechnen, 10 ms einblenden (Amp::run1). Ohne das sprang beim Wechsel
+  Widerstand ↔ Box der Laststrom (bis 6-fache Vollaussteuerung für etwa 50 ms); zusätzlich hält Core::keepStates Strom und Spannung der Speicher, deren Wert
+  sich ändert (sonst Umskalierung um C_alt/C_neu, bei Cmep 1 F → 412 µF Faktor 2427). svttest prüft: Spitze nach dem Wechsel ≤ 1,1 × eingeschwungen.
+- Ausgabe weiter als Spannung am Abgriff; Vollaussteuerung (0 dBFS) 60 V · √(Nennimpedanz / 4 Ω), also gleiche Leistung gleicher Pegel.
+- Leistungsanzeige: Mittel von Spannung × Strom an der Last (Strom durch Re der Box bzw. durch den Widerstand), im Plugin und auf der Web-Seite über 1 s gemittelt (bis 1.20: Sinus-Spitzenwert je 0,1 s).
 
 ## Endstufe 07S419-12
 - J1-12 (Vorstufe über FX RETURN, siehe oben) → R92 220 → Spitze der Buchse SLAVE J2 (Schaltkontakt offen) → R7 1 k → Gitter V1A (12AX7); D55/D56 1N3070 antiparallel und R8 470 k gegen Masse.
@@ -89,6 +113,11 @@ Eine übliche 8×10-Box, geschlossen (zwei getrennte Kammern je vier Lautspreche
 - Innenwiderstände der Wicklungen und die Wechselspannungen stehen nicht im Plan → geschätzt (siehe Code).
 - Zwei Fassungen im Modell (ab 1.5, Parameter „Power supply“):
   - einfach (Grundstellung, wie 1.0–1.4): Gleichspannungen hinter Innenwiderständen, −180 V ideal hinter 1 Ω, Vorstufe an idealen 345 V, Gleichrichter immer leitend.
+  - Ladeelko C15/C16 (ab 1.21, Parameter „Filter cap“): 25 / 50 (Plan) / 100 / 200 µF; ändert den Aufbau, also neu eingeschwungener Kern wie beim Netzteil.
+    Wirkt vor allem mit dem Netzteil nach Plan (Gleichrichter laden den Elko): 50 Hz, GAIN/MASTER max., 200 Hz um 230 W an 4 Ω: Hochspannung 655,7/660,9/662,9 V in Ruhe
+    (25/50/200 µF) und 576,7/600,6/610,4 V unter Last, Welligkeit 183/93/24 V Spitze-Spitze; die Vorstufe (R54/R55) sackt mit ab (50 µF: 348 V in Ruhe,
+    nach 2 / 4 / 10 / 16 s Dauerton 335 / 325 / 318 / 316,5 V). Nur C15/C16 wählbar, die übrigen Siebelkos bleiben auf den Planwerten.
+    Im einfachen Netzteil sackt die Hochspannung nur um etwa 12 V (20 Ω Innenwiderstand) und die Vorstufe hängt an festen 345 V.
   - nach Plan, 50 oder 60 Hz: Gleichrichter (Diodenmodell) an den Scheitelwerten der Wicklungen (694,12 / 358,74 / 192 V, Wicklungswiderstände 25 / 60 / 200 Ω
     geschätzt), die ganze Kette R54–C17/C18–R56/R57–R58–C20 und R55–C19 für die Vorstufe, C23 an −180 V, BIAS-Teiler je Seite mit Poti (Stellung für 24 mA).
     Ergebnis: +660,8 V, Schirmgitter 345,2 V, Vorstufe 348,2 V (Plan 343), aber +470 V → 537 V und +345 V → 397 V (V1A-Anode 249 statt 200 V,
@@ -103,12 +132,24 @@ Eine übliche 8×10-Box, geschlossen (zwei getrennte Kammern je vier Lautspreche
 - Vorstufen-Anodenspannung im einfachen Netzteil 345 V als ideale Quelle (Plan: +345 V an J4; die Siebkette R54/R55/R58 lässt sich mit den Strömen nicht
   in Einklang bringen, siehe Netzteil).
 - Ruhestrom: BIAS-Schleifer so, dass jede 6550 24 mA zieht (0,24 V an 10 Ω, Plan); Gittervorspannung dann −39,9 V („approx. −45 V“ im Plan).
+- BIAS-Regler (ab 1.21, Parameter „Bias“ 0 … 10, 5 = diese Werkseinstellung): Schleiferweg x des Potis (x = 0 am Ende zu R24, 1 am Ende zu R25) linear über
+  die Stellung, 10 → Schleifer an R25 (Leerlauf −51,6 V), 5 → x = 0,2646 (geeicht, 24 mA), 0 → x = 0,5 (−70,6 V). Netzteil nach Plan: Schleifer im Netz;
+  einfach: Quelle mit der Leerlaufspannung und dem Innenwiderstand des Teilers, auf v_bias/bias_rth der Werkseinstellung bezogen. Gerechnet (einfach / nach Plan):
+  Einfaches Netzteil ab 1.21: Innenwiderstand fest bias_rth (54 k; der Teiler hätte 49 … 57 k, ohne Gitterstrom ohne Wirkung), der Regler ändert nur den Eingang.
+  Am 6550-Gitter (Gitter–Kathode) über den Kathodenfolger: −47,9 / −40,0 / −31,8 V bei 0 / 5 / 10 (Tabelle VGK_TAB, Bezug der Aussteuerungsanzeige).
+  Die Schutzschaltung des Geräts (FAULT) ist nicht gerechnet.
+  0 → 0,1/0,2 mA, 2,5 → 4,5/5,9 mA, 4 → 14,5/15,6 mA, 5 → 24/24 mA, 6 → 36/35 mA, 7,5 → 58/53 mA, 10 → 101/88 mA je Röhre. Anzeige im Plugin und auf der Seite:
+  mittlerer Kathodenstrom (Spannung an R35–R40 / 10 Ω) und mittlerer Anodenverlust (Tor Anode–Kathode, Spannung × Strom, durch drei) je Röhre.
 - Einfaches Netzteil: Gleichrichterbrücken als immer leitend (Gleichspannung hinter Innenwiderstand, ohne Brumm), D26 als 1 Ω.
 
 ## Geschätzt (in keinem Plan)
 - Übertrager: Primärinduktivität 30 H, Kopplung primär–sekundär 0,9995 (Streuung), Primärhälften 0,9998, Wicklungskapazität 1 nF, Eisenverluste 50 kΩ,
-  Wicklungswiderstände 40 Ω primär / 0,02–0,03 Ω sekundär, Sättigung 6 V·s mit Hysterese wie AmpFett B-15NF. Streuung und Kapazität so gewählt, dass der
+  Wicklungswiderstände 40 Ω primär / 0,02–0,03 Ω sekundär, Sättigung 4,5 V·s (bis 1.20: 6 V·s) mit Hysterese wie AmpFett B-15NF. Streuung und Kapazität so gewählt, dass der
   ganze Verstärker bei 15 kHz −3 dB hat wie in der Spezifikation (mit 0,9985 Kopplung: Überhöhung +5 dB bei 24 kHz, mit 0,9999 numerisch singulär).
+  Sättigungsfluss ab 1.21 abgeleitet: Kern EI-175 mit 3"-Paket (Händlerangabe zum Ersatzübertrager 94-602-12), Windungszahl unbekannt. Bei 300 W an 4 Ω
+  (745 V eff Anode–Anode) und 40 Hz schwingt der Fluss 4,2 V·s; Ampeg gleicht die Endstufe (50th Anniversary SVT) bei 40 Hz und 25 V eff an 4 Ω ab
+  (156 W, 3,0 V·s), dort darf der Kern nicht merklich sättigen. Mit 4,5 V·s (Sinus, GAIN/MASTER max., Widerstand 4 Ω, einfaches Netzteil): 40 Hz bei 228 W 1,05 % Klirr
+  (mit 6 V·s 0,69 %), bei 405 W 6,5 % (4,2 %); 30 Hz bei 226 W 8,5 % (1,4 %); 200 Hz unverändert. Messkurven Leistung über Frequenz gibt es nicht.
 - Gegenkopplungs-Abgriff J6-1 = 4 Ω (nicht im Plan).
 - Spule L1: Wicklungswiderstand 190 Ω je Henry-Wurzel (anteilig je Abschnitt), Kopplung 0,995.
 - Netzteil: Hochspannung 663,9 V hinter 20 Ω (660 V in Ruhe), Schirmgitter-/Treiberwicklung 347,4 V hinter 60 Ω.
@@ -132,7 +173,7 @@ Eine übliche 8×10-Box, geschlossen (zwei getrennte Kammern je vier Lautspreche
 | ULTRA HI 8 kHz | +9 dB | +9,3 dB |
 | −15-dB-Eingang | −15 dB | −14,95 dB |
 | Frequenzgang 15 kHz | −3 dB | −2,9 dB (Übertrager-Streuung geschätzt) |
-| Leistung bei 3 % Klirr, 4 Ω / 2 Ω | ≥ 300 W | etwa 360 W (Netzteil geschätzt) |
+| Leistung bei 3 % Klirr, 4 Ω / 2 Ω | ≥ 300 W | etwa 400 W (einfaches Netzteil geschätzt; an einem echten SVT-CL im Music Electronics Forum gemessen: 206–261 W bei 200 Hz) |
 | Gesamtverstärkung 1 kHz | 67 dB | 72,6 dB (**bekannte Abweichung**) |
 | Endstufen-Empfindlichkeit für 300 W | 0,4 V | etwa 0,25 V (**bekannte Abweichung**) |
 | Frequenzgang 40 Hz | −3 dB | +0,5 dB (**bekannte Abweichung**) |
@@ -143,7 +184,19 @@ Eine übliche 8×10-Box, geschlossen (zwei getrennte Kammern je vier Lautspreche
 - 40 Hz: alle Koppelglieder des Plans liegen unter 20 Hz, die Gegenkopplung gleicht den Übertrager aus; woher die −3 dB der Spezifikation kommen, ist offen.
 
 ## Rechenweg
-Nichtlineare Zustandsraum-Methode (DK, Trapezregel, Newton) über die ganze Schaltung: 94 Knoten, 51 Zustände, 29 nichtlineare Tore
+Nichtlineare Zustandsraum-Methode (DK, Trapezregel, Newton) über die ganze Schaltung: 99 Knoten, 56 Zustände (ab 1.21 mit der Box; bis 1.20 94 / 51), 29 nichtlineare Tore
 (4 + 6 Triodensysteme, 2 × 6550-Gruppe (je drei Röhren parallel, Ströme ×3), Begrenzerdioden, Übertragerkern) in vier Lösungsgruppen
 (V1B, V1A, V2B, Rest: V2A und die ganze Endstufe in einer Gruppe – getrennt pendelte die Block-Gauß-Seidel-Iteration bei Übersteuerung).
 Rechenlast etwa 1,5-mal AmpFett B-15NF (volles Netzteil).
+
+Rechenlast bei Übersteuerung (ab 1.21 untersucht): die Last steigt mit der Übersteuerung der Endstufe, weil die große Gruppe (23 Tore) mehr Newton-Schritte
+braucht und die Gruppen sich öfter erst im gemeinsamen Rückfall einig werden. Gemessen (1x, 48 kHz, dieser Rechner, Sinus + 0,3 × 2,37-fache Frequenz):
+0,3 V/200 Hz GAIN 5 MASTER 10 etwa 60 %, 3 V/200 Hz GAIN/MASTER 10 etwa 160 %, 3 V/400 Hz etwa 260 %. Ohne Wirkung oder schlechter: Gruppen zusammenlegen,
+mehr oder weniger Gauß-Seidel-Durchgänge, gemeinsamer Solve ohne Dämpfung, andere Startwerte, andere Grenze für die Weiterverwendung der Zerlegung,
+WebAssembly-SIMD (gleiches Ergebnis, nur 3–8 % schneller). Übernommen: Schrittgrenze 100 V statt 30 V und eine Abbruchgrenze nach Pegel (1e-4 V, sobald
+am Abgriff in den letzten 50 ms über 40 V Spitze lagen, die Endstufe also sättigt; sonst 1e-5 V wie bisher): 29–37 % weniger Rechenzeit bei starker Übersteuerung
+(3 V/200 Hz 164 → 117 %, 3 V/400 Hz 271 → 172 %; die unabhängige Prüfung maß bei laufendem Build 24–28 %). Das Problem ist damit gemildert, nicht behoben.
+Die Grenze gilt für alle Tore, auch die der Vorstufe, deren Restfehler bis zum Abgriff um über 70 dB verstärkt wird: mit einer Schwelle von 5 V lag das
+Rechenrauschen bei GAIN/MASTER 10 nur 37 dB unter dem Grundton (unabhängige Prüfung), ab 40 V etwa 66 dB. Immer 1e-4 V ließe in Ruhe etwa 15 mV Spitze-Spitze
+Rechenrauschen am Abgriff stehen (svttest: Brumm). Die immer mitgerechnete Box (5 Zustände) kostet in Ruhe einige Prozent (gemessen 1–8 %, Messrauschen),
+bei Übersteuerung etwa 1 %.

@@ -1,4 +1,4 @@
-# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-13)
+# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-27)
 
 Lies diese Datei zuerst, wenn das Projekt in einem neuen Gespräch weitergeht. Sie fasst alles zusammen, was aus dem bisherigen Verlauf wichtig ist.
 
@@ -36,6 +36,39 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - Gitterstopper: Laney ohne eigene vor V102B/V103B, 470 kΩ/1 MΩ liegen schon davor (Versuch 2026-10-29: < 0,3 dB); Loldano 68 k/470 k/220 k nach Plan.
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
+
+## AmpFett SVT-CL 1.21: Boxen als Last, BIAS, Ladeelko, Leistungsmittel, Übertragersättigung, Rechenlast (2026-12-27, DEB 1.20269-1, Web 2026-12-27-1)
+- Anlass: Forenbeitrag zur Web-Simulation (Aussetzer bei gesättigter Endstufe; 4 Ω und 2 Ω klingen gleich; keine Wechselwirkung mit der Impedanz der 8×10;
+  keine Übertragersättigung bei 40 Hz; Frequenzgang der 810 nur Kleinsignal; Leistungsanzeige als Spitze statt Dauerleistung; Wünsche BIAS kalt/heiß, Sag samt
+  Vorstufe, Siebelkos, Boxen SVT-810E / TL606 / 2 × TL606 / 810 am 2-Ω-Abgriff). Jeder Punkt am Kern geprüft; der Nutzer: „Gerne alles. Anschließend unabhängig
+  prüfen.“ Recherche der Daten (Übertrager, Netzteil, Boxen, Bias) im Arbeitsordner, Werte mit Quelle und Gewissheit in docs/svtcl/SCHALTPLAN.md.
+- Befund vorher: Aussetzer = Rechenlast (bis 160 % bei 3 V/200 Hz, 270 % bei 400 Hz hier), keine numerischen Rücksetzer; Abgriff und Last schalteten zusammen
+  (4/2 Ω daher gleich); die 810 nur als Filter; Sättigung 6 V·s erst unter 28 Hz; Anzeige Sinus-Spitzenwert je 0,1 s.
+- Kern (svt_core.hpp, neu spkz.hpp; dk.hpp und spkv.hpp unverändert): Last unabhängig vom Abgriff (Widerstand = Abgriff wie bis 1.20, SVT-810E, 2 × 810E,
+  TL606, 2 × TL606) als Thiele/Small-Ersatzschaltung im Netz (immer vorhanden, beim Widerstand am Blindknoten; Core::keepStates hält Strom/Spannung geänderter
+  Speicher; Lastwechsel 5 ms aus, 60 ms stumm, 10 ms ein); Schallfilter der TL606 aus derselben Ersatzschaltung; Leistung = Mittel v·i an der Last; Kathodenstrom
+  und Anodenverlust je 6550; BIAS-Regler (Schleiferweg des Teilers R24/P1/R25, 5 = 24 mA, 0 … 10 = 0,1 … 101 mA); Ladeelko C15/C16 25/50/100/200 µF (Umbau wie
+  Netzteil); Sättigung 4,5 V·s (Klirr 40 Hz/228 W 1,05 statt 0,69 %, 30 Hz 8,5 %); Schrittgrenze 100 V und Abbruchgrenze 1e-4 V ab 40 V Spitze am Abgriff:
+  3 V/200 Hz 164 → 117 %, 3 V/400 Hz 271 → 172 % (gemildert, nicht behoben). Innenwiderstand der Endstufe im Modell etwa 3 Ω (Dämpfungsfaktor 1,3).
+- Plugin 1.21: Parameter Load, Bias, Filter cap angehängt (alte Projekte: Widerstand, 5, 50 µF); cfg-Kodierung (Ladeelko + 3) mod 4, so dass cfg 1 die
+  Grundstellung bleibt; Leistungsanzeige über 1 s; zweite Reihe in der Oberfläche (LOAD, FILTER CAP, BIAS, Anzeige je 6550, Leistung). svtguitest erweitert.
+- Web: LOAD, BIAS, LADEELKO, Anzeige 6550 JE RÖHRE, Leistung (Mittel 1 s), Texte; Speicherstand und Voreinstellungen abwärtsverträglich (Last und BIAS in
+  Voreinstellungen); WASM-Puffer 18–20 / 8–13.
+- Prüfstand svttest: Impedanzen, Wechselwirkung (810E +3,7 dB bei 75 Hz), BIAS, Leistungsanzeige gegen V²·Re(1/Z), Ladeelko-Welligkeit, Sättigung,
+  Lastwechsel unter Signal (Spitze ≤ 1,1 × eingeschwungen); 0 Abweichungen. Leistung bei 3 % Klirr auf der Seite von „360 W“ auf die gerechneten 400 W berichtigt.
+- Unabhängige Prüfung (frischer Prüfer, 17 Befunde, 2 wichtig, keiner kritisch), alle umgesetzt: Knall beim Lastwechsel (keepStates + Ausblenden), Schwelle
+  der Abbruchgrenze 5 → 40 V (Rechenrauschen bei 5 V nur 37 dB unter dem Grundton), BIAS ohne Änderung des Quellwiderstands (keine volle Neuübersetzung beim
+  Drehen), Diagramm-Kern cfg, Gitter- statt Schleiferspannungen in den Texten, Bezug der Aussteuerungsanzeige aus Tabelle VGK_TAB, Kommentare, Netzteiltexte,
+  Leistungsring bei Schlaf/Neubeginn/PREAMP geleert, Klick unter Drehwahlschalter, Quellenangaben. Außerdem: Schalter lesen die Gittervorspannungen nicht mehr
+  unter Signal neu (Anzeige zeigte dabei bis über 20000 %).
+- Beobachtet, nicht geändert: mit gezupftem Basston und starker Übersteuerung (0,4 V, GAIN 7, MASTER 8) verschiebt sich der Arbeitspunkt einer Seite stark
+  (Seite B um 290 mA und 90 W Anodenverlust je Röhre, Seite A 150 mA / 8 W; Polarität des Eingangs gedreht → Seiten getauscht). War schon in 1.20 so, erst die
+  neue Anzeige zeigt es; mit Sinus symmetrisch. Ob das echte Gerät so reagiert, ist offen (Koppelglieder der Treiber, Gitterstrom der Kathodenfolger).
+- Offen aus dem Forenbeitrag: kein Großsignalverhalten der Lautsprecher (Hub, Erwärmung); Sag mit Wirkung auf die Vorstufe nur mit NETZTEIL „Nach Plan“
+  (einfaches Netzteil 20 Ω, sackt nur etwa 12 V); nur C15/C16 wählbar; Schutzschaltung (FAULT) nicht gerechnet.
+- Ohne Code-Änderung am selben Tag: CUTOFF im Mono-Bereich des FakeEi wirkt nur bei Route ST, Stereo 4 Pole oder abgeschaltetem Mono-Pol nicht (kein Fehler;
+  Nutzer: „Nichts ändern“); Recherche Audio Evolution Mobile (Android): keine Plugins von Dritten, ToneBoosters nur als Partner eingebaut, AAP nur in
+  Versuchs-Hosts; nutzbar sind Bearbeitung offline (WAV aus der Seite) oder ein zweites Gerät.
 
 ## FakeEi MFC42 1.6: alle Befunde der Baugruppenprüfung behoben (2026-12-13, DEB 1.20268-1, Web 2026-12-13-1)
 - Anlass: Bericht „FakeEi MFC42 Baugruppenprüfung“ (sieben Baugruppen unabhängig gegen Scan, Service Manual und Anleitung geprüft, K1–K10 und W1–W44);

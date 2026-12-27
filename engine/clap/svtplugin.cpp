@@ -1,6 +1,6 @@
 // AmpFett SVT-CL, Nachbau des Ampeg SVT-CL (Service Manual: Vorverstärker 07S519-12, Endstufe 07S419-12; alle Röhren gerechnet) als CLAP-Plugin (Linux x86-64; auf dem Mac über clap-wrapper als VST3/Audio Unit)
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "1.20"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.21"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "svt_core.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
@@ -32,11 +32,12 @@ namespace sgui { struct Gui; }
 #endif
 using namespace svt;
 
-enum { P_GAIN, P_BASS, P_MID, P_FREQ, P_TREB, P_MASTER, P_UHI, P_ULO, P_JACK, P_TAP, P_STBY, P_PWR, P_VIN, P_OS, P_OUT, P_TAPER, P_PSU, P_BAL, P_MIS, P_INREF, P_SPK, P_PRE, P_COUNT };   // P_SPK, P_PRE ab 1.12 (angehängt)
+enum { P_GAIN, P_BASS, P_MID, P_FREQ, P_TREB, P_MASTER, P_UHI, P_ULO, P_JACK, P_TAP, P_STBY, P_PWR, P_VIN, P_OS, P_OUT, P_TAPER, P_PSU, P_BAL, P_MIS, P_INREF, P_SPK, P_PRE, P_CAB, P_BIAS, P_CAP, P_COUNT };   // P_SPK, P_PRE ab 1.12, P_CAB, P_BIAS, P_CAP ab 1.21 (angehängt)
 struct PDef { const char *name; double lo, hi, def; const char *const *names; int nn; };
 static const char *N_ONOFF[] = {"Off", "On"}; static const char *N_FREQ[] = {"220 Hz", "450 Hz", "800 Hz", "1.6 kHz", "3 kHz"}; static const char *N_JACK[] = {"0 dB (passive)", "-15 dB (active)"};
 static const char *N_PRE[] = {"Output tap (whole amp)", "After preamp (V2A cathode follower, power amp not computed)"};
-static const char *N_TAPO[] = {"4 ohm (load 4 ohm)", "2 ohm (load 2 ohm)"}; static const char *N_TAP[] = {"Log 15 % (original)", "Log 10 %", "Linear"}; static const char *N_OS[] = {"1x"}; static const char *N_PSU[] = {"Simple", "As schematic, 50 Hz mains", "As schematic, 60 Hz mains"}; static const char *N_BAL[] = {"Off", "On (T1 estimated)"};
+static const char *N_TAPO[] = {"4 ohm", "2 ohm"};
+static const char *N_CAB[] = {"Resistor (= tap)", "SVT-810E (4 ohm)", "2 x SVT-810E (2 ohm)", "TL606 1x15 vented (8 ohm)", "2 x TL606 (4 ohm)"}; static const char *N_CAP[] = {"25 uF", "50 uF (schematic)", "100 uF", "200 uF"}; static const char *N_TAP[] = {"Log 15 % (original)", "Log 10 %", "Linear"}; static const char *N_OS[] = {"1x"}; static const char *N_PSU[] = {"Simple", "As schematic, 50 Hz mains", "As schematic, 60 Hz mains"}; static const char *N_BAL[] = {"Off", "On (T1 estimated)"};
 static const PDef PD[P_COUNT] = {
   {"Gain", 0, 10, 5, 0, 0}, {"Bass", 0, 10, 5, 0, 0}, {"Midrange", 0, 10, 5, 0, 0}, {"Frequency", 0, 4, 2, N_FREQ, 5}, {"Treble", 0, 10, 5, 0, 0}, {"Master", 0, 10, 5, 0, 0},
   {"Ultra Hi", 0, 1, 0, N_ONOFF, 2}, {"Ultra Lo", 0, 1, 0, N_ONOFF, 2}, {"Input", 0, 1, 0, N_JACK, 2}, {"Output tap", 0, 1, 0, N_TAPO, 2},
@@ -44,7 +45,9 @@ static const PDef PD[P_COUNT] = {
   {"Instrument level (mV peak)", 1, tsin::VIN_MAX, 100, 0, 0}, {"Oversampling (1x only since 1.1)", 0, 0, 0, N_OS, 1}, {"Output level (dB)", -36, 24, 0, 0, 0}, {"Pot taper (A pots: gain, bass, treble)", 0, 2, 0, N_TAP, 3},
   {"Power supply", 0, 2, 0, N_PSU, 3}, {"BAL OUT load (T1)", 0, 1, 0, N_BAL, 2},   // ab 1.5
   {"Power tube mismatch (%)", 0, 10, 8, 0, 0}, {"Input reference", 0, 1, 0, tsin::N_REF, 2},
-  {"Speaker (8x10 sealed, estimated)", 0, 1, 0, N_ONOFF, 2}, {"Signal tap", 0, 1, 0, N_PRE, 2} };   // ab 1.12   // ab 1.5: Ruhestrom-Unterschied der beiden 6550-Seiten
+  {"Speaker (sound of the chosen load, estimated)", 0, 1, 0, N_ONOFF, 2}, {"Signal tap", 0, 1, 0, N_PRE, 2},   // ab 1.12   // ab 1.5: Ruhestrom-Unterschied der beiden 6550-Seiten
+  // ab 1.21
+  {"Load", 0, 4, 0, N_CAB, 5}, {"Bias (5 = factory, 24 mA)", 0, 10, 5, 0, 0}, {"Filter cap C15/C16", 0, 3, 1, N_CAP, 4} };
 static const uint32_t LATENCY = 31;   // fest: Überabtastungsfilter 31 Abtastwerte; bei 1x verzögert das Plugin selbst um 31, damit die Latenz nicht mit dem Modus wechselt
 static int osFactor(int) { return 1; }   // ab 1.1 nur noch 1x: 2x/4x brauchten mehr als einen Rechenkern; Aliasing bei Bass-Grundtönen auch bei 1x unter −80 dB (docs/PROJEKTSTAND.md)
 
@@ -54,7 +57,7 @@ static std::mutex g_protoM;
 // cancel (ab 1.14): Hintergrund-Fäden brechen auf Wunsch ab (nullptr zurück, nichts gespeichert), damit deactivate/destroy nicht bis zu Sekunden warten
 static Amp *newAmp(double fs, int cfg, const std::atomic<bool> *cancel = nullptr) { static std::map<std::pair<double,int>, std::unique_ptr<Amp>> cache;   // cfg: Überabtastung
   { std::lock_guard<std::mutex> lk(g_protoM); auto it = cache.find({fs, cfg}); if (it != cache.end()) return new Amp(*it->second); }
-  std::unique_ptr<Amp> a(new Amp()); Setting s0; s0.psu = (cfg / 10) / 2; s0.bal = (cfg / 10) % 2; a->init(fs, cfg % 10, Parts(), s0, cancel); a->cfg = cfg; if (cancel && cancel->load()) return nullptr;
+  std::unique_ptr<Amp> a(new Amp()); Setting s0; s0.psu = ((cfg / 10) % 10) / 2; s0.bal = ((cfg / 10) % 10) % 2; s0.cap = (cfg / 100 + 1) % 4; a->init(fs, cfg % 10, Parts(), s0, cancel); a->cfg = cfg; if (cancel && cancel->load()) return nullptr;
   std::lock_guard<std::mutex> lk(g_protoM); auto &p = cache[{fs, cfg}]; if (!p) p = std::move(a); return new Amp(*p); }
 struct Pend { Amp *a, *proto; Pend *next = nullptr; std::array<double, P_COUNT> vals{}; int cfg = 0; };   // vals: Stellungen, auf denen der Kern eingeschwungen ist   // fertig eingeschwungener Kern für eine neue Überabtastung samt Ruhezustand (für reset)
 struct Dly { float b[LATENCY] = {}; int i = 0; float step(float x) { float y = b[i]; b[i] = x; if (++i == (int)LATENCY) i = 0; return y; } };
@@ -63,7 +66,7 @@ struct Plugin {
   tsin::AutoIn ain;   // Eingangsbezug: gemerkte Spitze (autoin.hpp)
   tsfx::Trash<Pend> trash; Pend *swapQ = nullptr; tsfx::Fade fade;
   double swSeen[P_COUNT] = {}; bool swHold = false;   // Schalter ohne Knacks (swapfade.hpp): zuletzt übernommene Stellungen, Umschalten wartet aufs Ausblenden
-  bool swIs(int id) const { return PD[id].names && id != P_OS && id != P_PSU && id != P_BAL && id != P_INREF && id != P_SPK && id != P_PRE; }   // stufige Parameter; Überabtastung/Netzteil laufen über den Kernwechsel, Lautsprecher und Abgriff blendet der Kern selbst über (20 ms)
+  bool swIs(int id) const { return PD[id].names && id != P_OS && id != P_PSU && id != P_BAL && id != P_CAP && id != P_CAB && id != P_INREF && id != P_SPK && id != P_PRE; }   // stufige Parameter; Überabtastung/Netzteil laufen über den Kernwechsel, Lautsprecher und Abgriff blendet der Kern selbst über (20 ms)
   bool swDiff() const { for (int i = 0; i < P_COUNT; i++) if (swIs(i) && val[i].load() != swSeen[i]) return true; return false; }
   void swTake() { for (int i = 0; i < P_COUNT; i++) swSeen[i] = val[i].load(); }   // vor applyTo: eine Änderung danach fällt beim nächsten Block auf
   // Ruhezustand auf den aktuellen Stellungen (ab AmpFett 1.20 / SVT-CL 1.7): proto ist der Startpunkt nach jeder Pause (Play, FX an). Bisher stand er auf der
@@ -73,7 +76,8 @@ struct Plugin {
   std::array<double, P_COUNT> circuitVals() const { std::array<double, P_COUNT> v{}; for (int i = 0; i < P_COUNT; i++) v[i] = (i == P_OUT || i == P_VIN || i == P_INREF) ? 0 : val[i].load(); return v; }   // Kernwechsel: Papierkorb (Hauptfaden löscht), wartender neuer Kern, Aus-/Einblenden (swapfade.hpp)
   PortCfg ports;   // Kanalzahl Eingang/Ausgang (mono oder stereo)
   clap_plugin_t plug; const clap_host_t *host; double fs = 48000; Amp *eng = nullptr, *eng2 = nullptr; std::atomic<double> val[P_COUNT]; std::atomic<bool> dirty{true};
-  std::atomic<double> load{0}; std::atomic<double> pk[6] = {}; int pkCnt = 0; std::vector<float> mono, mono2; double outg = 1, outCur = -1; bool monoOK = true, eng2Stale = true;
+  // ab 1.21: biasMA Kathodenstrom (mA) und Anodenverlust (W) je 6550 (Seite A/B), powRing mittlere Leistung je 0,1 s (Ring über 1 s)
+  std::atomic<double> load{0}; std::atomic<double> pk[6] = {}; int pkCnt = 0; std::atomic<double> biasMA[4] = {}; double powRing[10] = {}; int powI = 0; std::vector<float> mono, mono2; double outg = 1, outCur = -1; bool monoOK = true, eng2Stale = true;
   Dly d1, d2; long quiet = 0; std::atomic<bool> sleeping{false};
   // Überabtastung umschalten: neuer Kern entsteht in einem Hilfsfaden (Einschwingen dauert), der Audio-Faden übernimmt ihn fertig
   std::atomic<int> cfgAct{1}; std::atomic<Pend*> pending{nullptr}; std::thread worker; std::mutex wm; std::atomic<bool> building{false}, cbAsked{false}; std::atomic<bool> active{false};
@@ -87,11 +91,13 @@ struct Plugin {
   // ab 1.14: der eingeschwungene 1x-Kern für das Diagramm entsteht im Hintergrund (vorher bis zu Sekunden im Hauptfaden beim ersten Öffnen bei 2x/4x)
   std::thread plotJob; std::atomic<bool> plotBusy{false}, plotRedo{false}, plotStop{false}, cancelJobs{false}; std::mutex plotM; std::unique_ptr<Core> plotReady, plotReadyP; double plotReadyFs = 0;
   // Aufbau des Kerns: Überabtastung; ein Wechsel braucht einen neu eingeschwungenen Kern (Hilfsfaden)
-  // cfg = Überabtastung + 10 · (2 · Netzteil + BAL OUT): beides ändert den Aufbau des Netzes und braucht einen neu eingeschwungenen Kern (ab 1.5)
-  int cfgWant() const { return osFactor((int)std::lround(val[P_OS])) + 10 * (2 * ix(val[P_PSU], 2) + ix(val[P_BAL], 1)); }
+  // cfg = Überabtastung + 10 · (2 · Netzteil + BAL OUT) + 100 · ((Ladeelko + 3) mod 4): ändert den Aufbau des Netzes und braucht einen neu eingeschwungenen Kern
+  // (ab 1.5, Ladeelko ab 1.21; so kodiert, dass die Planstellung 50 µF 0 ergibt und cfg 1 wie bisher die Grundstellung meint, z. B. für den Diagramm-Kern)
+  int cfgWant() const { return osFactor((int)std::lround(val[P_OS])) + 10 * (2 * ix(val[P_PSU], 2) + ix(val[P_BAL], 1)) + 100 * ((ix(val[P_CAP], 3) + 3) % 4); }
   static int ix(double v, int hi) { return std::max(0, std::min(hi, (int)std::lround(v))); }
   Setting setting(double g, double b, double m, double t, double ms) const { Setting s; s.gain = g / 10; s.bass = b / 10; s.mid = m / 10; s.treb = t / 10; s.master = ms / 10;
-    s.freq = ix(val[P_FREQ], 4); s.ulo = val[P_ULO] > 0.5; s.uhi = val[P_UHI] > 0.5; s.jack = ix(val[P_JACK], 1); s.tap = ix(val[P_TAP], 1); s.taper = ix(val[P_TAPER], 2); s.bal = ix(val[P_BAL], 1); s.psu = 0; s.mis = std::max(0.0, std::min(10.0, (double)val[P_MIS])) / 100; return s; }   // psu/bal für den Kern: Amp übernimmt sie vom eingeschwungenen Kern (Wechsel nur über cfg)
+    s.freq = ix(val[P_FREQ], 4); s.ulo = val[P_ULO] > 0.5; s.uhi = val[P_UHI] > 0.5; s.jack = ix(val[P_JACK], 1); s.tap = ix(val[P_TAP], 1); s.taper = ix(val[P_TAPER], 2); s.bal = ix(val[P_BAL], 1); s.psu = 0; s.mis = std::max(0.0, std::min(10.0, (double)val[P_MIS])) / 100;   // psu/bal für den Kern: Amp übernimmt sie vom eingeschwungenen Kern (Wechsel nur über cfg)
+    s.cab = ix(val[P_CAB], 4); s.bias = std::max(0.0, std::min(10.0, (double)val[P_BIAS])) / 10; s.cap = ix(val[P_CAP], 3); return s; }
   Setting target() const { return setting(val[P_GAIN], val[P_BASS], val[P_MID], val[P_TREB], val[P_MASTER]); }
   void applyTo(Amp *a, bool snap = false) const { if (!a) return; a->vin = val[P_VIN] / 1000; a->power = true; a->spk = val[P_SPK] > 0.5; a->pre = val[P_PRE] > 0.5; a->setTarget(target()); if (snap) a->snap(); }   // STANDBY/POWER ab 1.3 ohne Wirkung (Schalter von der Frontplatte entfernt; Parameter bleiben verborgen, damit alte Projekte laden)
   void joinWorker() { std::lock_guard<std::mutex> lk(wm); cancelJobs = true; if (worker.joinable()) worker.join(); cancelJobs = false; building = false; if (Pend *q = pending.exchange(nullptr)) { delete q->a; delete q->proto; delete q; }
@@ -201,7 +207,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   { auto now = std::chrono::steady_clock::now(); double gap = std::chrono::duration<double>(now - pl->lastEnd).count();
     if (pl->lastEnd.time_since_epoch().count() && gap > std::max(0.2, 3.0 * n / pl->fs) && !pl->sleeping) pl->fresh = true; }   // große Puffer: erst ab dreifacher Blockdauer; im Schlaf darf der Host aussetzen (ab 1.14 wie Laney: kein Neubeginn)
   if (pl->fresh.exchange(false) && pl->proto) { *pl->eng = *pl->proto; bool at = Amp::sameAll(pl->proto->act().cur, pl->target()); pl->applyTo(pl->eng, !at); pl->dirty = false; pl->fade = tsfx::Fade(); pl->swHold = false; pl->swTake(); if (!at) pl->fade.start(1, pl->fs, 0.15);   // Ruhezustand noch nicht auf diesen Stellungen: Einschwingen 150 ms einblenden   // nur der erste Kern; der zweite wird bei Bedarf von ihm kopiert (eng2Stale)
-    pl->d1 = Dly(); pl->d2 = Dly(); pl->monoOK = true; pl->eng2Stale = true; pl->quiet = 0; pl->sleeping = false; pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->outCur = -1; }
+    pl->d1 = Dly(); pl->d2 = Dly(); pl->monoOK = true; pl->eng2Stale = true; pl->quiet = 0; pl->sleeping = false; pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->outCur = -1; for (double &x : pl->powRing) x = 0; }
   // Schalter umgelegt (läuft, kein anderes Blenden): erst 3 ms ausblenden, umgeschaltet wird im Block an der Stelle, an der es still ist
   if (pl->dirty.exchange(false)) { if (!pl->swHold && pl->fade.dir == 0 && pl->outCur >= 0 && !pl->sleeping && pl->swDiff()) { pl->swHold = true; pl->fade.start(-1, pl->fs); }
     if (!pl->swHold) { pl->swTake(); pl->applyTo(pl->eng); if (!pl->eng2Stale) pl->applyTo(pl->eng2); } pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->quiet = 0; if (pl->cfgWant() != pl->cfgAct) ask_main(pl); }
@@ -231,14 +237,16 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   { double g = pl->outCur < 0 ? pl->outg : pl->outCur, gt = pl->outg, k = 1 - std::exp(-1.0 / (0.02 * pl->fs));
     for (uint32_t i = 0; i < n; i++) { if ((int)i == swAt) pl->fade.start(1, pl->fs, 0.004, (int)LATENCY); g += (gt - g) * k; double gf = g * pl->fade.next(); m[i] = (float)(m[i] * gf); if (stereo) m2[i] = (float)(m2[i] * gf); } pl->outCur = g; }
   for (uint32_t c = 0; c < out.channel_count; c++) { const float *src = (c == 1 && stereo) ? m2 : m; if (out.data32) for (uint32_t i = 0; i < n; i++) out.data32[c][i] = src[i]; else if (out.data64) for (uint32_t i = 0; i < n; i++) out.data64[c][i] = src[i]; }
-  if ((pl->pkCnt += n) >= pl->fs / 10) { pl->pkCnt = 0; double q[6], q2[6]; pl->eng->takePeaks(q); double o = pl->eng->takeOut();
-    if (dual) { pl->eng2->takePeaks(q2); o = std::max(o, pl->eng2->takeOut()); for (int i = 0; i < 6; i++) q[i] = std::max(q[i], q2[i]); }
-    pl->pk[0] = q[0]; pl->pk[1] = q[1]; pl->pk[2] = q[2]; pl->pk[3] = q[3]; pl->pk[4] = std::max(q[4], q[5]); pl->pk[5] = pl->eng->pre ? 0 : o * o / 2 / loadOhm(pl->eng->act().cur); }   // Leistung an der gewählten Last (beim Abgriff nach der Vorstufe keine)
+  if ((pl->pkCnt += n) >= pl->fs / 10) { pl->pkCnt = 0; double q[6], q2[6], ma[4], ma2[4]; pl->eng->takePeaks(q); pl->eng->takeOut(); double pw = pl->eng->takePow(); pl->eng->takeBias(ma);
+    if (dual) { pl->eng2->takePeaks(q2); pl->eng2->takeOut(); pw = std::max(pw, pl->eng2->takePow()); pl->eng2->takeBias(ma2); for (int i = 0; i < 6; i++) q[i] = std::max(q[i], q2[i]); for (int i = 0; i < 4; i++) ma[i] = std::max(ma[i], ma2[i]); }
+    // ab 1.21: Leistung als Mittel von Spannung × Strom an der Last über die letzte Sekunde (bis 1.20: Sinus-Spitzenwert je 0,1 s); beim Abgriff nach der Vorstufe keine
+    pl->powRing[pl->powI] = pl->eng->pre ? 0 : pw; pl->powI = (pl->powI + 1) % 10; double pa = 0; for (double x : pl->powRing) pa += x / 10;
+    pl->pk[0] = q[0]; pl->pk[1] = q[1]; pl->pk[2] = q[2]; pl->pk[3] = q[3]; pl->pk[4] = std::max(q[4], q[5]); pl->pk[5] = pa; for (int i = 0; i < 4; i++) pl->biasMA[i] = pl->eng->pre ? 0 : ma[i]; }
   // Schlafen: Eingang still (< −120 dBFS) und Ausgang fast still (< −70 dBFS) für 2 s; der Kern wird dann angehalten
   // Ab Laney 3.38 / Yamaha 1.17 / AmpFett 1.17 / GK 1.2 / G100 1.5 / B100-III 1.2 / SVT-CL 1.2 nur noch intern: Rückgabe CONTINUE statt SLEEP. REAPER rief das Plugin nach SLEEP
   // bei Live-Eingang (Spur scharf, Transport steht) erst nach einem Druck auf Play wieder auf; der Schlaf kostet so nur die Prüfung des Eingangs.
   if (inPk < 1e-6f && outPk < 3e-4 && !pl->building) pl->quiet += n; else pl->quiet = 0;
-  if (pl->quiet >= (long)(2 * pl->fs)) { if (!pl->sleeping) { pl->sleeping = true; pl->load = 0; for (auto &x : pl->pk) x = 0; } return CLAP_PROCESS_CONTINUE; }
+  if (pl->quiet >= (long)(2 * pl->fs)) { if (!pl->sleeping) { pl->sleeping = true; pl->load = 0; for (auto &x : pl->pk) x = 0; for (double &x : pl->powRing) x = 0; } return CLAP_PROCESS_CONTINUE; }
   return CLAP_PROCESS_CONTINUE;
 }
 static clap_process_status pl_process(const clap_plugin_t *p, const clap_process_t *pr) {
@@ -313,8 +321,8 @@ static void g_destroy(const clap_plugin_t *p) { Plugin *pl = P(p); TSX_GUARD; if
 static void upd_diag(Plugin *pl) { char b[160]; std::snprintf(b, sizeof b, "CPU %.0f %% of one core · %.0f Hz%s", pl->load.load() * 100, pl->fs, pl->sleeping ? " · idle (silent input)" : ""); { const char *m = std::strstr(b, " · "); std::string mode = m ? m : "";   // CPU-Wert höchstens zweimal je Sekunde neu (jede Änderung zeichnet das Fenster neu), Modus sofort
     if (++pl->diagCnt < 15 && mode == pl->diagMode && !pl->diagTxt.empty()) return; pl->diagCnt = 0; pl->diagMode = mode; pl->diagTxt = b; } }
 static void gui_tick(Plugin *pl) { std::unique_lock<std::recursive_mutex> glk(pl->gm, std::try_to_lock); if (!glk.owns_lock() || !pl->gui) return; pl->gui->inPk = tsin::pkDb(pl->ain.pk.load()); if (pl->plotRedo.exchange(false)) pl->gui->curveKey.clear(); upd_diag(pl);
-  pl->gui->meterOn = pl->active && !pl->sleeping; int oa = pl->cfgAct; pl->gui->osActive = oa == 1 ? 0 : oa == 2 ? 1 : 2;
-  for (int i = 0; i < 6; i++) pl->gui->meter[i] = std::max(pl->pk[i].load(), pl->gui->meter[i] * 0.85); }
+  pl->gui->meterOn = pl->active && !pl->sleeping; int oa = pl->cfgAct % 10; pl->gui->osActive = oa == 1 ? 0 : oa == 2 ? 1 : 2;
+  for (int i = 0; i < 5; i++) pl->gui->meter[i] = std::max(pl->pk[i].load(), pl->gui->meter[i] * 0.85); pl->gui->meter[5] = pl->pk[5].load(); for (int i = 0; i < 4; i++) pl->gui->biasMA[i] = pl->biasMA[i].load(); }
 #ifdef _WIN32   // bei 150 % Anzeigeskalierung startet die Oberfläche 1,5-mal so groß (CLAP: Größen unter Windows in Gerätepixeln)
 static bool g_set_scale(const clap_plugin_t *p, double s) { Plugin *pl = P(p); if (!(s >= 0.5 && s <= 4)) return false; double k = s / pl->guiScale; if (k == 1) return true; pl->guiScale = s; pl->guiW *= k; pl->guiH *= k;
   // Fenster schon offen (z. B. auf einen Monitor mit anderer Skalierung gezogen): neue Größe beim Host anfordern, er antwortet mit set_size
@@ -360,7 +368,7 @@ static const void *pl_ext(const clap_plugin_t *, const char *id) {
 #endif
   if (!std::strcmp(id, CLAP_EXT_LATENCY)) return &EXT_LATENCY; if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &EXT_PARAMS; if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &EXT_PORTS; if (!std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS) || !std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS_COMPAT)) return &EXT_CAP; if (!std::strcmp(id, CLAP_EXT_STATE)) return &EXT_STATE; return nullptr; }
 static const char *FEATURES[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_DISTORTION, CLAP_PLUGIN_FEATURE_STEREO, nullptr};
-static const clap_plugin_descriptor_t DESC = {CLAP_VERSION_INIT, "de.tonestack.ampfett-svtcl", "AmpFett SVT-CL Bass Amp", "tonestack", "", "", "", TS_VERSION, "Tube bass amp after the SVT-CL service manual: 12AX7 preamp with ultra lo/hi and five-position midrange, 12AX7/12AU7 driver, six 6550 with output transformer and feedback, 300 W; no speaker", FEATURES};
+static const clap_plugin_descriptor_t DESC = {CLAP_VERSION_INIT, "de.tonestack.ampfett-svtcl", "AmpFett SVT-CL Bass Amp", "tonestack", "", "", "", TS_VERSION, "Tube bass amp after the SVT-CL service manual: 12AX7 preamp with ultra lo/hi and five-position midrange, 12AX7/12AU7 driver, six 6550 with output transformer and feedback, 300 W; selectable speaker load", FEATURES};
 static const clap_plugin_t *create(const clap_plugin_factory_t *, const clap_host_t *host, const char *id) {
   if (std::strcmp(id, DESC.id)) return nullptr; Plugin *pl = new Plugin(); pl->host = host; for (int i = 0; i < P_COUNT; i++) pl->val[i].store(PD[i].def);
   pl->plug = {&DESC, pl, pl_init, pl_destroy, pl_activate, pl_deactivate, pl_start, pl_stop, pl_reset, pl_process, pl_ext, pl_main}; return &pl->plug; }

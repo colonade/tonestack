@@ -10,6 +10,7 @@
 #include "dk.hpp"
 #include "b15_core.hpp"
 #include "spkv.hpp"
+#include "spkz.hpp"
 #include <atomic>
 #include <cmath>
 #include <map>
@@ -25,7 +26,10 @@ static const b15::TriodeD T12AU7 = {9.627442e-4, 0.350357, 19.74, 1.5};  // wie 
 // Pegel-Parameter neu an dieselben Datenblattwerte angepasst (rms 0,039, vorher 0,044). Ug2 345 V, Ug1 0: bei 20 V Anode 407 statt 318 mA.
 // Bis 1.9: {7.584690749, 1.562959483, 671.7245705, 200, 300, 12377.82231, 0.0002564468176, 0.06717976054, 10, 0, 0, 0, 0, 1, 1, 1}
 static const b15::PentodeD D6550 = {7.707309858, 1.606514837, 819.3385653, 299.9999313, 3205.1, 9484.117311, 0.0004977818974, 0.069, 8.1, 0, 0, 0, 0, 1, 1, 1, 1, 0.920};
-static const b15::Sat OT_SAT = {30, 6.0, 0.15};   // Ausgangsübertrager: Lp 30 H, Sättigungsfluss 6 V·s, Hysterese wie AmpFett (alles geschätzt)
+// Ausgangsübertrager: Lp 30 H, Sättigungsfluss, Hysterese wie AmpFett (alles geschätzt). Sättigungsfluss ab 1.21 4,5 V·s (bis 1.20: 6 V·s, Sättigung erst unter 28 Hz):
+// bei 300 W (745 V eff Anode–Anode) und 40 Hz schwingt der Fluss 4,2 V·s; Ampeg gleicht die Endstufe (Handbuch des 50th Anniversary SVT) bei 40 Hz und 25 V eff an 4 Ω ab (156 W, 3,0 V·s),
+// dort darf der Kern also noch nicht merklich sättigen. 4,5 V·s: bei Volllast unter etwa 45 Hz zusätzlicher Magnetisierungsstrom (Kern EI-175 mit 3"-Paket, Windungszahl unbekannt)
+static const b15::Sat OT_SAT = {30, 4.5, 0.15};
 enum Kind { K_AX7 = 0, K_AU7 = 1, K_6550 = 2, K_SAT = 4, K_CLAMP = 5, K_RECT = 6 };
 // 1N3070 (Eingangsbegrenzung der Endstufe): Shockley, Is 2 nA, n 1,9 (geschätzt aus dem Datenblatt: 0,8 V bei 100 mA)
 inline void clampD(const double *v, double *i, double *J) { const double Is = 2e-9, nVt = 1.9 * 0.02585; double x = v[0] / nVt;
@@ -92,12 +96,53 @@ struct Parts {   // Werte laut Plan (Ω, F); geschätzt markiert
   double r24 = 120e3, pbias = 50e3, r25 = 68e3, bias_x = BIAS_X_DEFAULT;
 };
 // Stellungen: jack 0 = 0 dB, 1 = −15 dB; freq 0 … 4 = 220 Hz … 3 kHz; tap 0 = 4 Ω (Last 4 Ω), 1 = 2 Ω (Last 2 Ω)
-struct Setting { double gain = 0.5, bass = 0.5, mid = 0.5, treb = 0.5, master = 0.5; int freq = 2; bool ulo = false, uhi = false; int jack = 0, tap = 0, taper = 0, psu = 0, bal = 0; double mis = 0; bool pre = false; };   // pre (ab 1.12): nur die Vorstufe bis zum Kathodenfolger V2A (Abgriff PO, Endstufen-Eingang als Last)   // mis (ab 1.5): Streuung der Endröhren, Ruhestrom-Unterschied Seite A gegen B (0,08 = 8 %)   // psu: 0 einfach, 1 nach Plan 50 Hz, 2 nach Plan 60 Hz; bal: BAL OUT (T1, geschätzt) 0 aus, 1 an
+struct Setting { double gain = 0.5, bass = 0.5, mid = 0.5, treb = 0.5, master = 0.5; int freq = 2; bool ulo = false, uhi = false; int jack = 0, tap = 0, taper = 0, psu = 0, bal = 0; double mis = 0; bool pre = false;   // pre (ab 1.12): nur die Vorstufe bis zum Kathodenfolger V2A (Abgriff PO, Endstufen-Eingang als Last)   // mis (ab 1.5): Streuung der Endröhren, Ruhestrom-Unterschied Seite A gegen B (0,08 = 8 %)   // psu: 0 einfach, 1 nach Plan 50 Hz, 2 nach Plan 60 Hz; bal: BAL OUT (T1, geschätzt) 0 aus, 1 an
+  // ab 1.21: cab Last (CAB_*), cap Ladeelko C15/C16 (CAP_F), bias BIAS-Regler (0 kalt … 0,5 Werkseinstellung 24 mA … 1 heiß)
+  int cab = 0, cap = 1; double bias = 0.5; };
 inline double &sfield(Setting &s, int i) { double *f[] = {&s.gain, &s.bass, &s.mid, &s.treb, &s.master}; return *f[i]; }
 inline double potTaper(double x, int mode) { return b15::potTaper(x, mode); }
-enum { O_SPK = 0, O_B1 = 1, O_SCR = 2, O_PRE = 3, O_GA = 4, O_GB = 5, O_NO = 6 };
+// O_CZ (ab 1.21): Knoten hinter Re der Box (Laststrom = (Abgriff − O_CZ) / Re), O_KA/O_KB: Kathoden der 6550 je Seite (Strom je Röhre = Spannung / rk)
+enum { O_SPK = 0, O_B1 = 1, O_SCR = 2, O_PRE = 3, O_GA = 4, O_GB = 5, O_CZ = 6, O_KA = 7, O_KB = 8, O_NO = 9 };
 struct Built { dk::Net net; std::vector<dk::Dev> dev; std::vector<int> grp; int mon[6] = {0, 0, 0, 0, 0, 0}; int pen[2] = {0, 0}; };   // mon: Tore g−k von V1B, V1A, V2B, V2A (Vorstufe), V1A Endstufe, V1B Endstufe
-inline double loadOhm(const Setting &s) { return s.tap == 1 ? 2.0 : 4.0; }
+// Last am Abgriff (ab 1.21 unabhängig vom Abgriff wählbar): 0 Widerstand mit dem Wert des Abgriffs (bis 1.20 die einzige Last), 1 eine SVT-810E (4 Ω),
+// 2 zwei SVT-810E parallel (2 Ω), 3 eine TL606 (1 × 15", Bassreflex, 8 Ω), 4 zwei TL606 parallel (4 Ω)
+enum { CAB_R = 0, CAB_810 = 1, CAB_2X810 = 2, CAB_TL606 = 3, CAB_2XTL606 = 4, CAB_N = 5 };
+// Nennimpedanz der Last
+inline double loadOhm(const Setting &s) { static const double z[CAB_N] = {0, 4, 2, 8, 4}; int c = std::max(0, std::min(CAB_N - 1, s.cab)); return c == CAB_R ? (s.tap == 1 ? 2.0 : 4.0) : z[c]; }
+inline bool cabVented(const Setting &s) { return s.cab == CAB_TL606 || s.cab == CAB_2XTL606; }
+// Ladeelko C15/C16 (Plan: 2 × 100 µ in Reihe = 50 µ, Wert nicht bestätigt): Faktor je Stellung 0 … 3 = 25 / 50 / 100 / 200 µF
+constexpr double CAP_F[4] = {0.5, 1, 2, 4};
+inline double capF(const Setting &s) { return CAP_F[std::max(0, std::min(3, s.cap))]; }
+// Lautsprecher (ab 1.12, geschätzt): 8 × 10" in geschlossener Box, je Lautsprecher etwa 32 l (Kammeraufteilung für das Modell ohne Belang).
+// Angepasst an die Herstellerangaben der SVT-810E: −3 dB bei 58 Hz und 5 kHz, −10 dB bei 40 Hz (bezogen auf 150 Hz … 1 kHz);
+// Qms und Vas angenommen, Fs, Qes und Le daraus bestimmt (Le als Anpassgröße: im Modell fehlt die Bündelung, die oben den Pegel auf der Achse hebt).
+// Wirkt als Filter auf die Spannung am Abgriff (Schalldruck bei Spannungsspeisung). Ab 1.21 steckt die gewählte Box zusätzlich als Last im Netz (spkz.hpp),
+// die Spannung am Abgriff enthält also die Wechselwirkung mit der Impedanz; das Filter bleibt die Umrechnung dieser Spannung in Schall.
+inline spkv::Params spkParams() { spkv::Params p; p.re = 6.0; p.le = 0.1e-3; p.r2 = 20; p.fs = 49.8; p.qms = 4; p.qes = 0.896; p.vas = 40; p.vb = 32; p.fc = 7000; p.qc = 0.7; return p; }
+// Boxen als Last (ab 1.21). SVT-810E: acht 32-Ω-Lautsprecher parallel (4 Ω), geschlossen. Elektrisch Re 27,5 Ω und Le 2,72 mH je Lautsprecher
+// (Eminence Legend B810, als Ersatztyp gehandelt; ob er dem Originallautsprecher entspricht, ist nicht belegt), Bewegung und Box wie das Schallfilter oben
+// (Fs, Qms, Qes, Vas, Vb aus der Anpassung an die Herstellerangaben). Eine gemessene Impedanzkurve der Box ist nicht veröffentlicht.
+inline spkz::Box box810() { spkv::Params p = spkParams(); return {27.5 / 8, 2.72e-3 / 8, 0, p.fs, p.qms, p.qes, p.vas, p.vb, 0, 0}; }
+// TL606: Electro-Voice-Bauplan, 1 × 15" EVM-15B (8 Ω) in etwa 85 l netto (3,2 ft³ innen), Bassreflex auf etwa 55 Hz (Forenangaben);
+// Thiele-Small-Werte des EVM-15B (Fs 43 Hz, Re 5,2 Ω, Le 0,5 mH, Qms 13, Qes 0,31, Vas 260 l); Boxverluste QL 7 angenommen (üblicher Wert)
+inline spkz::Box boxTL606() { return {5.2, 0.5e-3, 0, 43, 13, 0.31, 260, 85, 55, 7}; }
+// Elemente der gewählten Box (beim Widerstand die einer SVT-810E: sie hängen dann an einem eigenen Knoten ohne Verbindung, siehe build)
+inline spkz::El cabEl(const Setting &s) { switch (s.cab) { case CAB_2X810: return spkz::elements(box810(), 2); case CAB_TL606: return spkz::elements(boxTL606(), 1);
+  case CAB_2XTL606: return spkz::elements(boxTL606(), 2); default: return spkz::elements(box810(), 1); } }
+// BIAS-Regler (ab 1.21; im Gerät das Trimmpoti P1/P2 auf der Endstufenplatine): Stellung 0,5 = Werkseinstellung (24 mA je 6550), 1 = Schleifer am Ende zu R25
+// (heißester Punkt des Potis, Leerlauf −51,6 V am Schleifer, −31,8 V Gitter–Kathode der 6550), 0 = Schleifer auf halbem Weg zu R24 (−70,6 V am Schleifer,
+// −47,9 V Gitter–Kathode: Endröhren fast gesperrt). Dazwischen linear im Schleiferweg. Netzteil nach Plan: Schleiferstellung des Teilers R24 120 k / P1 50 k /
+// R25 68 k an −180 V. Einfaches Netzteil: Quelle mit der Leerlaufspannung desselben Teilers, auf die geeichte Werkseinstellung (v_bias) bezogen; ihr Innenwiderstand
+// bleibt bias_rth (der Teiler hätte 49 … 57 kΩ; ohne Gitterstrom ohne Wirkung, und so ändert der Regler nur einen Eingang statt Bauteilwerte des Netzes)
+inline double biasX(const Parts &v, const Setting &s) { double k = std::max(0.0, std::min(1.0, s.bias)); if (k == 0.5) return v.bias_x;
+  return k > 0.5 ? v.bias_x * (1 - 2 * (k - 0.5)) : v.bias_x + (0.5 - k) * 2 * (0.5 - v.bias_x); }
+// Leerlaufspannung am Schleifer
+inline double biasDiv(const Parts &v, double x) { return v.v_neg * (v.r25 + v.pbias * x) / (v.r24 + v.pbias + v.r25); }
+inline double biasV(const Parts &v, const Setting &s) { double x = biasX(v, s); return x == v.bias_x ? v.v_bias : v.v_bias * biasDiv(v, x) / biasDiv(v, v.bias_x); }
+// Ruhespannung Gitter–Kathode der 6550 (Seite A, ohne Streuung) je BIAS-Stellung 0, 0,1 … 1, einfaches Netzteil bzw. nach Plan; gerechnet nach 1,5 s bzw. 3 s
+// Einschwingen. Bezug der Aussteuerungsanzeige, wenn der Arbeitspunkt, aus dem er gelesen wurde, zu einer anderen BIAS-Stellung gehört (nur Anzeige)
+static const double VGK_TAB[2][11] = {{-47.88, -46.26, -44.66, -43.10, -41.56, -40.04, -38.36, -36.69, -35.04, -33.40, -31.78}, {-47.62, -46.00, -44.41, -42.88, -41.38, -39.90, -38.27, -36.65, -35.04, -33.44, -31.86}};
+inline double vgkTab(int psu, double bias) { const double *t = VGK_TAB[psu > 0 ? 1 : 0]; double k = std::max(0.0, std::min(1.0, bias)) * 10; int i = std::min(9, (int)k); return t[i] + (k - i) * (t[i + 1] - t[i]); }
 inline Built build(const Parts &v, const Setting &s, const std::vector<std::string> *dbg = nullptr) {   // dbg: zusätzliche Ausgänge (Knotenspannungen, Prüfprogramme)
   Built B; dk::Net &o = B.net; std::vector<dk::Dev> &dev = B.dev; int G = 0;
   auto mark = [&]() { while (B.grp.size() < dev.size()) B.grp.push_back(G); };
@@ -161,7 +206,7 @@ inline Built build(const Parts &v, const Setting &s, const std::vector<std::stri
     o.c(srcn[k], "dg" + S, v.pc8); o.r("dg" + S, "0", v.pr19); tri(K_AU7, "dg" + S, "dp" + S, "dk" + S); o.r("dk" + S, "0", v.pr20); o.r("B365", "dp" + S, v.pr21);
   }
   for (int k = 0; k < 2; k++) { std::string S = sd[k];
-    o.c("dp" + S, "dn" + S, v.pc10); o.r("dn" + S, "fg" + S, v.pr22); o.r("dn" + S, "bw" + S, v.pr23); if (!full) o.src("bw" + S, v.bias_rth, 4); else { o.r("NEG", "bt" + S, v.r24); pot("bt" + S, "bw" + S, "bb" + S, v.pbias, v.bias_x); o.r("bb" + S, "0", v.r25); }
+    o.c("dp" + S, "dn" + S, v.pc10); o.r("dn" + S, "fg" + S, v.pr22); o.r("dn" + S, "bw" + S, v.pr23); if (!full) o.src("bw" + S, v.bias_rth, 4); else { o.r("NEG", "bt" + S, v.r24); pot("bt" + S, "bw" + S, "bb" + S, v.pbias, biasX(v, s)); o.r("bb" + S, "0", v.r25); }
     tri(K_AU7, "fg" + S, "B380", "fk" + S); o.r("fk" + S, "NEG", v.pr26);
     o.r("fk" + S, "g" + S, v.rg / 3); o.r("SCR", "s" + S, v.rscr / 3); o.r("k" + S, "0", v.rk / 3);
     B.pen[k] = (int)o.P.size(); int p0 = o.port("g" + S, "k" + S); o.port("s" + S, "k" + S); o.port("a" + S, "k" + S); dk::Dev d{K_6550, p0, 3, nullptr}; d.sc = 3 * (1 + (k == 0 ? 0.5 : -0.5) * s.mis); dev.push_back(d); }   // drei parallele Röhren je Seite; mis: Seite A +mis/2, Seite B −mis/2 (Streuung innerhalb einer Seite wirkt wie deren Summe)
@@ -175,23 +220,37 @@ inline Built build(const Parts &v, const Setting &s, const std::vector<std::stri
     o.r("aA", "aAw", v.ot_rp / 2); o.r("aB", "aBw", v.ot_rp / 2); o.r("s2w", "s2", v.ot_rs2); o.r("s4w", "s4", v.ot_rs4);
     o.coupled({{"aAw", "B1"}, {"B1", "aBw"}, {"s2w", "0"}, {"s4w", "s2"}}, L);
     o.c("aAw", "aBw", v.ot_cpp); o.r("aAw", "aBw", v.ot_rc);
-    if (s.tap == 1) { o.r("s2", "0", 2.0); o.r("s4", "0", 1e6); } else o.r("s4", "0", 4.0); }   // Last am gewählten Abgriff (ohmsch)
+    // Last am gewählten Abgriff (bis 1.20 nur ohmsch, mit dem Wert des Abgriffs); der freie 4-Ω-Abgriff mit 1 M wie bisher
+    const std::string tp = s.tap == 1 ? "s2" : "s4"; if (s.tap == 1) o.r("s4", "0", 1e6);
+    // Widerstand: die Box-Bauteile hängen an einem eigenen Knoten ohne Verbindung (gleiche Zustände für alle Lasten, Umschalten ohne Neuordnung)
+    if (s.cab == CAB_R) { o.r(tp, "0", loadOhm(s)); o.r("czx", "0", 1.0); spkz::addNet(o, "czx", cabEl(s), "cz"); }
+    else spkz::addNet(o, tp, cabEl(s), "cz"); }
   // --- Netzteil ---
   if (!full) { o.src("B1", v.hv_r, 1); o.src("B380", v.sc_r, 2); }
   else { o.src("hvr", v.hv_rw, 1); o.src("scrr", v.sc_rw, 2);
     o.r("B1", "B470", v.r54); o.c("B470", "0", v.c1718); o.r("B470", "0", v.r5657); o.r("B470", "B345", v.r58); o.c("B345", "0", v.c20p); o.r("B470", "B343", v.r55); o.c("B343", "0", v.c19p); }
-  o.c("B1", "0", v.c_b1); o.r("B1", "0", v.r_bleed);
+  o.c("B1", "0", v.c_b1 * capF(s)); o.r("B1", "0", v.r_bleed);
   o.c("B380", "0", v.c_b2); o.r("B380", "B365", v.r59); o.c("B365", "0", v.c_b3);
   o.r("B380", "SCR", 1.0);   // D26 (immer leitend) als 1 Ω
-  o.out(s.tap == 1 ? "s2" : "s4"); o.out("B1"); o.out("SCR"); o.out("PO"); o.out("gA"); o.out("gB");
+  o.out(s.tap == 1 ? "s2" : "s4"); o.out("B1"); o.out("SCR"); o.out("PO"); o.out("gA"); o.out("gB"); o.out("cze"); o.out("kA"); o.out("kB");
   if (dbg) for (auto &n : *dbg) o.out(n);
   return B; }
 
 struct Core {
   double fs = 48000; Parts v; Setting cur; dk::Net net; dk::Runner run; Built bl; const std::vector<std::string> *dbg = nullptr; double ph = 0;   // ph: Netzphase (Netzteil nach Plan)
   dk::Compiler comp;   // ab 2026-11-08: Reglerbewegung nur als Korrektur der Inversen (dk.hpp)
-  void apply(const Setting &s) { cur = s; bl = build(v, s, dbg); net = std::move(bl.net); { std::vector<dk::Dev> old = std::move(run.dev); run.dev = bl.dev; dk::Runner::keepMem(run.dev, old); } run.devGrp = bl.grp; run.fn = devFn; run.set(comp.compile(net, fs)); }
-  void init(double fs_, const Parts &pv, const Setting &s) { fs = fs_; v = pv; run = dk::Runner(); run.dampFull = true; run.reuseStep = true; run.reuseRho = 0.1; apply(s);   // ab 1.2: gemeinsamer Solve gleich gedämpft (harter Anschlag: kaum noch Notfälle, kürzere Spitzen je Block); ab 1.4: Zerlegung der großen Gruppe innerhalb eines Abtastwerts weiterverwenden
+  void apply(const Setting &s) { cur = s; bl = build(v, s, dbg); net = std::move(bl.net); { std::vector<dk::Dev> old = std::move(run.dev); run.dev = bl.dev; dk::Runner::keepMem(run.dev, old); } run.devGrp = bl.grp; run.fn = devFn;
+    const dk::Vec gc0 = run.s.gc, vb0 = run.vb; const std::vector<dk::Mat> gl0 = run.s.gl; run.set(comp.compile(net, fs)); keepStates(gc0, gl0, vb0); }
+  // ab 1.21: ändert ein Umbau Kondensator- oder Wicklungswerte (Wechsel der Box), bliebe der Verlaufsstrom h stehen und die gespeicherte Spannung bzw. der Strom
+  // würde im Verhältnis alt/neu umskaliert (Knall, bei Cmep 1 F → 412 µF Faktor 2427). Korrektur h += (g_alt − g_neu) · vb_alt hält Strom und Spannung des
+  // letzten Schritts. Ohne geänderte Werte ändert sich nichts (andere Umbauten bitgleich wie bisher).
+  void keepStates(const dk::Vec &gc0, const std::vector<dk::Mat> &gl0, const dk::Vec &vb0) {
+    if (gc0.size() != run.s.gc.size() || gl0.size() != run.s.gl.size() || (int)vb0.size() != run.s.nh || (int)run.h.size() != run.s.nh) return;
+    for (int k = 0; k < run.s.ncap; k++) if (gc0[k] != run.s.gc[k]) run.h[k] += (gc0[k] - run.s.gc[k]) * vb0[k];
+    for (size_t gi = 0; gi < run.s.gl.size(); gi++) { const dk::Mat &G = run.s.gl[gi], &G0 = gl0[gi]; if (G.r != G0.r || G.c != G0.c || G.d == G0.d) continue; const int o = run.s.glOff[gi];
+      for (int i = 0; i < G.r; i++) { double a = 0; for (int j = 0; j < G.c; j++) a += (G0(i, j) - G(i, j)) * vb0[o + j]; run.h[o + i] += a; } } }
+  void init(double fs_, const Parts &pv, const Setting &s) { fs = fs_; v = pv; run = dk::Runner(); run.dampFull = true; run.reuseStep = true; run.reuseRho = 0.1; run.stepLim = 100; env = 0; envK = std::exp(-1 / (0.05 * fs)); apply(s);   // ab 1.2: gemeinsamer Solve gleich gedämpft (harter Anschlag: kaum noch Notfälle, kürzere Spitzen je Block); ab 1.4: Zerlegung der großen Gruppe innerhalb eines Abtastwerts weiterverwenden;
+    // ab 1.21: Schrittgrenze 100 V statt 30 V; Abbruchgrenze nach Pegel (siehe step)
     // Startwerte aus den Spannungen des Plans, damit das Netzteil nicht lange einschwingen muss
     std::map<std::string, double> g = {{"B1", 660}, {"hv", 661}, {"B380", 346}, {"B365", 330}, {"SCR", 345}, {"Bd", 340}, {"A1", 235}, {"K1", 1.5}, {"A2", 240}, {"K2", 1.6}, {"Kt2", 0.8},
       {"A3", 240}, {"K3", 2.3}, {"Kt3", 1.4}, {"mc", 2.3}, {"K4", 100}, {"Kt4", 98}, {"G4", 98}, {"pa", 200}, {"pk", 1.7}, {"F", 0.3}, {"pb", 250}, {"kb", 95}, {"kt", 94}, {"gb", 94},
@@ -210,25 +269,26 @@ struct Core {
     for (size_t k = 0; k < net.P.size(); k++) run.vp[k] = V[net.P[k].a] - V[net.P[k].b];
     run.vp1 = run.vp; }
   void step(double x, double *y) { if (cur.pre) { double u[7] = {x, 0, 0, 0, 0, 0, v.bqpre}; run.step(u, y); return; }
-    double u[7] = {x, v.hv_v, v.sc_v, v.v_neg, v.v_bias, v.v_bias, v.b_pre};
+    const double vb = biasV(v, cur); double u[7] = {x, v.hv_v, v.sc_v, v.v_neg, vb, vb, v.b_pre};
     if (cur.psu > 0) { ph += (cur.psu == 2 ? 60.0 : 50.0) / fs; if (ph >= 1) ph -= 1; double a = std::fabs(std::sin(2 * PI * ph)); u[1] = v.hv_pk * a; u[2] = v.sc_pk * a; u[3] = -v.neg_pk * a; }
-    run.step(u, y); }
+    run.tol = env > ENV_LOUD ? 1e-4 : 1e-5; run.step(u, y); env = std::max(std::fabs(y[O_SPK]), env * envK); }
+  // Abbruchgrenze nach Pegel (ab 1.21): bis 1.20 immer 1e-5 V. Liegen am Abgriff in den letzten 50 ms über ENV_LOUD Volt Spitze (Endstufe in der Sättigung;
+  // 300 W an 4 Ω sind 49 V Spitze), gilt 1e-4 V. Die Grenze gilt für alle Tore, auch die der Vorstufe, deren Restfehler bis zum Abgriff um über 70 dB verstärkt wird:
+  // bei 5 V Schwelle lag das Rechenrauschen bei GAIN/MASTER 10 nur 37 dB unter dem Grundton (unabhängige Prüfung), ab 40 V etwa 66 dB darunter.
+  // Leise und in Ruhe bleibt 1e-5 V (mit 1e-4 V stünde dort ein Rechenrauschen von etwa 15 mV Spitze-Spitze am Abgriff).
+  static constexpr double ENV_LOUD = 40.0; double env = 0, envK = 0.9995;
   void settle(double seconds, const std::atomic<bool> *cancel = nullptr) { std::vector<double> yv(net.O.size() + 1); double *y = yv.data(); long n = (long)(seconds * fs); for (long i = 0; i < n; i++) { if (cancel && (i & 2047) == 0 && cancel->load()) return; step(0, y); } }
   std::complex<double> response(double f) { std::vector<std::vector<double>> J; std::vector<std::pair<int,int>> dp;
     for (auto &d : run.dev) { std::vector<double> b((size_t)d.np * d.np); for (int a = 0; a < d.np; a++) for (int c = 0; c < d.np; c++) b[a * d.np + c] = run.Jd[(size_t)(d.p0 + a) * 16 + c]; J.push_back(b); dp.push_back({d.p0, d.np}); }
     std::complex<double> h = dk::acResponse(net, J, dp, f, 0, net.idx.at(cur.pre ? "PO" : cur.tap == 1 ? "s2" : "s4"), 0);
     if (cur.pre) h *= preGain * std::sqrt(loadOhm(cur) / 4);   // Abgriff nach der Vorstufe: auf die Klemme des gewählten Abgriffs bezogen (gleiche Leistung)
-    if (spkAc) h *= spkF.response(f); return h; }
-  double preGain = 1; bool spkAc = false; spkv::Filter spkF;   // Anzeige: Verstärkung des Abgriffs nach der Vorstufe, Lautsprecher als Filter
+    if (spkAc) h *= cabVented(cur) ? spkZ.response(f) : spkF.response(f); return h; }
+  // Schallfilter: SVT-810E und Widerstand spkF, TL606 spkZ (ab 1.21)
+  double preGain = 1; bool spkAc = false; spkv::Filter spkF; spkz::Spl spkZ;   // Anzeige: Verstärkung des Abgriffs nach der Vorstufe, Lautsprecher als Filter
 };
 // Abgriff nach der Vorstufe (ab 1.12): Spannung am Kathodenfolger V2A (PO) mal PRE_GAIN, so dass sie in Grundstellung bei 1 kHz im Kleinsignal so laut ist
 // wie die 4-Ω-Klemme (einfaches Netzteil). Gemessen mit svtpre.
 constexpr double PRE_GAIN = 164.66;   // 321,24 V/V an 4 Ω gegen 1,9509 V/V am Kathodenfolger (Grundstellung, Eingang 0 dB, einfaches Netzteil)
-// Lautsprecher (ab 1.12, geschätzt): 8 × 10" in geschlossener Box (zwei dicht getrennte Kammern, je vier Lautsprecher), je Lautsprecher etwa 32 l.
-// Angepasst an die üblichen Herstellerangaben einer solchen Box: −3 dB bei 58 Hz und 5 kHz, −10 dB bei 40 Hz (bezogen auf 150 Hz … 1 kHz);
-// Qms und Vas angenommen, Fs, Qes und Le daraus bestimmt (Le als Anpassgröße: im Modell fehlt die Bündelung, die oben den Pegel auf der Achse hebt).
-// Wirkt als Filter auf die Spannung am Abgriff (die Endstufe hat starke Gegenkopplung, also kleinen Innenwiderstand); die Last im Netz bleibt ohmsch.
-inline spkv::Params spkParams() { spkv::Params p; p.re = 6.0; p.le = 0.1e-3; p.r2 = 20; p.fs = 49.8; p.qms = 4; p.qes = 0.896; p.vas = 40; p.vb = 32; p.fc = 7000; p.qc = 0.7; return p; }
 // Verstärker mit Überabtastung, Reglerglättung, Schaltern und Anzeigen. Ausgabe: Spannung am gewählten Abgriff, 1,0 = vfs() Volt
 // (4 Ω: 60 V Spitze = 0 dBFS, 300 W an 4 Ω sind 49 V Spitze; 2 Ω: 42,4 V, gleiche Leistung)
 struct Amp {
@@ -239,6 +299,12 @@ struct Amp {
   // Abgriff nach der Vorstufe (ab 1.12): cp rechnet nur die Vorstufe (Endstufen-Eingang als Last); umgeschaltet wird in 20 ms überblendet, dabei laufen
   // beide, danach nur noch eines. Das jeweils andere startet beim Zurückschalten aus seinem Ruhezustand (c0, cp0). Lautsprecher (ab 1.12): Filter am Ausgang.
   bool pre = false, spk = false; double preMix = 0, spkMix = 0; Core cp, cp0; spkv::Filter spkF;
+  // ab 1.21: Schallfilter der TL606 (Bassreflex); spkF für die SVT-810E und den Widerstand
+  spkz::Spl spkZ;
+  // ab 1.21: mittlere Leistung an der Last (Summe Spannung × Strom je Abtastwert), mittlere Kathodenspannung und Anodenverlustleistung der 6550 je Seite seit der letzten Abfrage
+  double powS = 0, kaS = 0, kbS = 0, paS = 0, pbS = 0; long powN = 0, kN = 0;
+  // ab 1.21: Wechsel der Last (cabPh 0 ruhig, 1 ausblenden, 2 stumm, 3 einblenden), Re der gewählten Box (zwischengespeichert)
+  int cabPh = 0; long cabHold = 0; double cabG = 1; int reCab = -1; double reVal = 1;
   bool fullOn() const { return preMix < 1; } bool preOn() const { return preMix > 0; }
   Core &act() { return preMix >= 1 ? cp : c; } const Core &act() const { return preMix >= 1 ? cp : c; }
   static Setting withPre(Setting s, bool p) { s.pre = p; return s; }
@@ -246,13 +312,18 @@ struct Amp {
   double vfs() const { return 60 * std::sqrt(loadOhm(act().cur) / 4); }
   static int monPort(const Core &a, int i) { return i < 4 ? a.bl.mon[i == 3 ? 4 : i] : a.bl.pen[i - 4]; }
   // Gittervorspannungen im Ruhezustand je Netz (ganzer Verstärker F, Vorstufe P: andere Tore), Bezug der Aussteuerungsanzeige
-  void readF() { for (int i = 0; i < 6; i++) vgkF[i] = c.run.vp[monPort(c, i)]; } void readP() { for (int i = 0; i < 6; i++) vgkP[i] = cp.run.vp[monPort(cp, i)]; }
+  // ab 1.21: fB = BIAS-Stellung, zu der der Arbeitspunkt gehört, aus dem vgkF gelesen wurde; der Bezug der 6550 wird um die Ruhespannung (VGK_TAB) auf die
+  // aktuelle Stellung verschoben (nach Neubeginn aus einem Ruhezustand mit anderem BIAS, nach dem Rückfall, beim Drehen)
+  double fB = 0.5;
+  double vgkRef(int i) const { const double *g = vgk0(); return g[i] + (i >= 4 && preMix < 1 ? vgkTab(c.cur.psu, c.cur.bias) - vgkTab(c.cur.psu, fB) : 0); }
+  void readF() { readF(c.cur.bias); }
+  void readF(double stateBias) { for (int i = 0; i < 6; i++) vgkF[i] = c.run.vp[monPort(c, i)]; fB = stateBias; } void readP() { for (int i = 0; i < 6; i++) vgkP[i] = cp.run.vp[monPort(cp, i)]; }
   void readBias() { if (fullOn()) readF(); if (preOn()) readP(); } const double *vgk0() const { return preMix >= 1 ? vgkP : vgkF; }
   void init(double fs, int os_, const Parts &pv, const Setting &s, const std::atomic<bool> *cancel = nullptr) { fsB = fs; os = std::max(1, os_); v = pv; tgt = s;
     c.init(fsB * os, v, withPre(s, false)); c.settle(1.5, cancel); c0 = c;
     // Speisung der Vorstufe für den Abgriff: Ruhewert des ganzen Netzes (einfach: 345 V ideal; nach Plan: B343 eingeschwungen)
     // und Startwerte aller Kondensatoren der Vorstufe aus dem eingeschwungenen ganzen Netz (Koppelkondensatoren mit bis zu 0,7 s Zeitkonstante: sonst Gleichspannung am Abgriff)
-    { std::vector<double> u = {0, v.hv_v, v.sc_v, v.v_neg, v.v_bias, v.v_bias, v.b_pre};
+    { const double vb = biasV(v, s); std::vector<double> u = {0, v.hv_v, v.sc_v, v.v_neg, vb, vb, v.b_pre};
       if (s.psu > 0) { double a = std::fabs(std::sin(2 * PI * c.ph)); u[1] = v.hv_pk * a; u[2] = v.sc_pk * a; u[3] = -v.neg_pk * a; }
       dk::Vec V = dk::nodeVoltages(c.net, c.fs, c.run.h, u, c.run.ip); v.bqpre = s.psu > 0 ? V[c.net.idx.at("B343")] : v.b_pre;
       // Zeitkonstanten bis 0,7 s (C12 mit MIDDLE, C26): erst bei 4 kHz 6 s einschwingen (billig), dann mit diesen Werten bei voller Rate weiter
@@ -260,7 +331,7 @@ struct Amp {
       std::vector<double> ut = {0, 0, 0, 0, 0, 0, v.bqpre}; dk::Vec Vt = dk::nodeVoltages(t.net, t.fs, t.run.h, ut, t.run.ip);
       cp.init(fsB * os, v, withPre(s, true)); cp.seed(t.net, Vt); }
     cp.settle(0.3, cancel); cp0 = cp;
-    spkF.design(spkParams(), fsB * os); c.preGain = cp.preGain = PRE_GAIN; c.spkF = cp.spkF = spkF;
+    spkF.design(spkParams(), fsB * os); spkZ.design(spkz::elements(boxTL606(), 1), fsB * os); c.preGain = cp.preGain = PRE_GAIN; c.spkF = cp.spkF = spkF; c.spkZ = cp.spkZ = spkZ;
     preMix = pre ? 1 : 0; spkMix = spk ? 1 : 0; readF(); readP(); pwr = power ? 1 : 0;
     L = 0; if (os > 1) { L = 32 * os - 1; h.assign(L, 0); double fc = 0.229 * 2 / os, sum = 0;
       for (int k = 0; k < L; k++) { double m = k - (L - 1) / 2.0, wd = 0.42 - 0.5 * std::cos(2 * PI * k / (L - 1)) + 0.08 * std::cos(4 * PI * k / (L - 1));
@@ -270,30 +341,51 @@ struct Amp {
       xb.assign(64, 0); yb.assign(2 * L, 0); xi = yi = 0; }
     ready = true; }
   int latency() const { return os > 1 ? 31 : 0; }
-  static bool sameAll(const Setting &a, const Setting &b) { return sameSw(a, b) && a.gain == b.gain && a.bass == b.bass && a.mid == b.mid && a.treb == b.treb && a.master == b.master && a.mis == b.mis; }   // ohne psu/bal/pre (Aufbau, cfg; Abgriff über Amp::pre)
-  static bool sameSw(const Setting &a, const Setting &b) { return a.freq == b.freq && a.ulo == b.ulo && a.uhi == b.uhi && a.jack == b.jack && a.tap == b.tap && a.taper == b.taper; }
+  static bool sameAll(const Setting &a, const Setting &b) { return sameSw(a, b) && a.gain == b.gain && a.bass == b.bass && a.mid == b.mid && a.treb == b.treb && a.master == b.master && a.mis == b.mis && a.bias == b.bias; }   // ohne psu/bal/cap/pre (Aufbau, cfg; Abgriff über Amp::pre)
+  static bool sameSw(const Setting &a, const Setting &b) { return a.freq == b.freq && a.ulo == b.ulo && a.uhi == b.uhi && a.jack == b.jack && a.tap == b.tap && a.taper == b.taper && a.cab == b.cab; }
   // Schalter sofort (Netz neu, Zustände bleiben), Regler gleiten (15 ms)
-  // Netzteil und BAL OUT ändern den Aufbau samt Arbeitspunkt: nur über init (neu eingeschwungen), hier bleiben sie wie im Kern
-  void setTarget(const Setting &s0) { Setting s = s0; const Setting &cc = act().cur; s.psu = cc.psu; s.bal = cc.bal; tgt = s; if (!sameSw(s, cc)) { Setting n = cc; n.freq = s.freq; n.ulo = s.ulo; n.uhi = s.uhi; n.jack = s.jack; n.tap = s.tap; n.taper = s.taper; applyAct(n); readBias(); } }
-  void snap() { preMix = pre ? 1 : 0; spkMix = spk ? 1 : 0; applyAct(tgt); readBias(); pwr = power ? 1 : 0; cnt = 0; }
+  // Netzteil, BAL OUT und Ladeelko ändern den Aufbau samt Arbeitspunkt: nur über init (neu eingeschwungen), hier bleiben sie wie im Kern
+  // ab 1.21 ohne neues Lesen der Gittervorspannungen: Schalter ändern den Ruhearbeitspunkt nicht, und unter Signal las es Momentanwerte (Anzeige bis über 20000 %).
+  // Die Last (cab) wechselt nicht hier, sondern ausgeblendet in run1 (siehe cabPh).
+  void setTarget(const Setting &s0) { Setting s = s0; const Setting &cc = act().cur; s.psu = cc.psu; s.bal = cc.bal; s.cap = cc.cap; tgt = s; Setting n = cc; n.freq = s.freq; n.ulo = s.ulo; n.uhi = s.uhi; n.jack = s.jack; n.tap = s.tap; n.taper = s.taper;
+    if (!sameSw(n, cc)) applyAct(n); }
+  void snap() { preMix = pre ? 1 : 0; spkMix = spk ? 1 : 0; const double b0 = act().cur.bias; applyAct(tgt); if (fullOn()) readF(b0); if (preOn()) readP(); pwr = power ? 1 : 0; cnt = 0; cabPh = 0; cabG = 1; }
   void resettle(double secs, const std::atomic<bool> *cancel = nullptr) { snap(); if (fullOn()) { c.settle(secs, cancel); c0 = c; } if (preOn()) { cp.settle(secs, cancel); cp0 = cp; } readBias(); }   // Hintergrund (Plugin): auf den aktuellen Stellungen einschwingen (Neubeginn ohne Einschwing-Knacks)
   void tick() { if (++cnt < 64) return; cnt = 0; double a = 1 - std::exp(-64 / (0.015 * fsB)); Setting n = act().cur; bool moved = false;
     for (int i = 0; i < 5; i++) { double &x = sfield(n, i), d = sfield(tgt, i) - x; if (d == 0) continue; moved = true; if (std::fabs(d) > 1e-4) x += d * a; else x = sfield(tgt, i); }
     { double d = tgt.mis - n.mis; if (d != 0) { moved = true; if (std::fabs(d) > 1e-5) n.mis += d * (1 - std::exp(-64 / (0.3 * fsB))); else n.mis = tgt.mis; } }   // Streuung gleitet 0,3 s (Gleichstrom im Übertrager ändert sich langsam, kein Plopp)
+    // BIAS gleitet 0,1 s (Bezug der Aussteuerungsanzeige: vgkRef)
+    { double d = tgt.bias - n.bias; if (d != 0) { moved = true; if (std::fabs(d) > 1e-5) n.bias += d * (1 - std::exp(-64 / (0.1 * fsB))); else n.bias = tgt.bias; } }
     if (moved) applyAct(n); }
   double run1(double x) { double y[O_NO]; const double st = 1.0 / (0.02 * c.fs);
     // Abgriff umschalten: das hinzukommende Netz aus seinem Ruhezustand mit den aktuellen Stellungen
-    if (pre && preMix == 0) { cp = cp0; cp.apply(withPre(c.cur, true)); readP(); } else if (!pre && preMix == 1) { c = c0; c.apply(withPre(cp.cur, false)); readF(); }
+    if (pre && preMix == 0) { cp = cp0; cp.apply(withPre(c.cur, true)); readP(); } else if (!pre && preMix == 1) { c = c0; c.apply(withPre(cp.cur, false)); readF(c0.cur.bias); }
+    // Wechsel der Last (ab 1.21): 5 ms ausblenden, umschalten, 60 ms stumm weiterrechnen (der Laststrom springt beim Wechsel Widerstand ↔ Box wie beim Einstecken
+    // unter Last; bis zu 6-fache Vollaussteuerung für etwa 50 ms), 10 ms einblenden
+    if (cabPh == 0 && tgt.cab != act().cur.cab) cabPh = 1;
+    if (cabPh == 1) { cabG -= 1 / (0.005 * c.fs); if (cabG <= 0) { cabG = 0; Setting n = act().cur; n.cab = tgt.cab; applyAct(n); cabPh = 2; cabHold = (long)(0.06 * c.fs); } }
+    else if (cabPh == 2) { if (--cabHold <= 0) cabPh = 3; }
+    else if (cabPh == 3) { cabG += 1 / (0.01 * c.fs); if (cabG >= 1) { cabG = 1; cabPh = 0; } }
     double tR = pre ? 1 : 0; if (preMix < tR) preMix = std::min(tR, preMix + st); else if (preMix > tR) preMix = std::max(tR, preMix - st);
     double tS = spk ? 1 : 0; if (spkMix < tS) spkMix = std::min(tS, spkMix + st); else if (spkMix > tS) spkMix = std::max(tS, spkMix - st);
     double tP = power ? 1 : 0; if (pwr < tP) pwr = std::min(tP, pwr + st); else if (pwr > tP) pwr = std::max(tP, pwr - st);
     const double sc = std::sqrt(loadOhm(act().cur) / 4); double ef = 0, ep = 0;
-    if (fullOn()) { c.step(x, y); ef = y[O_SPK]; }
+    double pw = 0, ka = 0, kb = 0;
+    // Leistung an der Last: Spannung × Strom (Widerstand: v / R; Box: Strom durch Re); beim Abgriff nach der Vorstufe die angeglichene Spannung an der Nennimpedanz
+    if (fullOn()) { c.step(x, y); ef = y[O_SPK];
+      if (c.cur.cab != reCab) { reCab = c.cur.cab; reVal = cabEl(c.cur).re; }
+      pw = ef * (c.cur.cab == CAB_R ? ef / loadOhm(c.cur) : (ef - y[O_CZ]) / reVal); ka = y[O_KA]; kb = y[O_KB]; }
     if (preOn()) { cp.step(x, y); ep = y[O_SPK] * PRE_GAIN * sc; }   // auf die Klemme des gewählten Abgriffs bezogen
-    const Core &a = act(); const double *vg = vgk0(); for (int i = 0; i < 6; i++) { if (preMix >= 1 && i >= 3) continue; double d = std::fabs(a.run.vp[monPort(a, i)] - vg[i]); if (d > peak[i]) peak[i] = d; }
+    if (preMix >= 1) pw = ep * ep / loadOhm(cp.cur);
+    powS += pw; powN++;
+    // Anodenverlust je Seite: Tor Anode–Kathode (drittes Tor der 6550) Spannung × Strom, für drei Röhren
+    if (preMix < 1) { const int a0 = c.bl.pen[0] + 2, b0 = c.bl.pen[1] + 2; kaS += ka; kbS += kb; paS += c.run.vp[a0] * c.run.ip[a0]; pbS += c.run.vp[b0] * c.run.ip[b0]; kN++; }
+    const Core &a = act(); for (int i = 0; i < 6; i++) { if (preMix >= 1 && i >= 3) continue; double d = std::fabs(a.run.vp[monPort(a, i)] - vgkRef(i)); if (d > peak[i]) peak[i] = d; }
     double el = ef + preMix * (ep - ef); if (std::fabs(preMix >= 1 ? ep : ef) > outPk) outPk = std::fabs(preMix >= 1 ? ep : ef);
-    double ac = spkF.step(el);   // läuft immer mit: Zuschalten ohne Einschwingen
-    return (el + spkMix * (ac - el)) * pwr / vfs(); }
+    // ab 1.21 auch das Filter der TL606 (Boxwechsel ohne Einschwingen)
+    double ac = spkF.step(el), az = spkZ.step(el);   // läuft immer mit: Zuschalten ohne Einschwingen
+    if (cabVented(act().cur)) ac = az;
+    return (el + spkMix * (ac - el)) * pwr * cabG / vfs(); }
   void process(float *buf, int n) { if (!ready) { for (int i = 0; i < n; i++) buf[i] = 0; return; }
     for (int i = 0; i < n; i++) { double x = std::isfinite(buf[i]) ? std::max(-20.0, std::min(20.0, buf[i] * vin)) : 0, y; tick();   // Eingang auf ±20 V begrenzt
       if (os == 1) y = run1(x);
@@ -302,12 +394,17 @@ struct Amp {
           double z = run1(os * u); yi = yi == 0 ? L - 1 : yi - 1; yb[yi] = yb[yi + L] = z;
           if (ph == os - 2) for (int k = 0; k < L; k++) y += h[k] * yb[yi + k]; } }
       if (!(std::fabs(y) < 10)) { y = 0;   // entgleist (NaN oder über 10-fache Vollaussteuerung, physikalisch unmöglich): eingeschwungenen Zustand zurückholen, höchstens einmal je 0,1 s
-        if (bad <= 0) { Setting s = act().cur; if (fullOn()) { c = c0; c.apply(withPre(s, false)); } if (preOn()) { cp = cp0; cp.apply(withPre(s, true)); } readBias();
-          std::fill(xb.begin(), xb.end(), 0.0); std::fill(yb.begin(), yb.end(), 0.0); spkF.reset(); bad = (int)(0.1 * fsB); } }
+        if (bad <= 0) { Setting s = act().cur; if (fullOn()) { c = c0; c.apply(withPre(s, false)); readF(c0.cur.bias); } if (preOn()) { cp = cp0; cp.apply(withPre(s, true)); readP(); }
+          std::fill(xb.begin(), xb.end(), 0.0); std::fill(yb.begin(), yb.end(), 0.0); spkF.reset(); spkZ.reset(); bad = (int)(0.1 * fsB); } }
       if (bad > 0) bad--;
       buf[i] = (float)y; } }
   // Aussteuerung je Stufe seit der letzten Abfrage: Gitterhub bezogen auf die Gittervorspannung (1 = Gitter erreicht 0 V); beim Abgriff nach der Vorstufe ab 3 nicht gerechnet (0)
-  void takePeaks(double *out) { for (int i = 0; i < 6; i++) { out[i] = peak[i] / std::max(0.1, std::fabs(vgk0()[i])); peak[i] = 0; } }
+  void takePeaks(double *out) { for (int i = 0; i < 6; i++) { out[i] = peak[i] / std::max(0.1, std::fabs(vgkRef(i))); peak[i] = 0; } }
   double takeOut() { double p = outPk; outPk = 0; return p; }   // Spitzenspannung am Abgriff (V); beim Abgriff nach der Vorstufe die angeglichene Spannung (PO mal PRE_GAIN)
+  // ab 1.21: mittlere Leistung an der Last seit der letzten Abfrage (W); beim Abgriff nach der Vorstufe die angeglichene Spannung an der Nennimpedanz
+  double takePow() { double p = powN > 0 ? powS / powN : 0; powS = 0; powN = 0; return p; }
+  // ab 1.21: je 6550 seit der letzten Abfrage out[0], out[1] mittlerer Kathodenstrom (mA, Seite A/B; in Ruhe der Ruhestrom), out[2], out[3] mittlere Anodenverlustleistung (W);
+  // alles 0, solange nur die Vorstufe gerechnet wird
+  void takeBias(double *out) { double n = kN > 0 ? (double)kN : 1; out[0] = kaS / n / v.rk * 1000; out[1] = kbS / n / v.rk * 1000; out[2] = paS / n / 3; out[3] = pbS / n / 3; kaS = kbS = paS = pbS = 0; kN = 0; }
 };
 } // namespace svt

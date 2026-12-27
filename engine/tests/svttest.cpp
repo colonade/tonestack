@@ -1,5 +1,6 @@
 // Prüfstand Ampeg SVT-CL (svt_core.hpp) gegen Plan und Herstellerdaten (Owner's Guide 1997 / Owner's Manual 2018):
-// Ruhespannungen der Pläne, Signalpegel der Kästchen im Vorverstärker, Klangregelung, ULTRA LO/HI, Frequenzgang, Leistung und Klirr, Stabilität.
+// Ruhespannungen der Pläne, Signalpegel der Kästchen im Vorverstärker, Klangregelung, ULTRA LO/HI, Frequenzgang, Leistung und Klirr, Stabilität;
+// ab 1.21 Last (Boxen), BIAS, Ladeelko, Leistungsanzeige, Übertragersättigung.
 // Rückgabe ≠ 0 bei einer Abweichung (bekannte Abweichungen werden gemeldet, zählen aber nicht).
 #include "svt_core.hpp"
 #include <cstdio>
@@ -80,6 +81,39 @@ int main() {
       auto hm = [&](int hn) { double re = 0, im = 0; for (long i = 0; i < n1; i++) { double ph = 2 * PI * 100 * hn * i / FS; re += o[i] * std::cos(ph); im += o[i] * std::sin(ph); } return std::sqrt(re * re + im * im); };
       h2[k] = 20 * std::log10(hm(2) / hm(1)); printf("  %-58s %+8.2f dB\n", k ? "8 %: 2. Oberwelle (50 mV, 100 Hz)" : "0 %: 2. Oberwelle (50 mV, 100 Hz)", h2[k]); }
     chk("  2. Oberwelle mit 8 % stärker als ohne", h2[1] - h2[0] > 3 ? 1 : 0, 1, 0, ""); }
+  printf("Last, BIAS, Ladeelko, Leistungsanzeige, Übertragersättigung (ab 1.21)\n");
+  { auto zmax = [](int cab, double f0, double f1, double &fm) { Setting s; s.cab = cab; spkz::El e = cabEl(s); double zm = 0; for (double f = f0; f < f1; f *= 1.002) { double z = std::abs(spkz::impedance(e, f)); if (z > zm) { zm = z; fm = f; } } return zm; };
+    auto zmin = [](int cab, double f0, double f1, double &fm) { Setting s; s.cab = cab; spkz::El e = cabEl(s); double zm = 1e9; for (double f = f0; f < f1; f *= 1.002) { double z = std::abs(spkz::impedance(e, f)); if (z < zm) { zm = z; fm = f; } } return zm; };
+    double f; chk("  SVT-810E: Impedanzspitze (geschätzt)", zmax(CAB_810, 40, 200, f), 18.8, 0.3, "Ω"); chk("  SVT-810E: bei", f, 74.7, 1, "Hz");
+    chk("  TL606: Minimum bei der Abstimmung (geschätzt)", zmin(CAB_TL606, 30, 80, f), 6.18, 0.1, "Ω"); chk("  TL606: bei", f, 53.4, 1, "Hz");
+    chk("  2 × TL606: halbe Impedanz bei 100 Hz", std::abs(spkz::impedance(cabEl([] { Setting s; s.cab = CAB_2XTL606; return s; }()), 100)) / std::abs(spkz::impedance(cabEl([] { Setting s; s.cab = CAB_TL606; return s; }()), 100)), 0.5, 1e-9, "");
+    // Spannung am Abgriff mit Box gegen Widerstand (Kleinsignal, 4-Ω-Abgriff): folgt dem Impedanzverlauf (endlicher Innenwiderstand der Endstufe)
+    Setting r; Setting b = r; b.cab = CAB_810; Setting t = r; t.cab = CAB_TL606; Core cr = mk(r), cb = mk(b), ct = mk(t);
+    double d75 = db(cb.response(74.7)) - db(cr.response(74.7)), d1k = db(cb.response(1000)) - db(cr.response(1000)), t100 = db(ct.response(100)) - db(cr.response(100));
+    printf("  %-58s %+8.2f dB\n", "SVT-810E gegen 4 Ω bei 74,7 Hz (Impedanzspitze)", d75); printf("  %-58s %+8.2f dB\n", "SVT-810E gegen 4 Ω bei 1 kHz", d1k); printf("  %-58s %+8.2f dB\n", "TL606 am 4-Ω-Abgriff gegen 4 Ω bei 100 Hz", t100);
+    chk("  Box hebt an der Impedanzspitze an (810E, 74,7 Hz)", d75 > 0.3 ? 1 : 0, 1, 0, "");
+    // Innenwiderstand am 4-Ω-Abgriff daraus (Beträge, Phase vernachlässigt): Zi = R (k − 1) / (1 − k R / |Z|), k = Spannungsverhältnis Box / Widerstand
+    { const double k = std::pow(10, d75 / 20); printf("  %-58s %8.2f Ω\n", "Innenwiderstand am 4-Ω-Abgriff bei 74,7 Hz (daraus)", 4 * (k - 1) / (1 - k * 4 / std::abs(spkz::impedance(cabEl(b), 74.7)))); }
+    // BIAS (einfaches Netzteil): Kathodenstrom je 6550 in Ruhe
+    for (double k : {0.0, 0.5, 1.0}) { Setting s; s.bias = k; Core c = mk(s); double y[O_NO + 2], ia = 0; for (int i = 0; i < 4800; i++) { c.step(0, y); ia += (y[O_KA] + y[O_KB]) / 2 / 4800; }
+      char tb[80]; std::snprintf(tb, sizeof tb, "  BIAS %.1f: Ruhestrom je 6550", k * 10); chk(tb, ia / Parts().rk * 1000, k == 0 ? 0.1 : k == 0.5 ? 24 : 101, k == 0.5 ? 1 : k == 0 ? 0.5 : 5, "mA"); }
+    // Leistungsanzeige: mit Widerstand gleich mittlerem v²/R, mit Box gleich V_eff² · Re(1/Z) (lineare Last, Sinus mit wenig Klirr)
+    for (int cab : {CAB_R, CAB_810, CAB_TL606}) { Setting s; s.cab = cab; s.gain = 1; s.master = 1; Amp a; a.vin = 1; a.init(FS, 1, Parts(), s); const double f0 = 200; long n = (long)(0.5 * FS); float buf[256]; double sq = 0; long m = 0;
+      for (long i = 0; i < 2 * n; i += 256) { for (int j = 0; j < 256; j++) buf[j] = (float)(0.004 * std::sin(2 * PI * f0 * (i + j) / FS)); a.process(buf, 256); if (i < n) { if (i + 256 >= n) a.takePow(); continue; } for (int j = 0; j < 256; j++) { double v = buf[j] * a.vfs(); sq += v * v; m++; } }
+      double pm = a.takePow(), ref = sq / m * (cab == CAB_R ? 1 / loadOhm(s) : (1.0 / spkz::impedance(cabEl(s), f0)).real());
+      char tb[96]; std::snprintf(tb, sizeof tb, "  Leistungsanzeige %s (200 Hz, %.0f W) / erwartet − 1", cab == CAB_R ? "4 Ω" : cab == CAB_810 ? "SVT-810E" : "TL606", pm); chk(tb, 100 * (pm / ref - 1), 0, cab == CAB_R ? 0.01 : 2, "%"); }
+    // Wechsel der Last unter Signal (0,3 V, 50 Hz, GAIN/MASTER 7): Spitze in 150 ms nach dem Umschalten höchstens 10 % über dem Höheren der beiden eingeschwungenen Pegel
+    { Setting s; s.gain = 0.7; s.master = 0.7; Amp a; a.vin = 1; a.init(FS, 1, Parts(), s); const int B = (int)(FS / 100); std::vector<float> bf(B); long t = 0;
+      auto blk = [&]() { double pk = 0; for (int j = 0; j < B; j++) bf[j] = (float)(0.3 * std::sin(2 * PI * 50 * (t + j) / FS)); t += B; a.process(bf.data(), B); for (int j = 0; j < B; j++) pk = std::max(pk, (double)std::fabs(bf[j])); return pk; };
+      for (int i = 0; i < 50; i++) blk(); double ss = 0; for (int i = 0; i < 10; i++) ss = std::max(ss, blk()); double worst = 0;
+      for (int cab : {CAB_810, CAB_TL606, CAB_2XTL606, CAB_2X810, CAB_R, CAB_TL606}) { s.cab = cab; a.setTarget(s); double mx = 0, st = 0; for (int i = 0; i < 15; i++) mx = std::max(mx, blk()); for (int i = 0; i < 20; i++) blk(); for (int i = 0; i < 10; i++) st = std::max(st, blk()); worst = std::max(worst, mx / std::max(st, ss)); ss = st; }
+      chk("  Lastwechsel unter Signal: Spitze / eingeschwungen (höchstens)", worst, 1.0, 0.1, ""); }
+    // Ladeelko (Netzteil nach Plan, 50 Hz): Welligkeit der Hochspannung in Ruhe
+    double rip[2]; for (int k = 0; k < 2; k++) { Setting s; s.psu = 1; s.cap = k ? 3 : 0; Core c = mk(s); double y[O_NO + 2], mn = 1e9, mx = -1e9; for (int i = 0; i < (int)(0.1 * FS); i++) { c.step(0, y); mn = std::min(mn, y[O_B1]); mx = std::max(mx, y[O_B1]); } rip[k] = mx - mn; }
+    printf("  %-58s %8.2f / %.2f V\n", "Welligkeit Hochspannung in Ruhe, 25 µF / 200 µF", rip[0], rip[1]); chk("  Welligkeit 25 µF / 200 µF (etwa 8, wie 1/C)", rip[0] / rip[1], 8, 1.5, "");
+    // Übertragersättigung: Klirr bei voller Leistung tief gegenüber 200 Hz
+    { Setting s; s.gain = 1; s.master = 1; double w2, t2, w3, t3; bool fin; Core c2 = mk(s), c3 = mk(s); sine(c2, 0.0071, 200, w2, t2, fin); sine(c3, 0.0071, 30, w3, t3, fin);
+      printf("  %-58s %8.0f / %.0f W\n", "Leistung 200 Hz / 30 Hz (7,1 mV eff)", w2, w3); chk("  Klirr 200 Hz bei dieser Leistung", t2, 1.0, 0.7, "%"); chk("  Klirr 30 Hz (Kern sättigt, 4,5 V·s geschätzt)", t3, 8.5, 3, "%"); } }
   printf("Stabilität (harte Übersteuerung, 48 und 96 kHz)\n");
   for (int var = 0; var < 3; var++) for (double fs : {48000.0, 96000.0}) { if (var && fs > 50000) continue; double sv = FS; FS = fs; Setting s; s.gain = 1; s.master = 1; s.bass = 1; s.uhi = true; s.psu = var; s.bal = var > 0; s.mis = var ? 0.1 : 0; Core c = mk(s); double w, thd; bool fin; sine(c, 1.0, 82.4, w, thd, fin); FS = sv;
     char b[80]; std::snprintf(b, sizeof b, "1 V bei 82 Hz, %.0f kHz%s: endlich, Leistung", fs / 1000, var == 1 ? ", Netzteil 50 Hz + T1 + 10 %" : var == 2 ? ", Netzteil 60 Hz + T1 + 10 %" : ""); chk(b, fin ? w : NAN, 450, 450, "W"); }

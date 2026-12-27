@@ -1,6 +1,6 @@
 // GUI-Test (AmpFett SVT-CL): Plugin laden, Fenster in ein Elternfenster einbetten (Xvfb), Audio rechnen, Mausereignisse senden, Bild speichern.
 //   svtguitest AmpFett_SVTCL.clap bild.png
-// Prüft: Netzteil- und BAL-OUT-Schalter, TUBE MISMATCH (ab 1.5), Buchsen −15 dB / 0 dB, GAIN ziehen, FREQUENCY bis 3 kHz, ULTRA HI/LO, STANDBY und POWER verborgen (ab 1.3 nicht mehr auf der Frontplatte), Ausgang 2 Ω, POT TAPER, Mausrad auf MASTER (Überabtastung ab 1.1 entfernt).
+// Prüft: Netzteil- und BAL-OUT-Schalter, TUBE MISMATCH (ab 1.5), LOAD, FILTER CAP und BIAS (ab 1.21), Buchsen −15 dB / 0 dB, GAIN ziehen, FREQUENCY bis 3 kHz, ULTRA HI/LO, STANDBY und POWER verborgen (ab 1.3 nicht mehr auf der Frontplatte), Ausgang 2 Ω, POT TAPER, Mausrad auf MASTER (Überabtastung ab 1.1 entfernt).
 #include "clap-1.2.2/include/clap/clap.h"
 #include <X11/Xlib.h>
 #include <cairo/cairo.h>
@@ -72,6 +72,15 @@ int main(int argc, char **argv) {
   { double m = 0; for (int i = 0; i < 20; i++) { audio(4); m = std::max(m, outPk); } printf("Ausgang hörbar nach Mismatch: %d (erwartet 1)\n", m > 1e-3 && std::isfinite(m) ? 1 : 0); }
   send(ButtonPress, ux(905), uy(72), 4); tick(); printf("Tube mismatch Mausrad: %g\n", pv(18));
   send(MotionNotify, ux(905), uy(72), 0); tick(); tick();
+  // zweite Reihe (ab 1.21): LOAD (Drehwahlschalter, Klick auf Beschriftung wählt, Klick auf den Knopf schaltet weiter, Mausrad), FILTER CAP, BIAS
+  click(ux(73), uy(204)); printf("Last: %g (erwartet 1 = SVT-810E)\n", pv(22)); click(ux(95), uy(230)); printf("Last weiter: %g (erwartet 2 = 2 x 810E)\n", pv(22));
+  send(ButtonPress, ux(95), uy(230), 4); tick(); printf("Last Mausrad: %g (erwartet 1)\n", pv(22));
+  { double m = 0; for (int i = 0; i < 20; i++) { audio(4); m = std::max(m, outPk); } printf("Ausgang hörbar mit Box: %d (erwartet 1)\n", m > 1e-3 && std::isfinite(m) ? 1 : 0); }
+  send(ButtonPress, ux(420), uy(212), 1); for (int i = 1; i <= 10; i++) { send(MotionNotify, ux(420), uy(212) - i * 6, 0); tick(); } send(ButtonRelease, ux(420), uy(152), 1); tick(); printf("Bias gezogen: %g (erwartet > 5)\n", pv(23));
+  click(ux(282), uy(198)); printf("Ladeelko: %g (erwartet 2 = 100 uF)\n", pv(24));
+  // neuer Kern im Hilfsfaden (Ladeelko)
+  for (int i = 0; i < 300; i++) { tick(); usleep(10000); }
+  { double m = 0; for (int i = 0; i < 40; i++) { audio(4); m = std::max(m, outPk); } printf("Ausgang hörbar nach Ladeelko: %d (erwartet 1)\n", m > 1e-3 && std::isfinite(m) ? 1 : 0); }
   send(ButtonPress, kx(1290), kx(138), 4); tick(); send(ButtonPress, kx(1290), kx(138), 4); tick(); printf("Master: %g (erwartet 5.4)\n", pv(5));
   // Wertanzeige über allen Bedienelementen (1.0 stürzte beim Zeigen auf eine Buchse ab: falscher Zweig, Zugriff außerhalb der Schalterliste)
   { const int pts[][2] = {{100, 150}, {196, 150}, {470, 140}, {560, 140}, {1340, 140}, {1380, 200}, {330, 138}, {990, 138}};
