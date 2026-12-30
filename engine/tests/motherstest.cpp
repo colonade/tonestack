@@ -1,6 +1,7 @@
 // Prüfprogramm für das Plugin Mothers Drummer (wie ein Host, ohne Oberfläche): Takt des Hosts (Sechzehntel auf den Abtastwert, unabhängig von der
 // Blockgröße, Schritt folgt der Liedposition), RUN/STOP als Parameterereignis mitten im Block, Zustand speichern und laden.
 //   motherstest Mothers_Drummer.clap        Rückgabe 1 bei Abweichung
+//   motherstest Mothers_Drummer.clap render datei.f32   2 s Ablauf als f32 (mono) für den Vergleich mit dem WebAssembly-Kern
 #include "clap-1.2.2/include/clap/clap.h"
 #include "mothers_params.hpp"
 #include <dlfcn.h>
@@ -51,6 +52,11 @@ int main(int argc, char **argv) {
   void *lib = dlopen(argv[1], RTLD_NOW); if (!lib) { std::printf("%s\n", dlerror()); return 2; } auto *entry = (const clap_plugin_entry_t*)dlsym(lib, "clap_entry"); entry->init(argv[1]);
   auto *fac = (const clap_plugin_factory_t*)entry->get_factory(CLAP_PLUGIN_FACTORY_ID); clap_host_t host = {CLAP_VERSION_INIT, nullptr, "test", "", "", "1", host_ext, host_nop, host_nop, host_nop};
   const long SIX = 6000;   // Sechzehntel bei 120 BPM und 48 kHz
+  // Ablauf für den Vergleich mit dem WebAssembly-Kern (engine/tests/motherswasm.js): motherstest PLUGIN render datei.f32
+  if (argc >= 4 && !std::strcmp(argv[2], "render")) { Inst a; a.open(fac, &host); a.set(P_LVL2, 5); a.set(P_FM, 3); a.set(P_SYNC, 1); a.set(P_VCO2, 6.3); a.set(P_RES, 6); a.set(P_VCFEG, 3); a.set(P_TEMPO, 6); a.set(P_LVLN, 2); a.set(P_VCFMOD, 1);
+    for (int i = 0; i < 8; i++) { a.set(P_PITCH1 + i, ((i * 5) % 8 - 3.5) * 0.4); a.set(P_VEL1 + i, 1 + (i * 3) % 5); } a.set(P_PATCH0 + dfam::I_VCA_DECAY, dfam::O_VELOCITY + 1); a.set(P_RUN, 1); a.set(P_QUAL, 1, 48000);
+    std::vector<float> y; a.render(y, 96000, false, 120, 0, [](int) { return 128; }); a.close(); FILE *f = std::fopen(argv[3], "wb"); if (!f) return 2; std::fwrite(y.data(), sizeof(float), y.size(), f); std::fclose(f);
+    entry->deinit(); dlclose(lib); std::printf("%zu Abtastwerte nach %s\n", y.size(), argv[3]); return 0; }
   // 1. Takt des Hosts: 16 Einsätze in 2 s, jeder 12 Abtastwerte (Laufzeit) nach dem Sechzehntel; gleich bei jeder Blockgröße
   std::vector<float> ref;
   { Inst a; a.open(fac, &host); drums(a); a.set(P_CLOCK, 1); a.set(P_RUN, 1); a.render(ref, 96000, true, 120, 0, [](int) { return 64; }); a.close();

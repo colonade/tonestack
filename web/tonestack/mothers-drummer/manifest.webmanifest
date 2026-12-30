@@ -1,0 +1,29 @@
+{
+  "name": "Mothers Drummer",
+  "short_name": "Mothers Drummer",
+  "description": "Mothers Drummer: analoger Percussion-Synthesizer nach dem Vorbild des Moog DFAM zum Spielen im Browser; Bereiche nach dem Handbuch, Klangprägendes geschätzt.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#EEF1EC",
+  "theme_color": "#EEF1EC",
+  "icons": [
+    {
+      "src": "../assets/icons/mothers-drummer-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "../assets/icons/mothers-drummer-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "../assets/icons/mothers-drummer-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

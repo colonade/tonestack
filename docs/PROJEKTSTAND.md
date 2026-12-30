@@ -37,7 +37,7 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
-## Mothers Drummer 0.1 (Nachbau des Moog DFAM): Unterlagen, Messplan, Kern, CLAP-Plugin für Linux (2026-12-30, Zweig dfam-0.1)
+## Mothers Drummer 1.0 (Nachbau des Moog DFAM): Unterlagen, Messplan, Kern, Plugin in allen Formaten, Web-Seite (2026-12-30, Web 2026-12-30-1)
 - Anlass: Recherche zum Moog DFAM (halbmodularer analoger Percussion-Synthesizer, 2018) und der Wunsch, ihn nachzubauen; Name vom Nutzer:
   „Mothers Drummer“. Erster Klangerzeuger im Projekt. Befund der Recherche: kein Schaltplan auffindbar; belegt sind Signalfluss, Regelbereiche
   und Buchsenpegel aus dem Handbuch, bauteilgenau nur der vom Hersteller veröffentlichte Plan der Werkstatt-01 (Übertragbarkeit unbelegt). Keine
@@ -53,8 +53,23 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   Lauf ohne Neubeginn), Laufzeit 12 Abtastwerte, Takt von außen (hostStep).
 - Plugin engine/clap/mothersplugin.cpp, Oberfläche mothersgui.hpp (ganz gezeichnet, eigene Anordnung, Kabel im Patchfeld mit der Maus),
   Parameter engine/src/mothers_params.hpp (58). Zusätze gegenüber der Vorlage: RUN/STOP als Parameter, CLOCK „Host“ (Schritt = Sechzehntel der
-  Liedposition modulo 8), EXT AUDIO vom Audioeingang, OUTPUT, QUALITY. Gebaut von engine/build.sh als build/Mothers_Drummer.clap; noch nicht in
-  scripts/plugins.txt, also kein VST3, kein Mac/Windows, kein Paket, kein Release; kein WebAssembly, keine Webseite.
+  Liedposition modulo 8), EXT AUDIO vom Audioeingang, OUTPUT, QUALITY.
+- Veröffentlichung wie die übrigen (Wunsch des Nutzers): scripts/plugins.txt, versions.sh (MOTHERS, Release-Name …_mothers-<V>), VST3 über
+  clap-wrapper (engine/vst3/mothers_entry.cpp), Mac (package.sh, make_pkg.sh, welcome.html, LIESMICH, Prüfbild mac/test/run.sh), Windows über
+  dieselbe Liste, README reaper-clap/README-MothersDrummer.txt, Arbeitsablauf (Listen, auval/aucheck MDRM). Als Audio Unit vorerst vom Typ Effekt
+  (aufx) wie alle anderen, damit Prüfung und Paket gleich bleiben – in Logic also auf eine Audiospur setzen. Hier geprüft: Gesamtbau mit VST3 und
+  allen WASM-Kernen (die übrigen 18 eingebetteten Kerne bleiben bytegleich), check-linux-plugins.sh (19 Prüfungen, Steinberg-Validator 537 Tests
+  ohne Fehlschlag), linux-tests.sh, pack-plugins.sh. Hier nicht prüfbar: Mac, Windows, Debian-Paket (pack-deb.sh scheitert in der Arbeitsumgebung
+  an einer umgeleiteten libcairo, unabhängig von dieser Änderung) – das zeigt erst der Lauf auf GitHub.
+- Web: web/tonestack/mothers-drummer/ (index.html mit gezeichneter Platte auf einer Zeichenfläche, Bedienung wie im Plugin, vier eigene
+  Beispiele; mothers-worklet.js rechnet im Audio-Thread; Kern engine/wasm/mothers_wasm.cpp, Bereiche und Bedeutungstexte kommen aus dem Kern),
+  Karte auf der Übersicht und der Plugin-Seite, sw.js, Symbole. Ohne Datei-Player und ohne Rechen-Thread (Klangerzeuger). Schmale Bildschirme:
+  die Platte lässt sich seitlich schieben, keine eigene Handy-Ansicht. Geprüft: engine/tests/motherswasm.js (WebAssembly gegen Plugin gleich,
+  verlangt < −80 dB), Playwright 1280/390 px (Regler, Mausrad, Doppelklick, Kabel, RUN mit Ton, Beispiel, Speichern), keine Konsolenfehler.
+- Seiten sofort, Downloads erst mit dem Release (Wunsch des Nutzers, ab 2026-12-30): scripts/pack-web.sh und pages.yml veröffentlichen bei
+  fehlendem Release der neuen Versionen die aktuellen Seiten mit den Downloads des letzten Releases; plugins/index.html und der Abschnitt „Für
+  die DAW“ der Übersicht kommen dann aus dem Commit jenes Releases, sw.js bekommt eine eigene Kennung. Nach dem Release baut Pages erneut.
+  Probe gegen das echte Release: Karte und Seite des Mothers Drummer da, Download-Abschnitte und 67 Dateien vom alten Stand.
 - Prüfungen: dfamtest 112 ohne Abweichung (auch mit ASan/UBSan), motherstest 31 (Takt des Hosts bitgleich bei jeder Blockgröße, auch 137,3 BPM
   bei 44,1 kHz; RUN/STOP-Buchse; QUALITY im Lauf; Zustand), mothersguitest bestanden, paramtext (58 Parameter), rtcheck, clapstress ohne Befund.
   Rechenlast 3,8 % (2-fach) / 7,3 % (4-fach) eines Kerns hier.
@@ -70,7 +85,7 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - Offen im Kern: siehe „Stand des Kerns“ in SCHALTPLAN.md (u. a. Takt auf dem Abtastraster, Hochpass als Platzhalter, höhere VELOCITY verlängert
   laut Handbuch das Decay leicht – noch nicht nachgebildet).
 - Entscheidungen des Nutzers stehen aus: Gerät zum Messen (kaufen/leihen), Frontplatte (bisher eigene Zeichnung), ob die Zusätze so bleiben,
-  Aufnahme in Release und Paket (VST3, Mac, Windows), Web-Fassung.
+  Audio Unit als Instrument (aumu) statt Effekt, eigene Handy-Ansicht der Web-Seite.
 
 ## AmpFett SVT-CL 1.21: Boxen als Last, BIAS, Ladeelko, Leistungsmittel, Übertragersättigung, Rechenlast (2026-12-27, DEB 1.20269-1, Web 2026-12-27-1)
 - Anlass: Forenbeitrag zur Web-Simulation (Aussetzer bei gesättigter Endstufe; 4 Ω und 2 Ω klingen gleich; keine Wechselwirkung mit der Impedanz der 8×10;

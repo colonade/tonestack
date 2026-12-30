@@ -131,6 +131,7 @@ Kontrolle im Terminal (sollte mit „AU VALIDATION SUCCEEDED“ enden):
     auval -v aufx AFS3 Tnst      (AmpFett SVT-3PRO)
     auval -v aufx FEMC Tnst      (FakeEi MFC42)
     auval -v aufx ETLS Tnst      (Etlusch)
+    auval -v aufx MDRM Tnst      (Mothers Drummer)
 
 
 4. Über Waves StudioRack (VST3)
@@ -237,9 +238,9 @@ Wenn Logic überlastet meldet oder es knackt:
 
 Logic beenden, dann im Terminal:
 
-    sudo rm -rf /Library/Audio/Plug-Ins/Components/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A,AmpFett_SVT3PRO,FakeEi_MFC42,Etlusch}.component
-    sudo rm -rf /Library/Audio/Plug-Ins/VST3/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A,AmpFett_SVT3PRO,FakeEi_MFC42,Etlusch}.vst3
-    for p in laney yamaha b15nf gk800rb g100 b100iii svtcl wieneq ampfett76 loldano kaiserin blech140 wisent viereck cultec svt3pro fakeei etlusch; do for k in component vst3; do sudo pkgutil --forget de.tonestack.$p.$k; done; done
+    sudo rm -rf /Library/Audio/Plug-Ins/Components/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A,AmpFett_SVT3PRO,FakeEi_MFC42,Etlusch,Mothers_Drummer}.component
+    sudo rm -rf /Library/Audio/Plug-Ins/VST3/{Laney_AOR50,Lametta_B100II,AmpFett_B15NF,GK_800RB,Lametta_G100,Lametta_B100III,AmpFett_SVTCL,Wien_EQ,AmpFett_76,Loldano_SLO100,Kaiserin_Reverb,Blech_140,Wisent_Echoreck,Viereck_34,Cultec_EQ1A,AmpFett_SVT3PRO,FakeEi_MFC42,Etlusch,Mothers_Drummer}.vst3
+    for p in laney yamaha b15nf gk800rb g100 b100iii svtcl wieneq ampfett76 loldano kaiserin blech140 wisent viereck cultec svt3pro fakeei etlusch mothers; do for k in component vst3; do sudo pkgutil --forget de.tonestack.$p.$k; done; done
 
 Falls vorhanden, auch den Ordner ~/Library/Audio/Plug-Ins/tonestack-alte-Fassungen
 löschen. Danach ist nichts mehr davon auf dem Mac.

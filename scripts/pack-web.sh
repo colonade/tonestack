@@ -13,6 +13,36 @@ set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"; cd "$R"; eval "$(bash scripts/versions.sh)"
 REPO="${REPO:-colonade/tonestack}"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 cp -r web/tonestack "$T/"; rm -rf "$T/tonestack/download"; mkdir -p "$T/tonestack/download"
+# Ab 2026-12-30 (Wunsch des Nutzers): die Web-Simulatoren erscheinen sofort, Downloads und ihre Versionsnummern erst mit dem neuen Release.
+# Fehlt das Release zu den Versionen der Quellen noch (es wird gerade gebaut), kommen die Downloads aus dem letzten vorhandenen Release, und
+# die beiden Stellen mit Download-Links zeigen den Stand, zu dem dieses Release gebaut wurde: plugins/index.html ganz und in index.html der
+# Abschnitt „Für die DAW“ (bis vor <footer>). Alle übrigen Seiten sind die aktuellen. sw.js bekommt dabei eine eigene Versionskennung, damit
+# die endgültige Seite nach dem Release den Zwischenstand im Offline-Speicher ersetzt.
+if [ "${LOCAL:-0}" != 1 ] && ! gh api "repos/$REPO/releases/tags/$TAG" >/dev/null 2>&1; then
+  RTAG="$(gh api "repos/$REPO/releases/latest" --jq .tag_name)"; RSHA="$(gh api "repos/$REPO/releases/latest" --jq .target_commitish)"
+  [[ "$RSHA" =~ ^[0-9a-f]{40}$ ]] || { echo "FEHLER: Release $TAG fehlt, und das letzte Release ($RTAG) nennt keinen Commit ($RSHA)" >&2; exit 1; }
+  echo "Release $TAG fehlt noch: Downloads und Download-Abschnitte aus $RTAG (Commit ${RSHA:0:7})"
+  gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/web/tonestack/plugins/index.html?ref=$RSHA" > "$T/alt-plugins.html"
+  gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/web/tonestack/index.html?ref=$RSHA" > "$T/alt-index.html"
+  python3 - "$T" "${RSHA:0:7}" <<'PY'
+import re, sys
+T, sha = sys.argv[1], sys.argv[2]
+def cut(s, what):
+    a, b = s.find('<h2>Für die DAW</h2>'), s.find('<footer')
+    if a < 0 or b < a: sys.exit('FEHLER: Abschnitt „Für die DAW“ in ' + what + ' nicht gefunden')
+    return a, b
+new = open(T + '/tonestack/index.html', encoding='utf-8').read(); old = open(T + '/alt-index.html', encoding='utf-8').read()
+na, nb = cut(new, 'index.html'); oa, ob = cut(old, 'index.html des letzten Releases')
+open(T + '/tonestack/index.html', 'w', encoding='utf-8').write(new[:na] + old[oa:ob] + new[nb:])
+alt = open(T + '/alt-plugins.html', encoding='utf-8').read()
+if 'download/' not in alt: sys.exit('FEHLER: plugins/index.html des letzten Releases ohne Download-Links')
+open(T + '/tonestack/plugins/index.html', 'w', encoding='utf-8').write(alt)
+p = T + '/tonestack/sw.js'; s = open(p, encoding='utf-8').read(); s2, n = re.subn(r'(const VERSION = "[^"]*)(")', r'\g<1>+' + sha + r'\2', s, count=1)
+if n != 1: sys.exit('FEHLER: VERSION in sw.js nicht gefunden')
+open(p, 'w', encoding='utf-8').write(s2); print('Zwischenstand: Download-Abschnitte vom letzten Release, sw.js mit eigener Kennung')
+PY
+  rm -f "$T/alt-plugins.html" "$T/alt-index.html"; TAG="$RTAG"
+fi
 # ab 2026-11-27 auch die Archive tonestack-plugins-<DEBVER>-linux-<arch>.tar.gz und, wenn das Release sie hat, die apt-Paketquelle (scripts/apt-repo.sh)
 if [ "${LOCAL:-0}" = 1 ]; then cp dist/*.zip dist/*.pkg dist/*.exe dist/*.deb dist/tonestack-plugins-*-linux-*.tar.gz dist/*.orig.tar.* dist/*.debian.tar.* dist/*.diff.gz dist/*.dsc "$T/tonestack/download/"
 else   # über die REST-Schnittstelle (gh api), nur .zip, .pkg, .exe, .deb

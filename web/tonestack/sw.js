@@ -1,5 +1,5 @@
 // Offline-Zwischenspeicher. Nach Änderungen an den Seiten VERSION erhöhen.
-const VERSION = "2026-12-27-1";
+const VERSION = "2026-12-30-1";
 // Eigener Speichername je Version und Installationsort (ab 2026-11-15-8): beim Aktualisieren werden nur die eigenen alten Speicher gelöscht,
 // nicht die anderer Web-Apps auf derselben Domain (bis 2026-11-15-7 wurden alle Speicher der Domain außer dem aktuellen gelöscht).
 const CACHE = "tonestack-" + VERSION + "@" + self.registration.scope;
@@ -134,6 +134,12 @@ const FILES = [
   "etlusch/etlusch-render.js",
   "assets/icons/etlusch-192.png",
   "assets/icons/etlusch-512.png",
+  "mothers-drummer/",
+  "mothers-drummer/index.html",
+  "mothers-drummer/manifest.webmanifest",
+  "mothers-drummer/mothers-worklet.js",
+  "assets/icons/mothers-drummer-192.png",
+  "assets/icons/mothers-drummer-512.png",
   "ampfett-76/",
   "ampfett-76/index.html",
   "ampfett-76/manifest.webmanifest",

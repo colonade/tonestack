@@ -80,6 +80,7 @@ struct Gui {
   int cableFrom = -1, pickIn = -1; double mx = 0, my = 0; int flash = 0; unsigned lastTrig = 0;   // cableFrom: Buchse (0 … NJ−1), von der ein Kabel gezogen wird
   template <class... A> static void sapp(char *b, size_t cap, int &n, const char *f, A... a) { if (n < 0 || (size_t)n >= cap - 1) return; int k = std::snprintf(b + n, cap - n, f, a...); if (k > 0) n = (int)std::min((size_t)(n + k), cap - 1); }
   double scale() const { return (double)W / FW; }
+  void loadImg() {}   // kein Bild: die Platte ist gezeichnet (Aufruf aus mac/test/render.mm)
 #ifdef TS_OWNVIEW
   bool attach(void *parentView, int w, int h) { W = w; H = h; win = tsmac::create(parentView, w, h, this); return win != nullptr; }
   void show() { tsmac::show(win); }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prüfbilder der Mac-Oberflächen (Laney, Lametta B100-II, AmpFett B-15NF, GK 800RB, Lametta G100, Lametta B100-III, AmpFett SVT-CL, Wien EQ, AmpFett 76, Loldano, Kaiserin Reverb, Blech 140, Wisent Echoreck, Viereck 34, Cultec EQ-1A, AmpFett SVT-3PRO, FakeEi MFC42, Etlusch) nach mac/test/out/*.png
+# Prüfbilder der Mac-Oberflächen (Laney, Lametta B100-II, AmpFett B-15NF, GK 800RB, Lametta G100, Lametta B100-III, AmpFett SVT-CL, Wien EQ, AmpFett 76, Loldano, Kaiserin Reverb, Blech 140, Wisent Echoreck, Viereck 34, Cultec EQ-1A, AmpFett SVT-3PRO, FakeEi MFC42, Etlusch, Mothers Drummer) nach mac/test/out/*.png
 set -euo pipefail
 cd "$(dirname "$0")/../.."; E=engine; O=mac/test/out; mkdir -p "$O"
 FL=(-std=c++17 -O3 -arch arm64 -arch x86_64 -fobjc-arc -I$E/clap -I$E/src -I$E/gen -I$E/third_party -framework Foundation -framework CoreGraphics -framework CoreText -framework ImageIO -framework Cocoa)
@@ -21,6 +21,7 @@ clang++ "${FL[@]}" -DTS_GUI_HDR='"cultecgui.hpp"' -DTS_NS=ctgui -DTS_FW=FW mac/t
 clang++ "${FL[@]}" -DTS_GUI_HDR='"svt3gui.hpp"' -DTS_NS=s3gui -DTS_FW=FW mac/test/render.mm $E/clap/macview.mm -o /tmp/render_svt3
 clang++ "${FL[@]}" -DTS_GUI_HDR='"fakeeigui.hpp"' -DTS_NS=fegui -DTS_FW=FW mac/test/render.mm $E/clap/macview.mm -o /tmp/render_fakeei
 clang++ "${FL[@]}" -DTS_GUI_HDR='"etluschgui.hpp"' -DTS_NS=etgui -DTS_FW=FW -DTS_NO_CURVES mac/test/render.mm $E/clap/macview.mm -o /tmp/render_etlusch
+clang++ "${FL[@]}" -DTS_GUI_HDR='"mothersgui.hpp"' -DTS_NS=mdgui -DTS_FW=FW -DTS_NO_CURVES mac/test/render.mm $E/clap/macview.mm -o /tmp/render_mothers
 /tmp/render_laney "$O/laney.png" 0=0 1=0 2=2 3=2 4=2 9=1 10=1 11=1 12=1 13=1 14=0 15=0 16=1 17=100 18=1 20=3 21=3 22=3 23=0 24=1 25=0 28=4 29=5
 /tmp/render_yamaha "$O/b100ii.png" 0=0 5=0 6=2 7=-1 8=0 9=1 10=0 11=1 12=100 13=1 14=0
 /tmp/render_b15nf "$O/b15nf.png" 0=1 1=7 2=3.5 3=6 4=5 5=5 6=5 7=0 8=1 9=1 10=100 11=1 12=0
@@ -39,6 +40,7 @@ clang++ "${FL[@]}" -DTS_GUI_HDR='"etluschgui.hpp"' -DTS_NS=etgui -DTS_FW=FW -DTS
 /tmp/render_svt3 "$O/svt3pro.png" 0=7 1=6 2=3 3=1 4=6.5 5=4 6=6 7=1 8=0 9=1 10=0 11=1 12=7 13=6 14=5 15=4 16=3 17=5 18=6 19=7 20=6 21=5 22=0 23=100 24=0 25=0 26=0 27=0
 /tmp/render_fakeei "$O/fakeei.png" 0=100 1=90 2=110 3=40 4=2 5=0 6=80 7=70 8=127 9=1 10=2 11=1 12=0 13=1 14=2 15=1 16=1 17=0 18=100 19=70 20=64 21=20 22=50 23=64 24=50 25=0 26=1 27=128 28=3 29=0 30=1 31=50 32=80 33=1 34=80 35=8 36=10 37=6 38=4 39=6 40=2 41=16 42=0
 /tmp/render_etlusch "$O/etlusch.png" 0=8 1=3 2=6 3=5 4=0 5=82 6=6.2 7=470 8=3 9=0 10=4 11=-2 12=1
+/tmp/render_mothers "$O/mothers.png" 2=1 4=0 9=0 15=0 20=1 23=1 24=-2 25=1 26=0 27=3 28=-1 29=2 30=0 31=4 32=5 33=3 34=4 35=2 36=5 37=1 38=4 39=3 40=0 41=0 42=0 43=0 44=0 45=0 46=0 47=0 48=6 49=9 50=0 51=0 52=0 53=0 54=0 55=0 56=0 57=0
 # Zeichenzeit unter Rosetta (x86_64-Teil derselben Programme), Bilder nur zum Vergleich
 if arch -x86_64 /usr/bin/true 2>/dev/null; then
   arch -x86_64 /tmp/render_laney /tmp/rosetta_laney.png 0=0 1=0 2=2 3=2 4=2 9=1 10=1 11=1 12=1 13=1 14=0 15=0 16=1 17=100 18=1 20=3 21=3 22=3 23=0 24=1 25=0 28=4 29=5 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
@@ -59,4 +61,5 @@ if arch -x86_64 /usr/bin/true 2>/dev/null; then
   arch -x86_64 /tmp/render_svt3 /tmp/rosetta_svt3.png 0=7 1=6 2=3 3=1 4=6.5 5=4 6=6 7=1 8=0 9=1 10=0 11=1 12=7 13=6 14=5 15=4 16=3 17=5 18=6 19=7 20=6 21=5 22=0 23=100 24=0 25=0 26=0 27=0 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
   arch -x86_64 /tmp/render_fakeei /tmp/rosetta_fakeei.png 0=100 1=90 2=110 3=40 4=2 5=0 6=80 7=70 8=127 9=1 10=2 11=1 12=0 13=1 14=2 15=1 16=1 17=0 18=100 19=70 20=64 21=20 22=50 23=64 24=50 25=0 26=1 27=128 28=3 29=0 30=1 31=50 32=80 33=1 34=80 35=8 36=10 37=6 38=4 39=6 40=2 41=16 42=0 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
   arch -x86_64 /tmp/render_etlusch /tmp/rosetta_etlusch.png 0=8 1=3 2=6 3=5 4=0 5=82 6=6.2 7=470 8=3 9=0 10=4 11=-2 12=1 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
+  arch -x86_64 /tmp/render_mothers /tmp/rosetta_mothers.png 2=1 4=0 9=0 15=0 20=1 23=1 24=-2 25=1 26=0 27=3 28=-1 29=2 30=0 31=4 32=5 33=3 34=4 35=2 36=5 37=1 38=4 39=3 40=0 41=0 42=0 43=0 44=0 45=0 46=0 47=0 48=6 49=9 50=0 51=0 52=0 53=0 54=0 55=0 56=0 57=0 | grep RESULT | sed 's/kind=draw/kind=draw arch=x86_64/'
 else echo "RESULT kind=draw arch=x86_64 rosetta=missing"; fi

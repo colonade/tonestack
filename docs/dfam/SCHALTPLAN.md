@@ -134,7 +134,8 @@ Die Lage der Buchsen im Raster 3 × 8 steht im Text des Handbuchs nicht; die Obe
 - Plugin „Mothers Drummer“ (engine/clap/mothersplugin.cpp, mothersgui.hpp, engine/src/mothers_params.hpp; CLAP für Linux): 58 Parameter (alle Regler und
   Schalter, 8 × PITCH in Volt, 8 × VELOCITY in Volt, je Eingang des Patchfelds die Quelle), gezeichnete Oberfläche in eigener Anordnung mit Kabeln.
   Zusätze gegenüber der Vorlage: RUN/STOP als Parameter, CLOCK „Host“ (Schritt = Sechzehntel der Liedposition modulo 8, also mit festem Bezug zum
-  Takt), EXT AUDIO vom Audioeingang des Plugins, OUTPUT, QUALITY. Noch nicht: VST3, Mac, Windows, Paket, WebAssembly, Webseite.
+  Takt), EXT AUDIO vom Audioeingang des Plugins, OUTPUT, QUALITY. Veröffentlicht wie die übrigen Plugins (VST3, Mac, Windows, Paket) und als Web-Seite
+  web/tonestack/mothers-drummer/ (Kern engine/wasm/mothers_wasm.cpp).
 - Offen im Kern: Takt und Trigger liegen auf dem inneren Abtastraster (bei TEMPO im Hörbereich fehlt die Korrektur der Sprünge von PITCH und
   Hüllkurven); der Audioeingang wird zur Überabtastung nur gehalten; Selbstschwingen des Tiefpasses liegt bei RESONANCE voll 70 Cent unter der
   eingestellten Grenzfrequenz (Folge der Sättigung im Modell, am Gerät zu messen).

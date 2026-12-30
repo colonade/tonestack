@@ -2,8 +2,9 @@
 # Adresse: https://tonestack.fluxstatus.de/ (eigene Domain, in Settings → Pages eingetragen; DNS: CNAME tonestack → colonade.github.io).
 # Inhalt: web/tonestack/ plus die Downloads des aktuellen Releases (scripts/pack-web.sh mit SITE=…, Prüfsummen des Releases geprüft).
 # Start: nach jedem erfolgreichen Lauf von „Plugins“ auf main (neues Release), bei Pushes auf main mit Änderungen an der Seite, von Hand.
-# Solange Pages nicht eingeschaltet ist (Settings → Pages → Source: GitHub Actions) oder das Release zur aktuellen Version noch fehlt,
-# endet der Lauf ohne Fehler mit einem Hinweis und veröffentlicht nichts.
+# Solange Pages nicht eingeschaltet ist (Settings → Pages → Source: GitHub Actions), endet der Lauf ohne Fehler mit einem Hinweis.
+# Fehlt das Release zur aktuellen Version noch (ab 2026-12-30): die Seiten erscheinen sofort, Downloads und Download-Abschnitte bleiben auf dem
+# Stand des letzten Releases (scripts/pack-web.sh); nach dem Release startet dieser Workflow erneut und zeigt die neuen Versionen.
 name: Pages
 on:
   workflow_run:
@@ -42,7 +43,9 @@ jobs:
           if ! gh api "repos/$REPO/pages" >/dev/null 2>&1; then
             echo "::notice::GitHub Pages ist nicht eingeschaltet (Settings → Pages → Source: GitHub Actions) – nichts veröffentlicht"; echo "go=0" >> "$GITHUB_OUTPUT"
           elif ! gh api "repos/$REPO/releases/tags/$TAG" >/dev/null 2>&1; then
-            echo "::notice::Release $TAG gibt es noch nicht (wird gebaut?) – nichts veröffentlicht; nach dem Release startet dieser Workflow erneut"; echo "go=0" >> "$GITHUB_OUTPUT"
+            if gh api "repos/$REPO/releases/latest" >/dev/null 2>&1; then
+              echo "::notice::Release $TAG gibt es noch nicht (wird gebaut?) – Seiten sofort veröffentlicht, Downloads und ihre Versionsnummern vom letzten Release; nach dem Release startet dieser Workflow erneut"; echo "go=1" >> "$GITHUB_OUTPUT"
+            else echo "::notice::noch kein Release vorhanden – nichts veröffentlicht"; echo "go=0" >> "$GITHUB_OUTPUT"; fi
           else echo "go=1" >> "$GITHUB_OUTPUT"; echo "Release $TAG"; fi
       - name: Seite packen
         if: steps.check.outputs.go == '1'

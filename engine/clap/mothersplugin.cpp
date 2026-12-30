@@ -1,10 +1,10 @@
-// Mothers Drummer: Nachbau eines halbmodularen analogen Percussion-Synthesizers (Vorlage: Moog DFAM) als CLAP-Plugin (Linux; Mac und Windows über
-// dieselbe Oberfläche vorbereitet, dort noch nicht gebaut). Rechenkern engine/src/dfam_core.hpp, Unterlagen docs/dfam/SCHALTPLAN.md.
+// Mothers Drummer: Nachbau eines halbmodularen analogen Percussion-Synthesizers (Vorlage: Moog DFAM) als CLAP-Plugin (Linux, Windows; auf dem Mac über
+// clap-wrapper als VST3/Audio Unit). Rechenkern engine/src/dfam_core.hpp, Unterlagen docs/dfam/SCHALTPLAN.md.
 // Ein Schaltplan der Vorlage liegt nicht vor: Bereiche und Ablauf nach dem Handbuch, alles Klangprägende geschätzt (dfam::Est).
 // Klangerzeuger: Ausgang mono auf beide Kanäle; der Audioeingang speist auf Wunsch EXT AUDIO. Zusätze gegenüber der Vorlage: RUN/STOP als
 // Parameter, CLOCK „Host“ (Schritt folgt der Liedposition in Sechzehnteln), OUTPUT, QUALITY.
 #include "clap-1.2.2/include/clap/clap.h"
-#define TS_VERSION "0.1"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
+#define TS_VERSION "1.0"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
 #include "mothers_params.hpp"
 #include "platform.hpp"
 #include "numtext.hpp"
