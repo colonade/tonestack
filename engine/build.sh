@@ -168,6 +168,7 @@ g++ -O3 -std=c++17 -Isrc tests/cultec_test.cpp -o build/cultec_test
 g++ -O3 -std=c++17 -Isrc tests/svt3test.cpp -o build/svt3test; g++ -O3 -std=c++17 -Isrc tests/svt3pwr.cpp -o build/svt3pwr; g++ -O3 -std=c++17 -Isrc tests/svt3amp.cpp -o build/svt3amp
 g++ -O3 -std=c++17 -Isrc tests/mfc42test.cpp -o build/mfc42test
 g++ -O3 -std=c++17 -Isrc tests/etluschtest.cpp -o build/etluschtest
+g++ -O3 -std=c++17 -Isrc tests/dfamtest.cpp -o build/dfamtest
 g++ -O1 -g -std=c++17 -Ithird_party tests/clapstress.cpp -ldl -lpthread $(pkg-config --cflags --libs x11) -o build/clapstress
 g++ -O1 -g -fsanitize=address -std=c++17 -Isrc -Igen tests/switchtest.cpp -o build/switchtest
 echo "Testwerkzeuge: build/harness, build/hosttest, build/plugtest, build/paramtext, build/fakeeiplugtest, build/rtcheck, build/swprobe, build/swrand, build/defaults, build/guitest, build/yguitest, build/b15guitest, build/gkguitest, build/g100guitest, build/b3guitest, build/svtguitest, build/weqguitest, build/u76guitest, build/b15test, build/b15amp, build/b15pre, build/svtpre, build/slopre, build/gktest, build/g100test, build/b3test, build/svttest, build/weqtest, build/u76test, build/clapstress, build/switchtest, build/kaiguitest, build/blechguitest, build/wisentguitest, build/viereckguitest, build/cultecguitest, build/kaitest, build/blechtest, build/blechcache, build/wisenttest, build/viereck_test, build/cultec_test, build/svt3guitest, build/svt3test, build/svt3pwr, build/svt3amp, build/fakeeiguitest, build/mfc42test, build/etluschguitest, build/etluschtest"

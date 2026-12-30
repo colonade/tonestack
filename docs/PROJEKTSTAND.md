@@ -1,4 +1,4 @@
-# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-27)
+# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-30)
 
 Lies diese Datei zuerst, wenn das Projekt in einem neuen Gespräch weitergeht. Sie fasst alles zusammen, was aus dem bisherigen Verlauf wichtig ist.
 
@@ -36,6 +36,27 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - Gitterstopper: Laney ohne eigene vor V102B/V103B, 470 kΩ/1 MΩ liegen schon davor (Versuch 2026-10-29: < 0,3 dB); Loldano 68 k/470 k/220 k nach Plan.
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
+
+## DFAM-Nachbau begonnen: Unterlagen, Messplan, Verhaltenskern (2026-12-30, Zweig dfam-0.1)
+- Anlass: Recherche zum Moog DFAM (halbmodularer analoger Percussion-Synthesizer, 2018) und der Wunsch, mit dem Nachbau anzufangen. Es wäre der
+  erste Klangerzeuger im Projekt. Befund der Recherche: kein Schaltplan auffindbar; belegt sind Signalfluss, Regelbereiche und Buchsenpegel aus dem
+  Handbuch, bauteilgenau nur der vom Hersteller veröffentlichte Plan der Werkstatt-01 (Übertragbarkeit unbelegt). Keine der gefundenen freien
+  Emulationen stützt sich auf Messungen am Gerät.
+- Plan in Stufen: 0 Unterlagen mit Herkunft je Wert, 1 Verhaltensmodell nach Handbuch, 2 Ladder und VCA als Schaltungsblock (gegen SPICE geprüft),
+  3 Messung am echten Gerät, 4 Abgleich. Ohne Gerät endet der Weg nach Stufe 2.
+- docs/dfam/SCHALTPLAN.md (keine Abschrift: Tabellen mit Herkunft Handbuch / Dritte / Testbericht / Werkstatt-01 / Schätzung) und
+  docs/dfam/MESSPLAN.md (7 Messgruppen über das Patchfeld, ohne Öffnen des Geräts).
+- Kern engine/src/dfam_core.hpp (Namensraum dfam; belegte Werte in Spec, Schätzungen in Est): zwei VCOs mit bandbegrenzter Korrektur und Hard Sync
+  innerhalb des Abtastschritts, FM, Rauschen, Mischer, 4-Pol-Ladder (tanh je Stufe, Trapezregel, Newton), Hochpass vorläufig als Mischung der
+  Abgriffe, VCA, drei Hüllkurven, Sequencer mit Tastern RUN/STOP, TRIGGER, ADVANCE, Patchfeld 15 Eingänge / 9 Ausgänge; 2- oder 4-fache
+  Überabtastung, Laufzeit 12 Abtastwerte.
+- Prüfprogramm engine/tests/dfamtest.cpp (im Bauskript): 68 Prüfungen ohne Abweichung (Bereiche aus dem Handbuch, Ablauf des Sequencers,
+  Hüllkurven, Filter, Selbstschwingen, Aliasing, Sync, Bitgleichheit bei wechselnder Blockgröße, 300 Zufallseinstellungen); zusätzlich mit
+  ASan/UBSan ohne Befund. Rechenlast 4,5 % (2-fach) / 8,8 % (4-fach) eines Kerns hier.
+- Noch nicht gebaut: Plugin, Oberfläche, WebAssembly, Webseite. Offen im Kern: siehe „Stand des Kerns“ in SCHALTPLAN.md.
+- Entscheidungen des Nutzers stehen aus: Gerät zum Messen (kaufen/leihen), Name (ohne Markennamen), Frontplatte (eigene Zeichnung oder am
+  Original orientiert), Umfang des Patchfelds in der Oberfläche, Zusätze gegenüber dem Original (Host-Tempo, Reset, Tonhöhenraster, Schrittzahl).
+  Bis dahin heißen Dateien und Namensraum „dfam“.
 
 ## AmpFett SVT-CL 1.21: Boxen als Last, BIAS, Ladeelko, Leistungsmittel, Übertragersättigung, Rechenlast (2026-12-27, DEB 1.20269-1, Web 2026-12-27-1)
 - Anlass: Forenbeitrag zur Web-Simulation (Aussetzer bei gesättigter Endstufe; 4 Ω und 2 Ω klingen gleich; keine Wechselwirkung mit der Impedanz der 8×10;
