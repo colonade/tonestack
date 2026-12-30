@@ -131,7 +131,8 @@ Kontrolle im Terminal (sollte mit „AU VALIDATION SUCCEEDED“ enden):
     auval -v aufx AFS3 Tnst      (AmpFett SVT-3PRO)
     auval -v aufx FEMC Tnst      (FakeEi MFC42)
     auval -v aufx ETLS Tnst      (Etlusch)
-    auval -v aufx MDRM Tnst      (Mothers Drummer)
+    auval -v aumu MDRM Tnst      (Mothers Drummer; Instrument, in Logic auf einer
+                                  Software-Instrument-Spur unter AU Instruments)
 
 
 4. Über Waves StudioRack (VST3)

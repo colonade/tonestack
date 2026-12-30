@@ -177,7 +177,7 @@ cat > "$W/dist.xml" <<X
   <choice id="etlusch" title="Etlusch Phaser $ETV" description="Phaser mit zwei Glühlampen und acht Fotowiderständen nach Jürgen Haibles Krautrock Phaser (Nachbau des Schulte Compact Phasing A): LFO, Lampen als Wärmemodell, acht Allpässe, Rückkopplung, Mischung trocken/nass; Lampen und Fotowiderstände geschätzt. Audio Unit und VST3.">
     <pkg-ref id="de.tonestack.etlusch.component"/><pkg-ref id="de.tonestack.etlusch.vst3"/>
   </choice>
-  <choice id="mothers" title="Mothers Drummer $MDV" description="Halbmodularer analoger Percussion-Synthesizer nach dem Vorbild des Moog DFAM: zwei VCOs mit Hard Sync und FM, Rauschen, 4-Pol-Ladder-Filter, drei Hüllkurven, Sequencer mit 8 Schritten, Patchfeld mit 24 Buchsen. Ein Schaltplan der Vorlage liegt nicht vor: Bereiche nach dem Handbuch, Klangprägendes geschätzt. Audio Unit (als Effekt einzusetzen) und VST3.">
+  <choice id="mothers" title="Mothers Drummer $MDV" description="Halbmodularer analoger Percussion-Synthesizer nach dem Vorbild des Moog DFAM: zwei VCOs mit Hard Sync und FM, Rauschen, 4-Pol-Ladder-Filter, drei Hüllkurven, Sequencer mit 8 Schritten, Patchfeld mit 24 Buchsen. Ein Schaltplan der Vorlage liegt nicht vor: Bereiche nach dem Handbuch, Klangprägendes geschätzt. Audio Unit (Instrument) und VST3.">
     <pkg-ref id="de.tonestack.mothers.component"/><pkg-ref id="de.tonestack.mothers.vst3"/>
   </choice>
   <pkg-ref id="de.tonestack.laney.component" version="$LV">laney-component.pkg</pkg-ref>

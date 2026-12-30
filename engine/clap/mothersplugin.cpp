@@ -1,7 +1,9 @@
 // Mothers Drummer: Nachbau eines halbmodularen analogen Percussion-Synthesizers (Vorlage: Moog DFAM) als CLAP-Plugin (Linux, Windows; auf dem Mac über
 // clap-wrapper als VST3/Audio Unit). Rechenkern engine/src/dfam_core.hpp, Unterlagen docs/dfam/SCHALTPLAN.md.
 // Ein Schaltplan der Vorlage liegt nicht vor: Bereiche und Ablauf nach dem Handbuch, alles Klangprägende geschätzt (dfam::Est).
-// Klangerzeuger: Ausgang mono auf beide Kanäle; der Audioeingang speist auf Wunsch EXT AUDIO. Zusätze gegenüber der Vorlage: RUN/STOP als
+// Klangerzeuger (Instrument): Ausgang mono auf beide Kanäle; Noteneingang: jede Note löst wie der Taster TRIGGER den aktuellen Schritt aus.
+// Der Audioeingang speist auf Wunsch EXT AUDIO (Linux, Windows; auf dem Mac hat das Instrument keinen Audioeingang, damit die Audio Unit vom
+// Typ aumu den Regeln für Instrumente entspricht). Zusätze gegenüber der Vorlage: RUN/STOP als
 // Parameter, CLOCK „Host“ (Schritt folgt der Liedposition in Sechzehnteln), OUTPUT, QUALITY.
 #include "clap-1.2.2/include/clap/clap.h"
 #define TS_VERSION "1.0"   // Plugin-Version: Deskriptor, Oberfläche, Paketnamen
@@ -81,6 +83,11 @@ static void apply_one(Plugin *pl, const clap_event_header_t *h) {
   if (h->space_id != CLAP_CORE_EVENT_SPACE_ID || h->type != CLAP_EVENT_PARAM_VALUE) return; const clap_event_param_value_t *e = (const clap_event_param_value_t*)h;
   if (e->param_id >= P_COUNT || !std::isfinite(e->value)) return; const double v = std::max(PD[e->param_id].lo, std::min(PD[e->param_id].hi, e->value));
   pl->val[e->param_id].store(v); pl->dirty = true; }
+// Noten (nur im Audio-Teil): Note an = Taster TRIGGER (aktueller Schritt, Höhe nach dessen VELOCITY-Regler; Tonhöhe und Anschlag der Note zählen nicht)
+static void note_one(Plugin *pl, const clap_event_header_t *h) {
+  if (h->space_id != CLAP_CORE_EVENT_SPACE_ID) return;
+  if (h->type == CLAP_EVENT_NOTE_ON) pl->pendBtn.fetch_or(dfam::B_TRIGGER);
+  else if (h->type == CLAP_EVENT_MIDI) { const clap_event_midi_t *m = (const clap_event_midi_t*)h; if ((m->data[0] & 0xF0) == 0x90 && m->data[2] > 0) pl->pendBtn.fetch_or(dfam::B_TRIGGER); } }
 static void apply_events(Plugin *pl, const clap_input_events_t *in) { if (!in) return; const uint32_t n = in->size(in); for (uint32_t i = 0; i < n; i++) apply_one(pl, in->get(in, i)); }
 static void emit_gui(Plugin *pl, const clap_output_events_t *out) {
   std::lock_guard<std::mutex> lk(pl->qm);
@@ -91,10 +98,16 @@ static void emit_gui(Plugin *pl, const clap_output_events_t *out) {
 static void par_flush(const clap_plugin_t *p, const clap_input_events_t *in, const clap_output_events_t *out) { Plugin *pl = P(p); apply_events(pl, in); emit_gui(pl, out); }
 static const clap_plugin_params_t EXT_PARAMS = {par_count, par_info, par_value, par_v2t, par_t2v, par_flush};
 // ---- Audio-Ports ----
+#ifdef __APPLE__   // Instrument ohne Audioeingang (siehe oben)
+static uint32_t ap_count(const clap_plugin_t *, bool is_input) { return is_input ? 0 : 1; }
+static bool noInput(const clap_audio_port_configuration_request *r, uint32_t n) { for (uint32_t k = 0; k < n; k++) if (r[k].is_input) return false; return true; }
+#else
 static uint32_t ap_count(const clap_plugin_t *, bool) { return 1; }
+static bool noInput(const clap_audio_port_configuration_request *, uint32_t) { return true; }
+#endif
 static bool ap_get(const clap_plugin_t *p, uint32_t i, bool is_input, clap_audio_port_info_t *info) { return portInfo(P(p)->ports, i, is_input, info); }
-static bool cap_can(const clap_plugin_t *, const clap_audio_port_configuration_request *r, uint32_t n) { return portReqOk(r, n); }
-static bool cap_apply(const clap_plugin_t *p, const clap_audio_port_configuration_request *r, uint32_t n) { if (!portReqOk(r, n)) return false; portApply(P(p)->ports, r, n); return true; }
+static bool cap_can(const clap_plugin_t *, const clap_audio_port_configuration_request *r, uint32_t n) { return noInput(r, n) && portReqOk(r, n); }
+static bool cap_apply(const clap_plugin_t *p, const clap_audio_port_configuration_request *r, uint32_t n) { if (!noInput(r, n) || !portReqOk(r, n)) return false; portApply(P(p)->ports, r, n); return true; }
 static const clap_plugin_configurable_audio_ports_t EXT_CAP = {cap_can, cap_apply};
 static const clap_plugin_audio_ports_t EXT_PORTS = {ap_count, ap_get};
 
@@ -160,7 +173,7 @@ static int host_ticks(Plugin *pl, const clap_process_t *pr, HostTick *out, int c
 static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_process_t *pr) {
   Plugin *pl = P(p); const clap_input_events_t *ev = pr->in_events; const uint32_t ne = ev ? ev->size(ev) : 0; uint32_t ei = 0;
   uint32_t n = pr->frames_count; if (!pl->active || pr->audio_outputs_count < 1 || n == 0) { apply_events(pl, ev); emit_gui(pl, pr->out_events); zeroOut(pr); return CLAP_PROCESS_CONTINUE; }
-  while (ei < ne && ev->get(ev, ei)->time == 0) apply_one(pl, ev->get(ev, ei++));
+  while (ei < ne && ev->get(ev, ei)->time == 0) { note_one(pl, ev->get(ev, ei)); apply_one(pl, ev->get(ev, ei++)); }
   clap_audio_buffer_t &out = pr->audio_outputs[0];
   if (pl->m1.size() < n) { pl->m1.assign(n + 16, 0); pl->m2.assign(n + 16, 0); }
   float *a = pl->m1.data(), *b = pl->m2.data();
@@ -178,7 +191,7 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   uint32_t pos = 0;
   while (pos < n) { uint32_t next = n;
     while (ei < ne) { const clap_event_header_t *h = ev->get(ev, ei); if (h->time > pos) { next = std::min(n, h->time); break; }
-      apply_one(pl, h); ei++; }
+      note_one(pl, h); apply_one(pl, h); ei++; }
     take_params(pl);
     while (ti < nt && ht[ti].at <= pos) { if (pl->set.hostClock && pl->val[P_RUN].load() >= 0.5) pl->core.hostStep((int)(((ht[ti].k % 8) + 8) % 8)); ti++; }
     if (ti < nt) next = std::min(next, ht[ti].at);
@@ -263,6 +276,11 @@ static const clap_plugin_gui_t EXT_GUI = {g_supported, g_preferred, g_create, g_
 #endif
 static uint32_t g_latency(const clap_plugin_t *) { return dfam::LAT; }   // Abwärtstaster der Überabtastung, bei 2- und 4-fach gleich (fest, unabhängig vom Zustand)
 static const clap_plugin_latency_t EXT_LATENCY = {g_latency};
+// Noteneingang (Instrument): ein Port, CLAP-Noten oder MIDI
+static uint32_t np_count(const clap_plugin_t *, bool is_input) { return is_input ? 1 : 0; }
+static bool np_get(const clap_plugin_t *, uint32_t i, bool is_input, clap_note_port_info_t *info) { if (!is_input || i != 0) return false; std::memset(info, 0, sizeof *info); info->id = 0;
+  info->supported_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI; info->preferred_dialect = CLAP_NOTE_DIALECT_CLAP; std::snprintf(info->name, sizeof info->name, "%s", "Trigger"); return true; }
+static const clap_plugin_note_ports_t EXT_NOTES = {np_count, np_get};
 #if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
 static void on_timer(const clap_plugin_t *p, clap_id) { Plugin *pl = P(p); TSX_GUARD; std::unique_lock<std::recursive_mutex> glk(pl->gm, std::try_to_lock); if (!glk.owns_lock()) return;
   try { if (pl->gui) { gui_tick(pl); pl->gui->pump(); } } catch (...) {} }
@@ -276,7 +294,7 @@ static const void *pl_ext(const clap_plugin_t *, const char *id) {
 #if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
   if (!std::strcmp(id, CLAP_EXT_TIMER_SUPPORT)) return &EXT_TIMER;
 #endif
-  if (!std::strcmp(id, CLAP_EXT_LATENCY)) return &EXT_LATENCY; if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &EXT_PARAMS; if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &EXT_PORTS; if (!std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS) || !std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS_COMPAT)) return &EXT_CAP; if (!std::strcmp(id, CLAP_EXT_STATE)) return &EXT_STATE; return nullptr; }
+  if (!std::strcmp(id, CLAP_EXT_NOTE_PORTS)) return &EXT_NOTES; if (!std::strcmp(id, CLAP_EXT_LATENCY)) return &EXT_LATENCY; if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &EXT_PARAMS; if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &EXT_PORTS; if (!std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS) || !std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS_COMPAT)) return &EXT_CAP; if (!std::strcmp(id, CLAP_EXT_STATE)) return &EXT_STATE; return nullptr; }
 static const char *FEATURES[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, CLAP_PLUGIN_FEATURE_DRUM_MACHINE, nullptr};
 static const clap_plugin_descriptor_t DESC = {CLAP_VERSION_INIT, "de.tonestack.mothersdrummer", "Mothers Drummer (analog percussion synthesizer model)", "tonestack", "", "", "", TS_VERSION, "Semi-modular analog percussion synthesizer modelled on the Moog DFAM: two VCOs with hard sync and FM, noise, 4-pole ladder filter (LP/HP), three decay envelopes, 8-step sequencer with pitch and velocity per step, 24-point patchbay. No schematic of the original is available: ranges and behaviour follow its manual, all tone-shaping values are estimates until measured. Not affiliated with Moog Music.", FEATURES};
 static const clap_plugin_t *create(const clap_plugin_factory_t *, const clap_host_t *host, const char *id) {

@@ -69,6 +69,11 @@ endif()
 
 set(E ${CMAKE_CURRENT_SOURCE_DIR}/..)
 function(tonestack_plugin name src entry outname bundle version aucode)
+  # optional achtes Argument: Typ der Audio Unit (Grundwert aufx = Effekt; aumu = Instrument)
+  set(autype "aufx")
+  if (ARGC GREATER 7)
+    set(autype "${ARGV7}")
+  endif()
   if (APPLE)
     add_library(${name}-impl STATIC ${E}/clap/${src} ${E}/clap/macview.mm)
     set_source_files_properties(${E}/clap/macview.mm TARGET_DIRECTORY ${name}-impl PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -106,7 +111,7 @@ function(tonestack_plugin name src entry outname bundle version aucode)
     AUV2_MANUFACTURER_NAME "tonestack"
     AUV2_MANUFACTURER_CODE "Tnst"
     AUV2_SUBTYPE_CODE "${aucode}"
-    AUV2_INSTRUMENT_TYPE "aufx"
+    AUV2_INSTRUMENT_TYPE "${autype}"
     WINDOWS_FOLDER_VST3 TRUE   # Windows: Ordner-Bundle wie unter Linux/macOS (Steinberg-Empfehlung seit VST 3.6.10)
     ASSET_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
   if (WIN32)
@@ -170,5 +175,5 @@ tonestack_plugin(cultec cultecplugin.cpp cultec_entry.cpp Cultec_EQ1A de.tonesta
 tonestack_plugin(svt3   svt3plugin.cpp svt3_entry.cpp AmpFett_SVT3PRO de.tonestack.ampfett-svt3pro.vst3 ${S3V} AFS3)
 tonestack_plugin(fakeei fakeeiplugin.cpp fakeei_entry.cpp FakeEi_MFC42 de.tonestack.fakeei-mfc42.vst3 ${KSV} FEMC)
 tonestack_plugin(etlusch etluschplugin.cpp etlusch_entry.cpp Etlusch de.tonestack.etlusch.vst3 ${ETV} ETLS)
-# Mothers Drummer: Klangerzeuger mit Audioeingang (EXT AUDIO); als Audio Unit vorerst wie die übrigen vom Typ Effekt (aufx), damit Prüfung und Paket gleich bleiben
-tonestack_plugin(mothers mothersplugin.cpp mothers_entry.cpp Mothers_Drummer de.tonestack.mothersdrummer.vst3 ${MDV} MDRM)
+# Mothers Drummer: Klangerzeuger, als Audio Unit ein Instrument (aumu, ab 2026-12-30 auf Wunsch des Nutzers); auf dem Mac ohne Audioeingang
+tonestack_plugin(mothers mothersplugin.cpp mothers_entry.cpp Mothers_Drummer de.tonestack.mothersdrummer.vst3 ${MDV} MDRM aumu)

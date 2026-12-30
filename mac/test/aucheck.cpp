@@ -1,5 +1,5 @@
 // Audio-Unit-Prüfung wie in Logic (über die AU-Hülle von clap-wrapper): aucheck <Subtyp> [Sekunden] [Block]
-// Lädt aufx/<Subtyp>/Tnst, meldet die Parameterliste (Logic sieht nur diese), misst Instanz/Initialize/Uninitialize/Dispose und je Render-Aufruf
+// Lädt aufx/<Subtyp>/Tnst (oder, wenn es den Effekt nicht gibt, das Instrument aumu/<Subtyp>/Tnst), meldet die Parameterliste (Logic sieht nur diese), misst Instanz/Initialize/Uninitialize/Dispose und je Render-Aufruf
 // die Rechenzeit relativ zur Blockdauer: Grundstellung, Zufalls-Automation (AudioUnitSetParameter aus einem zweiten Thread, wie Logic),
 // Transportlücken, Zustand (ClassInfo) speichern und laden während des Rechnens, Abtastratenwechsel. Ausgabe: Zeilen "RESULT ...".
 // Läuft nativ (arm64) und unter Rosetta (arch -x86_64).
@@ -34,7 +34,8 @@ int main(int argc, char **argv) {
   if (argc < 2) { std::printf("aucheck <Subtyp> [Sekunden] [Block]\n"); return 2; }
   OSType sub = ((OSType)argv[1][0] << 24) | ((OSType)argv[1][1] << 16) | ((OSType)argv[1][2] << 8) | (OSType)argv[1][3];
   double secs = argc > 2 ? std::atof(argv[2]) : 20; UInt32 B = argc > 3 ? (UInt32)std::atoi(argv[3]) : 128;
-  AudioComponentDescription d = {kAudioUnitType_Effect, sub, 'Tnst', 0, 0}; AudioComponent comp = AudioComponentFindNext(nullptr, &d);
+  AudioComponentDescription d = {kAudioUnitType_Effect, sub, 'Tnst', 0, 0}; AudioComponent comp = AudioComponentFindNext(nullptr, &d); bool inst = false;
+  if (!comp) { d.componentType = kAudioUnitType_MusicDevice; comp = AudioComponentFindNext(nullptr, &d); inst = comp != nullptr; }   // Instrument (aumu): kein Audioeingang
   if (!comp) { std::printf("RESULT kind=au_error what=component_not_found\n"); return 1; }
   auto t0 = Clock::now(); AudioComponentInstance au = nullptr; OSStatus e = AudioComponentInstanceNew(comp, &au); std::printf("RESULT kind=au_main what=instance_new ms=%.1f status=%d\n", since(t0) * 1000, (int)e); if (e) return 1;
   // Parameterliste (was Logic anzeigt und automatisiert)
@@ -48,9 +49,9 @@ int main(int argc, char **argv) {
   std::vector<float> L(8192), R(8192); struct { AudioBufferList l; AudioBuffer extra; } abl;
   auto setup = [&](double rate) { fs = rate; AudioStreamBasicDescription f = {}; f.mSampleRate = rate; f.mFormatID = kAudioFormatLinearPCM; f.mFormatFlags = kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved;
     f.mBytesPerPacket = 4; f.mFramesPerPacket = 1; f.mBytesPerFrame = 4; f.mChannelsPerFrame = 2; f.mBitsPerChannel = 32;
-    OSStatus a = AudioUnitSetProperty(au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f), b = AudioUnitSetProperty(au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &f, sizeof f);
+    OSStatus a = inst ? 0 : AudioUnitSetProperty(au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f), b = AudioUnitSetProperty(au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &f, sizeof f);
     UInt32 mx = 1024; AudioUnitSetProperty(au, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &mx, sizeof mx);
-    AURenderCallbackStruct cb = {input, nullptr}; AudioUnitSetProperty(au, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
+    AURenderCallbackStruct cb = {input, nullptr}; if (!inst) AudioUnitSetProperty(au, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
     auto t1 = Clock::now(); OSStatus c = AudioUnitInitialize(au); std::printf("RESULT kind=au_main what=initialize@%.0f ms=%.1f status=%d/%d/%d\n", rate, since(t1) * 1000, (int)a, (int)b, (int)c); std::fflush(stdout); };
   auto uninit = [&]() { auto t1 = Clock::now(); AudioUnitUninitialize(au); std::printf("RESULT kind=au_main what=uninitialize ms=%.1f\n", since(t1) * 1000); };
   auto render = [&](Stat &S, UInt32 n) { abl.l.mNumberBuffers = 2; abl.l.mBuffers[0] = {1, n * 4, L.data()}; abl.extra = {1, n * 4, R.data()};

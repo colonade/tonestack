@@ -293,7 +293,7 @@ jobs:
             if [ -e ~/Library/Audio/Plug-Ins/VST3/AmpFett_B15NF.vst3 ]; then echo "::notice title=Altfassung::nicht verschoben (kein angemeldeter Benutzer?)"; rm -rf ~/Library/Audio/Plug-Ins/VST3/AmpFett_B15NF.vst3; else echo "::notice title=Altfassung::in den Papierkorb verschoben: $(ls ~/.Trash | tr '\n' ' ')"; fi
             ls -la /Library/Audio/Plug-Ins/Components /Library/Audio/Plug-Ins/VST3
             killall -9 AudioComponentRegistrar 2>/dev/null || true; sleep 3
-            for sub in Lany B100 AFB1 GK8R YG10 YB3A AFSV WEQ5 AF76 LSLO KAIR BL14 WSEC VR34 CEQ1 AFS3 FEMC ETLS MDRM; do auval -v aufx $sub Tnst | tail -5; auval -v aufx $sub Tnst | grep -q "AU VALIDATION SUCCEEDED" || { echo "FEHLER: auval $sub nach Installation"; exit 1; }; echo "::notice title=auval $sub Kanäle::$(auval -v aufx $sub Tnst | grep -i -A2 "channel capabilities" | tr '\n' ' ')"; done
+            for sub in Lany B100 AFB1 GK8R YG10 YB3A AFSV WEQ5 AF76 LSLO KAIR BL14 WSEC VR34 CEQ1 AFS3 FEMC ETLS MDRM; do T=aufx; [ $sub = MDRM ] && T=aumu; auval -v $T $sub Tnst | tail -5; auval -v $T $sub Tnst | grep -q "AU VALIDATION SUCCEEDED" || { echo "FEHLER: auval $sub nach Installation"; exit 1; }; echo "::notice title=auval $sub Kanäle::$(auval -v $T $sub Tnst | grep -i -A2 "channel capabilities" | tr '\n' ' ')"; done
           } 2>&1 | tee pkg.log || { python3 mac/annot.py Installerpaket pkg.log; exit 1; }
       - name: Audio-Unit-Prüfung wie in Logic (nativ und Rosetta)
         run: |

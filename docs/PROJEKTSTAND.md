@@ -56,8 +56,9 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   Liedposition modulo 8), EXT AUDIO vom Audioeingang, OUTPUT, QUALITY.
 - Veröffentlichung wie die übrigen (Wunsch des Nutzers): scripts/plugins.txt, versions.sh (MOTHERS, Release-Name …_mothers-<V>), VST3 über
   clap-wrapper (engine/vst3/mothers_entry.cpp), Mac (package.sh, make_pkg.sh, welcome.html, LIESMICH, Prüfbild mac/test/run.sh), Windows über
-  dieselbe Liste, README reaper-clap/README-MothersDrummer.txt, Arbeitsablauf (Listen, auval/aucheck MDRM). Als Audio Unit vorerst vom Typ Effekt
-  (aufx) wie alle anderen, damit Prüfung und Paket gleich bleiben – in Logic also auf eine Audiospur setzen. Hier geprüft: Gesamtbau mit VST3 und
+  dieselbe Liste, README reaper-clap/README-MothersDrummer.txt, Arbeitsablauf (Listen, auval/aucheck MDRM). Als Instrument (Wunsch des Nutzers): Audio Unit vom
+  Typ aumu (tonestack_plugin mit achtem Argument; package.sh, Arbeitsablauf und mac/test/aucheck.cpp nehmen den Typ je Plugin), Noteneingang –
+  jede Note löst wie TRIGGER den aktuellen Schritt aus; auf dem Mac ohne Audioeingang (EXT AUDIO vom Eingang nur Linux/Windows). Hier geprüft: Gesamtbau mit VST3 und
   allen WASM-Kernen (die übrigen 18 eingebetteten Kerne bleiben bytegleich), check-linux-plugins.sh (19 Prüfungen, Steinberg-Validator 537 Tests
   ohne Fehlschlag), linux-tests.sh, pack-plugins.sh. Hier nicht prüfbar: Mac, Windows, Debian-Paket (pack-deb.sh scheitert in der Arbeitsumgebung
   an einer umgeleiteten libcairo, unabhängig von dieser Änderung) – das zeigt erst der Lauf auf GitHub.
@@ -85,7 +86,7 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - Offen im Kern: siehe „Stand des Kerns“ in SCHALTPLAN.md (u. a. Takt auf dem Abtastraster, Hochpass als Platzhalter, höhere VELOCITY verlängert
   laut Handbuch das Decay leicht – noch nicht nachgebildet).
 - Entscheidungen des Nutzers stehen aus: Gerät zum Messen (kaufen/leihen), Frontplatte (bisher eigene Zeichnung), ob die Zusätze so bleiben,
-  Audio Unit als Instrument (aumu) statt Effekt, eigene Handy-Ansicht der Web-Seite.
+  eigene Handy-Ansicht der Web-Seite.
 
 ## AmpFett SVT-CL 1.21: Boxen als Last, BIAS, Ladeelko, Leistungsmittel, Übertragersättigung, Rechenlast (2026-12-27, DEB 1.20269-1, Web 2026-12-27-1)
 - Anlass: Forenbeitrag zur Web-Simulation (Aussetzer bei gesättigter Endstufe; 4 Ω und 2 Ω klingen gleich; keine Wechselwirkung mit der Impedanz der 8×10;

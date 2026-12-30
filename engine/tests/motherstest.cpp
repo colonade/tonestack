@@ -5,6 +5,7 @@
 #include "clap-1.2.2/include/clap/clap.h"
 #include "mothers_params.hpp"
 #include <dlfcn.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -15,10 +16,11 @@ static int bad = 0;
 static void chk(const char *what, double got, double lo, double hi) { const bool ok = got >= lo && got <= hi; if (!ok) bad++; std::printf("%s %-64s %10.6g  [%g … %g]\n", ok ? "ok  " : "FEHL", what, got, lo, hi); }
 static const void *host_ext(const clap_host_t *, const char *) { return nullptr; }
 static void host_nop(const clap_host_t *) {}
-struct Ev { uint32_t at; int id; double v; };
-struct EvList { std::vector<clap_event_param_value_t> e; };
+struct Ev { uint32_t at; int id; double v; };   // id −1: Note an (v = Taste)
+union AnyEv { clap_event_header_t h; clap_event_param_value_t p; clap_event_note_t n; };
+struct EvList { std::vector<AnyEv> e; };
 static uint32_t ev_size(const clap_input_events_t *l) { return (uint32_t)((EvList*)l->ctx)->e.size(); }
-static const clap_event_header_t *ev_get(const clap_input_events_t *l, uint32_t i) { return &((EvList*)l->ctx)->e[i].header; }
+static const clap_event_header_t *ev_get(const clap_input_events_t *l, uint32_t i) { return &((EvList*)l->ctx)->e[i].h; }
 static bool ev_push(const clap_output_events_t *, const clap_event_header_t *) { return true; }
 struct Buf { std::string s; size_t pos = 0; };
 static int64_t st_write(const clap_ostream_t *o, const void *b, uint64_t n) { ((Buf*)o->ctx)->s.append((const char*)b, (size_t)n); return (int64_t)n; }
@@ -34,7 +36,11 @@ struct Inst {
   template <class F> void render(std::vector<float> &y, long n, bool playing, double bpm, double beat0, F blockOf) {
     long done = 0; int bi = 0; std::vector<float> l(4096), r(4096), in(4096, 0.f);
     while (done < n) { const uint32_t bs = (uint32_t)std::min<long>(n - done, std::max(1, std::min(4096, blockOf(bi++))));
-      EvList el; for (const Ev &e : pend) if (e.at < bs) { clap_event_param_value_t v{}; v.header.size = sizeof v; v.header.type = CLAP_EVENT_PARAM_VALUE; v.header.space_id = CLAP_CORE_EVENT_SPACE_ID; v.header.time = e.at; v.param_id = (clap_id)e.id; v.value = e.v; v.note_id = -1; v.port_index = -1; v.channel = -1; v.key = -1; el.e.push_back(v); }
+      EvList el; for (const Ev &e : pend) if (e.at < bs) { AnyEv a; std::memset(&a, 0, sizeof a);
+        if (e.id < 0) { clap_event_note_t &q = a.n; q.header.size = sizeof q; q.header.type = CLAP_EVENT_NOTE_ON; q.header.space_id = CLAP_CORE_EVENT_SPACE_ID; q.header.time = e.at; q.note_id = -1; q.port_index = 0; q.channel = 0; q.key = (int16_t)e.v; q.velocity = 0.8; }
+        else { clap_event_param_value_t &v = a.p; v.header.size = sizeof v; v.header.type = CLAP_EVENT_PARAM_VALUE; v.header.space_id = CLAP_CORE_EVENT_SPACE_ID; v.header.time = e.at; v.param_id = (clap_id)e.id; v.value = e.v; v.note_id = -1; v.port_index = -1; v.channel = -1; v.key = -1; }
+        el.e.push_back(a); }
+      std::stable_sort(el.e.begin(), el.e.end(), [](const AnyEv &x, const AnyEv &y) { return x.h.time < y.h.time; });
       { std::vector<Ev> rest; for (Ev e : pend) if (e.at >= bs) { e.at -= bs; rest.push_back(e); } pend.swap(rest); }
       clap_input_events_t ie = {&el, ev_size, ev_get}; clap_output_events_t oe = {nullptr, ev_push};
       float *ins[2] = {in.data(), in.data()}, *outs[2] = {l.data(), r.data()}; clap_audio_buffer_t ib{}; ib.data32 = ins; ib.channel_count = 2; clap_audio_buffer_t ob{}; ob.data32 = outs; ob.channel_count = 2;
@@ -95,6 +101,10 @@ int main(int argc, char **argv) {
   // 5c. QUALITY im Lauf umschalten: der Lauf geht ohne Neubeginn weiter (Einsätze im gleichen Abstand über den Wechsel hinweg)
   { Inst a; a.open(fac, &host); drums(a); a.set(P_CLOCK, 1); a.set(P_RUN, 1); a.set(P_QUAL, 1, 30000); a.set(P_QUAL, 0, 60000); std::vector<float> y; a.render(y, 96000, true, 120, 0, [](int) { return 512; }); a.close();
     const std::vector<long> o = onsets(y, 0.01, 400); long jit = 0; for (size_t k = 1; k < o.size(); k++) jit = std::max(jit, std::labs((o[k] - o[k - 1]) - SIX)); chk("QUALITY 2x → 4x → 2x im Lauf: 16 Einsätze", (double)o.size(), 16, 16); chk("  Abstand weicht von 6000 ab um höchstens", (double)jit, 0, 2); }
+  // 5d. Instrument: ein Noteneingang; Note an löst im Stand den aktuellen Schritt aus (wie TRIGGER), auf den Abtastwert
+  { Inst a; a.open(fac, &host); auto *np = (const clap_plugin_note_ports_t*)a.p->get_extension(a.p, CLAP_EXT_NOTE_PORTS); chk("Noteneingang vorhanden", np && np->count(a.p, true) == 1 && np->count(a.p, false) == 0, 1, 1);
+    drums(a); a.set(-1, 60, 2000); a.set(-1, 64, 14000); std::vector<float> y; a.render(y, 24000, false, 120, 0, [](int) { return 4096; }); a.close(); const std::vector<long> o = onsets(y, 0.01, 400);
+    chk("zwei Noten: zwei Einsätze", (double)o.size(), 2, 2); chk("erste Note bei Abtastwert 2000: Einsatz", o.empty() ? -1 : (double)o[0], 2008, 2024); chk("zweite Note bei 14000: Einsatz", o.size() < 2 ? -1 : (double)o[1], 14008, 14024); }
   // 6. Zustand: speichern, in einer neuen Instanz laden, alle Werte gleich; unlesbarer Zustand wird abgelehnt
   { Inst a; a.open(fac, &host); uint32_t n = a.par->count(a.p); unsigned x = 99; std::vector<double> want(n);
     for (uint32_t id = 0; id < n; id++) { clap_param_info_t inf; a.par->get_info(a.p, id, &inf); x = x * 1664525u + 1013904223u; double v = inf.min_value + (inf.max_value - inf.min_value) * ((x >> 8) % 1000) / 999.0; if (inf.flags & CLAP_PARAM_IS_STEPPED) v = std::round(v); want[id] = v; a.set((int)id, v); }

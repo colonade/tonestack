@@ -49,8 +49,10 @@ How close it is
   sequencer runs; that behaviour is assumed.
 
 How to use it
-  The plugin makes its own sound: put it on a track and click RUN / STOP.
-  No MIDI notes are needed. TRIGGER fires the current step, ADVANCE moves
+  The plugin is an instrument and makes its own sound: put it on a track
+  and click RUN / STOP. No MIDI notes are needed; if you send notes, every
+  note-on fires the current step like the TRIGGER button (pitch and
+  velocity of the note are not used - the step's knobs decide). TRIGGER fires the current step, ADVANCE moves
   to the next step without firing it. As on the original there is no reset:
   after a stop the sequence continues where it stopped.
   CLOCK (bottom right): "internal" uses the TEMPO knob (0.7 ... 700 steps
@@ -62,8 +64,9 @@ How to use it
   between the internal noise and the plugin's audio input.
 
 Additions to the original
-  Run / stop as a parameter, the host clock, EXT AUDIO from the audio input,
-  OUTPUT and QUALITY. The default is the internal clock as on the original.
+  Run / stop as a parameter, the host clock, notes as triggers, EXT AUDIO
+  from the audio input (Linux and Windows; on the Mac the instrument has no
+  audio input), OUTPUT and QUALITY. The default is the internal clock as on the original.
 
 Parameters
   58: all knobs 0 ... 10 like the pots (the bipolar ones -5 ... +5), Pitch
