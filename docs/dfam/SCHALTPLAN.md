@@ -129,7 +129,8 @@ Die Lage der Buchsen im Raster 3 × 8 steht im Text des Handbuchs nicht; die Obe
   Überabtastung. Gemessen (dfamtest, 2093 Hz, Fremdanteile bis 20 kHz gegen den Grundton): Rechteck −67 dB (2-fach) / −87 dB (4-fach), Dreieck
   −99 / −104 dB.
 - Patchfeld: je Eingang Vorbelegung, einer der neun Ausgänge (um einen inneren Abtastwert verzögert) oder ein äußerer Wert.
-- Rechenlast hier: 4,5 % eines Kerns bei 2-fach, 8,8 % bei 4-fach (48 kHz).
+- Rechenlast hier: 3,8 % eines Kerns bei 2-fach, 7,3 % bei 4-fach (48 kHz; Decay-Faktoren und Taktfrequenz werden nur bei Änderung neu gerechnet).
+- QUALITY wechselt im Lauf ohne Neubeginn und ohne Speicheranforderung (beide Abwärtstaster liegen seit init bereit).
 - Plugin „Mothers Drummer“ (engine/clap/mothersplugin.cpp, mothersgui.hpp, engine/src/mothers_params.hpp; CLAP für Linux): 58 Parameter (alle Regler und
   Schalter, 8 × PITCH in Volt, 8 × VELOCITY in Volt, je Eingang des Patchfelds die Quelle), gezeichnete Oberfläche in eigener Anordnung mit Kabeln.
   Zusätze gegenüber der Vorlage: RUN/STOP als Parameter, CLOCK „Host“ (Schritt = Sechzehntel der Liedposition modulo 8, also mit festem Bezug zum

@@ -37,26 +37,37 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
-## DFAM-Nachbau begonnen: Unterlagen, Messplan, Verhaltenskern (2026-12-30, Zweig dfam-0.1)
-- Anlass: Recherche zum Moog DFAM (halbmodularer analoger Percussion-Synthesizer, 2018) und der Wunsch, mit dem Nachbau anzufangen. Es wäre der
-  erste Klangerzeuger im Projekt. Befund der Recherche: kein Schaltplan auffindbar; belegt sind Signalfluss, Regelbereiche und Buchsenpegel aus dem
-  Handbuch, bauteilgenau nur der vom Hersteller veröffentlichte Plan der Werkstatt-01 (Übertragbarkeit unbelegt). Keine der gefundenen freien
-  Emulationen stützt sich auf Messungen am Gerät.
-- Plan in Stufen: 0 Unterlagen mit Herkunft je Wert, 1 Verhaltensmodell nach Handbuch, 2 Ladder und VCA als Schaltungsblock (gegen SPICE geprüft),
-  3 Messung am echten Gerät, 4 Abgleich. Ohne Gerät endet der Weg nach Stufe 2.
-- docs/dfam/SCHALTPLAN.md (keine Abschrift: Tabellen mit Herkunft Handbuch / Dritte / Testbericht / Werkstatt-01 / Schätzung) und
-  docs/dfam/MESSPLAN.md (7 Messgruppen über das Patchfeld, ohne Öffnen des Geräts).
+## Mothers Drummer 0.1 (Nachbau des Moog DFAM): Unterlagen, Messplan, Kern, CLAP-Plugin für Linux (2026-12-30, Zweig dfam-0.1)
+- Anlass: Recherche zum Moog DFAM (halbmodularer analoger Percussion-Synthesizer, 2018) und der Wunsch, ihn nachzubauen; Name vom Nutzer:
+  „Mothers Drummer“. Erster Klangerzeuger im Projekt. Befund der Recherche: kein Schaltplan auffindbar; belegt sind Signalfluss, Regelbereiche
+  und Buchsenpegel aus dem Handbuch, bauteilgenau nur der vom Hersteller veröffentlichte Plan der Werkstatt-01 (Übertragbarkeit unbelegt). Keine
+  der gefundenen freien Emulationen stützt sich auf Messungen am Gerät.
+- Plan in Stufen: 0 Unterlagen mit Herkunft je Wert, 1 Verhaltensmodell nach Handbuch (erledigt), 2 Ladder und VCA als Schaltungsblock (gegen
+  SPICE geprüft), 3 Messung am echten Gerät, 4 Abgleich. Ohne Gerät endet der Weg nach Stufe 2.
+- docs/dfam/SCHALTPLAN.md (keine Abschrift: Tabellen mit Herkunft Handbuch mit Seitenzahl / Testbericht / Werkstatt-01 / Schätzung) und
+  docs/dfam/MESSPLAN.md (7 Messgruppen über das Patchfeld, ohne Öffnen des Geräts). Das Handbuch ist über ein Abrufwerkzeug aus einer
+  gespeicherten Kopie ausgelesen (der Text lag nicht wörtlich vor; S. 1–2, 4–5, 42–43 ohne Inhalt, Abbildungen nicht gesehen).
 - Kern engine/src/dfam_core.hpp (Namensraum dfam; belegte Werte in Spec, Schätzungen in Est): zwei VCOs mit bandbegrenzter Korrektur und Hard Sync
-  innerhalb des Abtastschritts, FM, Rauschen, Mischer, 4-Pol-Ladder (tanh je Stufe, Trapezregel, Newton), Hochpass vorläufig als Mischung der
-  Abgriffe, VCA, drei Hüllkurven, Sequencer mit Tastern RUN/STOP, TRIGGER, ADVANCE, Patchfeld 15 Eingänge / 9 Ausgänge; 2- oder 4-fache
-  Überabtastung, Laufzeit 12 Abtastwerte.
-- Prüfprogramm engine/tests/dfamtest.cpp (im Bauskript): 68 Prüfungen ohne Abweichung (Bereiche aus dem Handbuch, Ablauf des Sequencers,
-  Hüllkurven, Filter, Selbstschwingen, Aliasing, Sync, Bitgleichheit bei wechselnder Blockgröße, 300 Zufallseinstellungen); zusätzlich mit
-  ASan/UBSan ohne Befund. Rechenlast 4,5 % (2-fach) / 8,8 % (4-fach) eines Kerns hier.
-- Noch nicht gebaut: Plugin, Oberfläche, WebAssembly, Webseite. Offen im Kern: siehe „Stand des Kerns“ in SCHALTPLAN.md.
-- Entscheidungen des Nutzers stehen aus: Gerät zum Messen (kaufen/leihen), Name (ohne Markennamen), Frontplatte (eigene Zeichnung oder am
-  Original orientiert), Umfang des Patchfelds in der Oberfläche, Zusätze gegenüber dem Original (Host-Tempo, Reset, Tonhöhenraster, Schrittzahl).
-  Bis dahin heißen Dateien und Namensraum „dfam“.
+  innerhalb des Abtastschritts, „Linear FM“, Rauschen, Mischer, 4-Pol-Ladder (tanh je Stufe, Trapezregel, Newton), Hochpass vorläufig als Mischung
+  der Abgriffe, VCA, drei Hüllkurven mit 1 ms Anstieg, Sequencer, Patchfeld 15 Eingänge / 9 Ausgänge; 2- oder 4-fache Überabtastung (Wechsel im
+  Lauf ohne Neubeginn), Laufzeit 12 Abtastwerte, Takt von außen (hostStep).
+- Plugin engine/clap/mothersplugin.cpp, Oberfläche mothersgui.hpp (ganz gezeichnet, eigene Anordnung, Kabel im Patchfeld mit der Maus),
+  Parameter engine/src/mothers_params.hpp (58). Zusätze gegenüber der Vorlage: RUN/STOP als Parameter, CLOCK „Host“ (Schritt = Sechzehntel der
+  Liedposition modulo 8), EXT AUDIO vom Audioeingang, OUTPUT, QUALITY. Gebaut von engine/build.sh als build/Mothers_Drummer.clap; noch nicht in
+  scripts/plugins.txt, also kein VST3, kein Mac/Windows, kein Paket, kein Release; kein WebAssembly, keine Webseite.
+- Prüfungen: dfamtest 105 ohne Abweichung (auch mit ASan/UBSan), motherstest 31 (Takt des Hosts bitgleich bei jeder Blockgröße, auch 137,3 BPM
+  bei 44,1 kHz; RUN/STOP-Buchse; QUALITY im Lauf; Zustand), mothersguitest bestanden, paramtext (58 Parameter), rtcheck, clapstress ohne Befund.
+  Rechenlast 3,8 % (2-fach) / 7,3 % (4-fach) eines Kerns hier.
+- Unabhängige Prüfung (frischer Prüfer, 9 Befunde, keiner kritisch), umgesetzt: QUALITY forderte im Audio-Teil Speicher an und setzte den Klang
+  zurück (jetzt ohne beides; gezählt: 0 Anforderungen in process); Lauf blieb nach dem Ziehen des Kabels an RUN/STOP hängen; ein leiserer Trigger
+  im Anstieg senkte das Ziel der Hüllkurve; zwei Prüfungen konnten nicht fehlschlagen und 13 gezielte Fehler blieben unerkannt (Prüfungen
+  ergänzt, Gegenprobe: 15 eingebaute Fehler werden alle erkannt); Decay-Faktoren und Taktfrequenz nur bei Änderung neu gerechnet (−17 %
+  Rechenlast); Laufzeit als feste Zahl. Nicht umgesetzt (übernommen aus den Geschwister-Plugins, betrifft alle): Sperre und Freigabe von Speicher
+  im Audio-Teil beim Weiterreichen der Regler-Ereignisse der Oberfläche (emit_gui), Ersatzpuffer bei Blöcken über der zugesagten Größe.
+- Offen im Kern: siehe „Stand des Kerns“ in SCHALTPLAN.md (u. a. Takt auf dem Abtastraster, Hochpass als Platzhalter, höhere VELOCITY verlängert
+  laut Handbuch das Decay leicht – noch nicht nachgebildet).
+- Entscheidungen des Nutzers stehen aus: Gerät zum Messen (kaufen/leihen), Frontplatte (bisher eigene Zeichnung), ob die Zusätze so bleiben,
+  Aufnahme in Release und Paket (VST3, Mac, Windows), Web-Fassung.
 
 ## AmpFett SVT-CL 1.21: Boxen als Last, BIAS, Ladeelko, Leistungsmittel, Übertragersättigung, Rechenlast (2026-12-27, DEB 1.20269-1, Web 2026-12-27-1)
 - Anlass: Forenbeitrag zur Web-Simulation (Aussetzer bei gesättigter Endstufe; 4 Ω und 2 Ω klingen gleich; keine Wechselwirkung mit der Impedanz der 8×10;

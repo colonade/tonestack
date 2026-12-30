@@ -18,6 +18,7 @@
 #include <vector>
 namespace dfam {
 constexpr double PI = 3.14159265358979323846;
+constexpr int LAT = 12;   // Laufzeit des Abwärtstasters in Abtastwerten der Zielrate, bei 2- und 4-fach gleich
 
 enum In { I_TRIGGER, I_VCA_CV, I_VELOCITY, I_VCA_DECAY, I_EXT_AUDIO, I_VCF_DECAY, I_NOISE_LEVEL, I_VCO_DECAY, I_VCF_MOD, I_VCO1_CV, I_FM_AMT,
           I_VCO2_CV, I_TEMPO, I_RUN_STOP, I_ADV_CLOCK, N_IN };
@@ -123,7 +124,8 @@ struct Osc {
 struct Eg {
   double e = 0, tgt = 0; bool att = false;
   void reset() { e = tgt = 0; att = false; }
-  void fire(double t, bool onlyUp) { if (!onlyUp || t > e) { tgt = t; att = true; } }
+  // onlyUp: nur nach oben laden – im Anstieg zählt der Zielwert, nicht der schon erreichte Stand (ein leiserer Trigger senkt das Ziel nicht)
+  void fire(double t, bool onlyUp) { if (!onlyUp || t > (att ? tgt : e)) { tgt = t; att = true; } }
   void step(double aAtt, double over, double kDec) { if (att) { e += (over * tgt - e) * aAtt; if (e >= tgt) { e = tgt; att = false; } } else e *= kDec; }
 };
 
@@ -166,7 +168,9 @@ struct Decim {
 
 struct Core {
   Spec sp; Est e; Setting s; double fs = 48000, fsO = 96000, dt = 1 / 96000.0; int os = 2;
-  Osc v1, v2; Ladder lad; Decim dec; uint32_t rng = 0x2545F491u;
+  Osc v1, v2; Ladder lad; Decim decs[2]; uint32_t rng = 0x2545F491u;   // decs: Abwärtstaster für 2- und 4-fach, beide bei init angelegt
+  struct Memo { double x = -1, k = 1; }; Memo mDec[3]; double mTk = -1, mTc = 0, mTf = 0, lnDec = 0;   // Zwischenspeicher: Decay-Faktoren, Taktfrequenz
+  Decim &dec() { return decs[os == 4 ? 1 : 0]; }
   Eg gVco, gVcf, gVca; double aEg = 1, aFast = 1, aSlow = 1; int hostPend = -1;
   double clk = 0; int step = 0; bool run = false; int btn = 0;
   bool gTrig = false, gRun = false, gAdv = false;   // Zustände der Schwellen an den Eingängen
@@ -175,16 +179,19 @@ struct Core {
   double sm[9] = {}; bool smInit = false; double smK = 0;   // geglättet: f1, f2 (Oktaven), Cutoff (Oktaven), res, lvl1, lvlN, lvl2, vol, fm
   uint64_t trigCount = 0;                           // Zähler der Trigger (Prüfprogramm, Anzeige)
 
-  void init(double fs_, const Setting &s_) { fs = fs_; s = s_; os = s.qual ? 4 : 2; fsO = fs * os; dt = 1 / fsO; dec.init(os);
+  void init(double fs_, const Setting &s_) { fs = fs_; s = s_; decs[0].init(2); decs[1].init(4); rate(s.qual); reset(); }
+  // Überabtastung wählen: nur Raten und Beiwerte, kein Speicher; Zustände (Hüllkurven, Filter, Phasen, Schritt) bleiben
+  void rate(int qual) { s.qual = qual ? 1 : 0; os = s.qual ? 4 : 2; fsO = fs * os; dt = 1 / fsO; lnDec = std::log(e.dec_level);
     smK = 1 - std::exp(-dt / e.smooth_s); const double q = std::log(e.att_over / (e.att_over - 1));
-    aEg = 1 - std::exp(-dt * q / sp.att_eg); aFast = 1 - std::exp(-dt * q / sp.att_fast); aSlow = 1 - std::exp(-dt * q / sp.att_slow); reset(); }
-  void reset() { v1.wave = s.wave1; v2.wave = s.wave2; v1.reset(0); v2.reset(0.25); lad.reset(); dec.reset(); rng = 0x2545F491u;
+    aEg = 1 - std::exp(-dt * q / sp.att_eg); aFast = 1 - std::exp(-dt * q / sp.att_fast); aSlow = 1 - std::exp(-dt * q / sp.att_slow);
+    for (auto &m : mDec) m.x = -1; mTk = -1; dec().reset(); }
+  void reset() { v1.wave = s.wave1; v2.wave = s.wave2; v1.reset(0); v2.reset(0.25); lad.reset(); decs[0].reset(); decs[1].reset(); rng = 0x2545F491u;
     gVco.reset(); gVcf.reset(); gVca.reset(); hostPend = -1; clk = 0; step = 0; run = false; btn = 0; gTrig = gRun = gAdv = false; trigLeft = 0;
     for (auto &v : o) v = 0; smInit = false; trigCount = 0; }
-  void set(const Setting &s_) { const int q = s.qual; s = s_; s.qual = q; }   // Überabtastung nur über init
+  void set(const Setting &s_) { const int q = s.qual, nq = s_.qual ? 1 : 0; s = s_; s.qual = q; if (nq != q) rate(nq); }   // QUALITY wechselt ohne Neubeginn und ohne Speicheranforderung
   void press(int b) { btn |= b; }
   void hostStep(int idx) { hostPend = idx & 7; }   // äußerer Takt: Schritt setzen und auslösen (beim nächsten Abtastwert)
-  int latency() const { return dec.latency(); }
+  int latency() const { return LAT; }
 
   double noise() { double a = 0; for (int i = 0; i < 4; i++) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; a += rng * (1.0 / 4294967296.0) - 0.5; }
     return a * 1.7320508075688772; }   // Summe von vier gleichverteilten Werten, Effektivwert 1
@@ -192,8 +199,8 @@ struct Core {
     if (p == SRC_EXT) return i == I_EXT_AUDIO ? audio * s.ext[i] : s.ext[i]; return o[p]; }
   bool patched(int i) const { return s.patch[i] != SRC_NONE; }
   bool edge(double v, bool &g) const { if (!g && v > e.thr_hi) { g = true; return true; } if (g && v < e.thr_lo) g = false; return false; }
-  double decayK(double knob, double cv, double lo, double hi) const {   // Faktor je innerem Abtastwert
-    const double x = clamp01(knob + cv / e.dec_cv_v), T = lo * std::pow(hi / lo, x); return std::exp(dt * std::log(e.dec_level) / T); }
+  double decayK(Memo &m, double knob, double cv, double lo, double hi) {   // Faktor je innerem Abtastwert; neu gerechnet nur, wenn sich die Stellung ändert
+    const double x = clamp01(knob + cv / e.dec_cv_v); if (x != m.x) { m.x = x; m.k = std::exp(dt * lnDec / (lo * std::pow(hi / lo, x))); } return m.k; }
 
   void fire(double velV) {
     const double tgt = std::max(0.0, std::min(sp.vel_v, velV)) * sp.eg_v / sp.vel_v; trigCount++; trigLeft = sp.trig_s;
@@ -214,8 +221,9 @@ struct Core {
     btn = 0;
     bool tick8 = false;
     if (patched(I_ADV_CLOCK)) { if (edge(vAdv, gAdv) && run) tick8 = true; }
-    else if (run && !s.hostClock) { const double f = sp.tempo_lo * std::pow(sp.tempo_hi / sp.tempo_lo, clamp01(s.tempo)) * std::pow(2.0, in(I_TEMPO, 0, 0));
-      clk += std::min(0.5, f * dt); if (clk >= 1) { clk -= 1; tick8 = true; } }
+    else if (run && !s.hostClock) { const double tk = clamp01(s.tempo), tc = in(I_TEMPO, 0, 0);
+      if (tk != mTk || tc != mTc) { mTk = tk; mTc = tc; mTf = sp.tempo_lo * std::pow(sp.tempo_hi / sp.tempo_lo, tk) * std::pow(2.0, tc); }
+      clk += std::min(0.5, mTf * dt); if (clk >= 1) { clk -= 1; tick8 = true; } }
     if (tick8) { advance = true; if (!patched(I_TRIGGER)) trig = true; }
     if (advance) step = (step + 1) & 7;
     if (hostPend >= 0) { step = hostPend; hostPend = -1; advance = true; if (!patched(I_TRIGGER)) trig = true; }
@@ -224,9 +232,9 @@ struct Core {
     const double pitchV = std::max(-1.0, std::min(1.0, s.pitch[step])) * sp.pitch_v;
 
     // --- Hüllkurven ---
-    gVco.step(aEg, e.att_over, decayK(s.vcoDecay, in(I_VCO_DECAY, 0, 0), e.dec_lo, e.dec_hi));
-    gVcf.step(aEg, e.att_over, decayK(s.vcfDecay, in(I_VCF_DECAY, 0, 0), sp.vcf_dec_lo, sp.vcf_dec_hi));
-    gVca.step(s.vcaFast ? aFast : aSlow, e.att_over, decayK(s.vcaDecay, in(I_VCA_DECAY, 0, 0), e.dec_lo, e.dec_hi));
+    gVco.step(aEg, e.att_over, decayK(mDec[0], s.vcoDecay, in(I_VCO_DECAY, 0, 0), e.dec_lo, e.dec_hi));
+    gVcf.step(aEg, e.att_over, decayK(mDec[1], s.vcfDecay, in(I_VCF_DECAY, 0, 0), sp.vcf_dec_lo, sp.vcf_dec_hi));
+    gVca.step(s.vcaFast ? aFast : aSlow, e.att_over, decayK(mDec[2], s.vcaDecay, in(I_VCA_DECAY, 0, 0), e.dec_lo, e.dec_hi));
     const double eVco = gVco.e, eVcf = gVcf.e, eVca = gVca.e;
 
     // --- Regler glätten ---
@@ -271,6 +279,6 @@ struct Core {
 
   // in darf nullptr sein
   void process(const float *in_, float *out, int n) {
-    for (int i = 0; i < n; i++) { const double x = in_ ? in_[i] : 0; for (int k = 0; k < os; k++) dec.push(tick(x)); out[i] = (float)dec.get(); } }
+    for (int i = 0; i < n; i++) { const double x = in_ ? in_[i] : 0; Decim &d = dec(); for (int k = 0; k < os; k++) d.push(tick(x)); out[i] = (float)d.get(); } }
 };
 }   // namespace dfam

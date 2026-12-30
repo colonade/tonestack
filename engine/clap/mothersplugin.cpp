@@ -35,7 +35,7 @@ using namespace mothers;
 struct Plugin {
   PortCfg ports;
   clap_plugin_t plug; const clap_host_t *host; double fs = 48000; dfam::Core core; std::atomic<double> val[P_COUNT]; std::atomic<bool> dirty{true}, fresh{true}, active{false};
-  std::atomic<double> load{0}; std::vector<float> m1, m2; double outg = 1, outCur = -1; dfam::Setting set; bool runState = false;
+  std::atomic<double> load{0}; std::vector<float> m1, m2; double outg = 1, outCur = -1; dfam::Setting set;
   std::atomic<int> pendBtn{0};                                  // Taster TRIGGER/ADVANCE aus der Oberfläche
   // Takt des Hosts: zuletzt ausgelöstes Sechzehntel, ob der Host im letzten Block lief
   long long hostK = 0; bool hostWas = false;
@@ -129,19 +129,20 @@ static void pl_destroy(const clap_plugin_t *p) { Plugin *pl = P(p);
   }
 #endif
   delete pl; }
-static bool pl_activate(const clap_plugin_t *p, double sr, uint32_t, uint32_t maxf) { Plugin *pl = P(p); pl->fs = sr; pl->set = pl->target(); pl->core.init(sr, pl->set); pl->runState = false; pl->hostWas = false; pl->publish(false);
+static bool pl_activate(const clap_plugin_t *p, double sr, uint32_t, uint32_t maxf) { Plugin *pl = P(p); pl->fs = sr; pl->set = pl->target(); pl->core.init(sr, pl->set); pl->hostWas = false; pl->publish(false);
   pl->m1.assign(maxf + 16, 0); pl->m2.assign(maxf + 16, 0); pl->fresh = true; pl->active = true; return true; }
 static void pl_deactivate(const clap_plugin_t *p) { P(p)->active = false; }
 static bool pl_start(const clap_plugin_t *) { return true; }   // kein Neubeginn: der Sequencer bleibt auf seinem Schritt
 static void pl_stop(const clap_plugin_t *) {}
 static void pl_reset(const clap_plugin_t *p) { P(p)->fresh = true; }
 static void zeroOut(const clap_process_t *pr) { for (uint32_t k = 0; k < pr->audio_outputs_count; k++) { clap_audio_buffer_t &o = pr->audio_outputs[k]; for (uint32_t c = 0; c < o.channel_count; c++) { if (o.data32) std::memset(o.data32[c], 0, pr->frames_count * sizeof(float)); else if (o.data64) std::memset(o.data64[c], 0, pr->frames_count * sizeof(double)); } } }
-// Zielwerte übernehmen, wenn sich Parameter geändert haben (auch mitten im Block, an der Stelle des Ereignisses); QUALITY baut den Kern neu auf
+// Zielwerte übernehmen, wenn sich Parameter geändert haben (auch mitten im Block, an der Stelle des Ereignisses); QUALITY wechselt im Kern ohne
+// Neubeginn und ohne Speicheranforderung (beide Abwärtstaster liegen seit activate bereit)
 static void take_params(Plugin *pl) {
-  if (pl->dirty.exchange(false)) { const dfam::Setting t = pl->target(); if (t.qual != pl->set.qual) { const int step = pl->core.step; const bool run = pl->core.run; pl->core.init(pl->fs, t); pl->core.step = step; pl->core.run = run; } else pl->core.set(t);
-    pl->set = t; pl->outg = std::pow(10, pl->val[P_OUT] / 20); }
+  if (pl->dirty.exchange(false)) { const dfam::Setting t = pl->target(); pl->core.set(t); pl->set = t; pl->outg = std::pow(10, pl->val[P_OUT] / 20); }
   // RUN/STOP: der Parameter setzt den Lauf (Start löst wie der Taster den stehenden Schritt aus); beim Takt des Hosts steht der eigene Lauf
-  const bool want = pl->val[P_RUN].load() >= 0.5 && !pl->set.hostClock; if (want != pl->runState) { pl->runState = want; pl->core.press(want ? dfam::B_START : dfam::B_STOP); }
+  // Verglichen wird mit dem Lauf des Kerns selbst: ist die Buchse RUN/STOP belegt, bestimmt das Gate; wird das Kabel gezogen, gilt wieder der Parameter
+  const bool want = pl->val[P_RUN].load() >= 0.5 && !pl->set.hostClock; if (!pl->core.patched(dfam::I_RUN_STOP) && want != pl->core.run) pl->core.press(want ? dfam::B_START : dfam::B_STOP);
   const int b = pl->pendBtn.exchange(0); if (b) pl->core.press(b); }
 // Takt des Hosts: Stellen im Block, an denen ein neues Sechzehntel beginnt (Abtastwert, Nummer des Sechzehntels)
 struct HostTick { uint32_t at; long long k; };
@@ -164,7 +165,8 @@ static clap_process_status pl_process_impl(const clap_plugin_t *p, const clap_pr
   if (pl->m1.size() < n) { pl->m1.assign(n + 16, 0); pl->m2.assign(n + 16, 0); }
   float *a = pl->m1.data(), *b = pl->m2.data();
   // Neubeginn (activate, reset): Kern leeren, Sequencer auf Schritt 1, Regler sofort am Ziel
-  if (pl->fresh.exchange(false)) { pl->dirty = false; pl->set = pl->target(); pl->core.init(pl->fs, pl->set); pl->runState = false; pl->hostWas = false; pl->pendBtn = 0; pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->outCur = -1; }
+  if (pl->fresh.exchange(false)) { pl->dirty = false; pl->set = pl->target(); pl->core.set(pl->set); pl->core.reset(); pl->hostWas = false; pl->pendBtn = 0;   // ohne Speicheranforderung (init lief in activate)
+    pl->outg = std::pow(10, pl->val[P_OUT] / 20); pl->outCur = -1; }
   take_params(pl);
   // Audioeingang (für EXT AUDIO): Mittel der Kanäle; nicht endliche Werte (Fehler im Host) als Stille
   { const clap_audio_buffer_t *in = pr->audio_inputs_count >= 1 ? &pr->audio_inputs[0] : nullptr; const uint32_t nin = in && (in->data32 || in->data64) ? in->channel_count : 0;
@@ -259,7 +261,7 @@ static bool g_show(const clap_plugin_t *p) { Plugin *pl = P(p); TSX_GUARD; std::
 static bool g_hide(const clap_plugin_t *p) { Plugin *pl = P(p); TSX_GUARD; std::lock_guard<std::recursive_mutex> glk(pl->gm); if (!pl->gui) return false; pl->gui->hide(); return true; }
 static const clap_plugin_gui_t EXT_GUI = {g_supported, g_preferred, g_create, g_destroy, g_set_scale, g_get_size, g_can_resize, g_resize_hints, g_adjust_size, g_set_size, g_set_parent, g_set_transient, g_suggest_title, g_show, g_hide};
 #endif
-static uint32_t g_latency(const clap_plugin_t *p) { return (uint32_t)P(p)->core.latency(); }   // Abwärtstaster der Überabtastung, bei 2- und 4-fach gleich
+static uint32_t g_latency(const clap_plugin_t *) { return dfam::LAT; }   // Abwärtstaster der Überabtastung, bei 2- und 4-fach gleich (fest, unabhängig vom Zustand)
 static const clap_plugin_latency_t EXT_LATENCY = {g_latency};
 #if !defined(TS_NO_GUI) && !defined(TS_OWNVIEW)
 static void on_timer(const clap_plugin_t *p, clap_id) { Plugin *pl = P(p); TSX_GUARD; std::unique_lock<std::recursive_mutex> glk(pl->gm, std::try_to_lock); if (!glk.owns_lock()) return;

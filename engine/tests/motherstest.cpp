@@ -25,7 +25,7 @@ static int64_t st_read(const clap_istream_t *i, void *b, uint64_t n) { Buf *q = 
 
 struct Inst {
   const clap_plugin_t *p = nullptr; const clap_plugin_params_t *par = nullptr; const clap_plugin_state_t *st = nullptr; double fs = 48000; long long pos = 0; std::vector<Ev> pend;
-  void open(const clap_plugin_factory_t *fac, const clap_host_t *host) { const clap_plugin_descriptor_t *d = fac->get_plugin_descriptor(fac, 0); p = fac->create_plugin(fac, host, d->id); p->init(p); p->activate(p, fs, 1, 4096); p->start_processing(p);
+  void open(const clap_plugin_factory_t *fac, const clap_host_t *host) { pos = 0; const clap_plugin_descriptor_t *d = fac->get_plugin_descriptor(fac, 0); p = fac->create_plugin(fac, host, d->id); p->init(p); p->activate(p, fs, 1, 4096); p->start_processing(p);
     par = (const clap_plugin_params_t*)p->get_extension(p, CLAP_EXT_PARAMS); st = (const clap_plugin_state_t*)p->get_extension(p, CLAP_EXT_STATE); }
   void close() { p->stop_processing(p); p->deactivate(p); p->destroy(p); }
   void set(int id, double v, uint32_t at = 0) { pend.push_back({at, id, v}); }
@@ -75,6 +75,20 @@ int main(int argc, char **argv) {
   { Inst a; a.open(fac, &host); drums(a); a.set(P_TEMPO, 5); a.set(P_RUN, 1, 1000); std::vector<float> y; a.render(y, 48000, false, 120, 0, [](int) { return 4096; }); const std::vector<long> o = onsets(y, 0.01, 400);
     chk("RUN bei Abtastwert 1000: erster Einsatz", o.empty() ? -1 : (double)o[0], 1008, 1024); chk("eigener Takt TEMPO 5 (22,1 Schritte/s): Einsätze in 1 s", (double)o.size(), 21, 23);
     a.set(P_RUN, 0); std::vector<float> z; a.render(z, 48000, false, 120, 0, [](int) { return 512; }); double pk = 0; for (size_t i = 24000; i < z.size(); i++) pk = std::max(pk, (double)std::fabs(z[i])); chk("RUN aus: nach 0,5 s still", pk, 0, 1e-6); a.close(); }
+  // 5a. Takt des Hosts bei krummen Werten (44,1 kHz, 137,3 BPM, Start bei Schlag 0,37): die Sechzehntel liegen zwischen den Abtastwerten
+  { std::vector<float> r0; for (int z = 0; z < 3; z++) { Inst a; a.fs = 44100; a.open(fac, &host); drums(a); a.set(P_CLOCK, 1); a.set(P_RUN, 1); std::vector<float> y; unsigned x = 5u;
+      a.render(y, 88200, true, 137.3, 0.37, [&](int) { if (z == 2) { x = x * 1664525u + 1013904223u; return (int)(1 + (x >> 16) % 900); } return z ? 1 : 64; }); a.close();
+      if (z == 0) { r0 = y; const std::vector<long> o = onsets(y, 0.01, 400); chk("Host-Takt 137,3 BPM / 44,1 kHz: Einsätze in 2 s", (double)o.size(), 18, 19); }
+      else chk(z == 1 ? "  Blockgröße 1 bitgleich zu 64" : "  zufällige Blockgrößen bitgleich zu 64", y.size() == r0.size() && std::memcmp(y.data(), r0.data(), r0.size() * sizeof(float)) == 0, 1, 1); } }
+  // 5b. Buchse RUN/STOP: belegt bestimmt das Gate, nach dem Ziehen des Kabels gilt wieder der Parameter RUN
+  { const int PRUN = P_PATCH0 + dfam::I_RUN_STOP; Inst a; a.open(fac, &host); drums(a); a.set(P_TEMPO, 5); a.set(PRUN, dfam::O_VELOCITY + 1); std::vector<float> y; a.render(y, 24000, false, 120, 0, [](int) { return 256; });
+    chk("RUN/STOP ← VELOCITY (5 V), RUN aus: läuft (Einsätze in 0,5 s)", (double)onsets(y, 0.01, 400).size(), 9, 12);
+    a.set(PRUN, 0); y.clear(); a.render(y, 48000, false, 120, 0, [](int) { return 256; }); std::vector<float> tail(y.begin() + 12000, y.end()); chk("Kabel gezogen, RUN aus: steht (Einsätze nach 0,25 s)", (double)onsets(tail, 0.01, 400).size(), 0, 0);
+    a.set(PRUN, dfam::O_VCA_EG + 1); a.set(P_RUN, 1); y.clear(); a.render(y, 24000, false, 120, 0, [](int) { return 256; }); chk("RUN/STOP ← VCA EG (0 V), RUN an: steht", (double)onsets(y, 0.01, 400).size(), 0, 0);
+    a.set(PRUN, 0); y.clear(); a.render(y, 48000, false, 120, 0, [](int) { return 256; }); chk("Kabel gezogen, RUN an: läuft (Einsätze in 1 s)", (double)onsets(y, 0.01, 400).size(), 21, 23); a.close(); }
+  // 5c. QUALITY im Lauf umschalten: der Lauf geht ohne Neubeginn weiter (Einsätze im gleichen Abstand über den Wechsel hinweg)
+  { Inst a; a.open(fac, &host); drums(a); a.set(P_CLOCK, 1); a.set(P_RUN, 1); a.set(P_QUAL, 1, 30000); a.set(P_QUAL, 0, 60000); std::vector<float> y; a.render(y, 96000, true, 120, 0, [](int) { return 512; }); a.close();
+    const std::vector<long> o = onsets(y, 0.01, 400); long jit = 0; for (size_t k = 1; k < o.size(); k++) jit = std::max(jit, std::labs((o[k] - o[k - 1]) - SIX)); chk("QUALITY 2x → 4x → 2x im Lauf: 16 Einsätze", (double)o.size(), 16, 16); chk("  Abstand weicht von 6000 ab um höchstens", (double)jit, 0, 2); }
   // 6. Zustand: speichern, in einer neuen Instanz laden, alle Werte gleich; unlesbarer Zustand wird abgelehnt
   { Inst a; a.open(fac, &host); uint32_t n = a.par->count(a.p); unsigned x = 99; std::vector<double> want(n);
     for (uint32_t id = 0; id < n; id++) { clap_param_info_t inf; a.par->get_info(a.p, id, &inf); x = x * 1664525u + 1013904223u; double v = inf.min_value + (inf.max_value - inf.min_value) * ((x >> 8) % 1000) / 999.0; if (inf.flags & CLAP_PARAM_IS_STEPPED) v = std::round(v); want[id] = v; a.set((int)id, v); }

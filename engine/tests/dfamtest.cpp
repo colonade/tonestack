@@ -66,8 +66,12 @@ static void tEnv() {
   { Setting a; a.lvl1 = 1; for (auto &v : a.vel) v = 0; a.tempo = 0.6; Run r; r.init(a); r.c.press(B_RUN); r.go(1.0); double pk = 0; for (float v : r.y) pk = std::max(pk, (double)std::fabs(v));
     rng("VELOCITY 0: Ausgang stumm (Spitze)", pk, 0, 1e-9); }
   // leiser Folgeschritt schneidet die laute Fahne nicht ab (Schätzung eg_max)
-  { Setting a; a.vel[0] = 1; a.vel[1] = 0.2; a.vcfDecay = 1; a.tempo = 0.4; Run r; r.init(a); r.c.press(B_RUN); r.go(0.2); const double before = r.c.o[O_VCF_EG];
-    while (r.c.step == 0) r.go(0.001); rng("Schritt 2 leiser: VCF EG fällt nicht (Verhältnis)", r.c.o[O_VCF_EG] / before, 0.9, 1.0); }
+  { Setting a; a.vel[0] = 1; a.vel[1] = 0.2; a.vcfDecay = 1; a.tempo = 0.4; Run r; r.init(a); r.c.press(B_RUN); r.go(0.05); const double before = r.c.o[O_VCF_EG]; rng("  (noch auf Schritt 1, Hüllkurve steht)", r.c.step == 0 && before > 7.5, 1, 1);
+    const uint64_t t0 = r.c.trigCount; while (r.c.step == 0) r.go(0.001); r.go(0.003); rng("  (Schritt 2 hat ausgelöst)", (double)(r.c.trigCount - t0), 1, 1);
+    rng("Schritt 2 leiser: VCF EG fällt nicht (Verhältnis)", r.c.o[O_VCF_EG] / before, 0.9, 1.0);
+    // im Anstieg (VCA EG SLOW): ein leiserer Trigger nach 50 ms senkt das Ziel nicht
+    Setting b; b.vcaFast = false; b.vcaDecay = 1; b.vel[0] = 1; b.vel[1] = 0.8; b.tempo = std::log(20 / 0.7) / std::log(1000.0); Run q; q.tapOut = O_VCA_EG; q.init(b); q.c.press(B_RUN); q.go(0.12);
+    double pk = 0; for (size_t i = 0; i < q.tap.size() && i < 5300; i++) pk = std::max(pk, q.tap[i]); rng("VCA EG SLOW, zweiter Trigger leiser nach 50 ms: Spitze vor dem dritten (V)", pk, 7.9, 8.001); }
 }
 static void tSeq() {
   Setting s; s.tempo = 0.6; for (int i = 0; i < 8; i++) s.pitch[i] = (i - 3.5) / 4.0;
@@ -125,7 +129,44 @@ static void tFilter() {
   { Setting a = s; a.hp = true; a.res = 1.0; a.lvlN = 0.05; Run r; r.init(a); r.go(0.1); a.lvlN = 0; r.c.set(a); r.go(1.5); const size_t n = r.y.size();
     rng("HP RES voll, 1 kHz: schwingt (Schätzung hp_k)", rmsOf(r.y, n - 12000, n), 0.005, 1.0);
     a.res = 0.9; a.lvlN = 0.05; r.init(a); r.go(0.1); a.lvlN = 0; r.c.set(a); r.go(1.5); rng("HP RES 0,9: klingt ab", rmsOf(r.y, r.y.size() - 12000, r.y.size()), 0, 1e-4); }
-  rng("Newton: Schritte im letzten Abtastwert", 1, 1, 12);
+  { Setting a = s; a.res = 1; a.lvl1 = 1; a.lvl2 = 1; a.lvlN = 1; a.wave1 = a.wave2 = 1; a.vco2 = 0.83; Core c; c.init(FS, a); int mx = 0; double sum = 0; const int n = 96000; for (int i = 0; i < n; i++) { c.tick(0); mx = std::max(mx, c.lad.iters); sum += c.lad.iters; }
+    rng("Newton bei voller Aussteuerung und Resonanz: höchstens Schritte", mx, 2, 9); rng("Newton: Schritte im Mittel", sum / n, 2, 5); }
+}
+// Fremdanteile (nicht auf Vielfachen von f) gegen die stärkste Teilschwingung, bis 20 kHz
+static double aliasDb(const Setting &s, double f) { Run r; r.init(s); r.go(0.2); r.y.clear(); r.go(65536 / FS + 0.001); const size_t N = 65536; std::vector<std::complex<double>> a(N);
+  for (size_t i = 0; i < N; i++) { const double w = 2 * PI * i / N; a[i] = r.y[i] * (0.35875 - 0.48829 * std::cos(w) + 0.14128 * std::cos(2 * w) - 0.01168 * std::cos(3 * w)); } fft(a);
+  const double kf = f / FS * N; double worst = 0, top = 0; for (size_t k = 30; k < (size_t)(20000.0 / FS * N); k++) { const double h = k / kf, d = std::fabs(h - std::round(h)) * kf, m = std::abs(a[k]); if (d < 12) top = std::max(top, m); else worst = std::max(worst, m); }
+  return 20 * std::log10(worst / top + 1e-30); }
+static void tMore() {
+  // Hard Sync mit krummem Verhältnis: die Korrektur am Rücksprung hält die Fremdanteile klein (ohne sie etwa −31 … −51 dB)
+  for (int wave = 0; wave < 2; wave++) for (int q = 0; q < 2; q++) { Setting s = open(); s.qual = q; s.sync = true; s.lvl2 = 0.2; s.wave2 = wave; s.vco2 = 0.5 + std::log2(2.7 * 517.3 / 130.81) / 10; s.patch[I_VCO1_CV] = SRC_EXT; s.ext[I_VCO1_CV] = std::log2(517.3 / 130.81);
+    char t[96]; std::snprintf(t, sizeof t, "Sync 517,3 Hz, VCO 2 ×2,7, %s, %d-fach: Fremdanteile (dB)", wave ? "Rechteck" : "Dreieck", q ? 4 : 2); rng(t, aliasDb(s, 517.3), -200, -58); }
+  // FM linear: VCO 1 = 10 Hz Dreieck, VCO 2 = 1 kHz, Regler halb → 500 … 1500 Hz, Mittel bleibt 1 kHz (exponentiell läge es höher)
+  { Setting s = open(); s.fm = 0.5; s.vco2 = 0.5 + std::log2(1000 / 130.81) / 10; s.patch[I_VCO1_CV] = SRC_EXT; s.ext[I_VCO1_CV] = std::log2(10 / 130.81); Run r; r.tapOut = O_VCO2; r.init(s); r.go(2.0);
+    double last = -1, fmax = 0, fmin = 1e9; int n = 0; for (size_t i = 4801; i < r.tap.size(); i++) if (r.tap[i - 1] < 0 && r.tap[i] >= 0) { const double tt = i - 1 + (-r.tap[i - 1]) / (r.tap[i] - r.tap[i - 1]); if (last >= 0) { const double f = FS / (tt - last); fmax = std::max(fmax, f); fmin = std::min(fmin, f); n++; } last = tt; }
+    rng("FM halb: höchste Frequenz von VCO 2 (Hz)", fmax, 1440, 1510); rng("FM halb: tiefste Frequenz (Hz)", fmin, 495, 560); rng("FM linear: mittlere Frequenz (Hz)", n / 1.9, 990, 1010); }
+  // VCO 2: SEQ PITCH MOD, EG AMOUNT, Mischer
+  { Setting s = open(); s.pitch[0] = 0.2; Run r; r.tapOut = O_VCO2; const double f0 = 130.81;
+    s.seqPitch = 2; r.init(s); r.go(0.5); rng("SEQ PITCH MOD VCO 2: VCO 2 folgt PITCH (Verhältnis)", freqOf(r.tap, 2400) / f0, 1.996, 2.004);
+    s.seqPitch = 1; r.init(s); r.go(0.5); rng("SEQ PITCH MOD OFF: VCO 2 unverändert", freqOf(r.tap, 2400) / f0, 0.998, 1.002);
+    s.eg2 = 1; s.vcoDecay = 1; s.patch[I_VCO_DECAY] = SRC_EXT; s.ext[I_VCO_DECAY] = 5; r.init(s); r.c.press(B_TRIGGER); r.go(0.05); rng("VCO 2 EG AMOUNT voll: +5 Oktaven (Schätzung)", freqOf(r.tap, 96) / f0, 29.5, 32.2);
+    Setting m = open(); m.lvl2 = 1; Run q; q.init(m); q.go(0.5); rng("Mischer VCO 2 LEVEL voll: Ausgang (Effektivwert)", rmsOf(q.y, 12000, 24000), 0.15, 0.35);
+    m.lvl2 = 0; q.init(m); q.go(0.5); rng("Mischer alle Regler zu: still", rmsOf(q.y, 12000, 24000), 0, 1e-9); }
+  // VCF EG AMOUNT: selbstschwingendes Filter bei 100 Hz, Hüllkurve 8 V, Regler +0,25 → +2 Oktaven (Schätzung vcf_eg_oct)
+  { Setting s = open(); s.cutoff = std::log(100.0 / 20) / std::log(1000.0); s.res = 1; s.lvlN = 0.05; s.vcfDecay = 1; s.patch[I_VCF_DECAY] = SRC_EXT; s.ext[I_VCF_DECAY] = 5; double f[2];
+    for (int k = 0; k < 2; k++) { s.vcfEg = k ? 0.25 : 0; Run r; r.tapOut = O_VCA; r.init(s); r.c.press(B_TRIGGER); r.go(0.5); f[k] = freqOf(r.tap, 12000); }
+    rng("VCF EG AMOUNT +0,25 bei 8 V: Selbstschwingen höher um (Verhältnis)", f[1] / f[0], 3.4, 4.1); }
+  // Eingänge VELOCITY, TRIGGER, NOISE LEVEL; ADV/CLOCK im Stand
+  { Setting s; s.vcfDecay = 1; s.patch[I_VELOCITY] = SRC_EXT; s.ext[I_VELOCITY] = 2.5; Run r; r.init(s); r.c.press(B_TRIGGER); r.go(0.01); rng("VELOCITY-Eingang 2,5 V ersetzt den Regler (voll): VCF EG (V)", r.c.o[O_VCF_EG], 3.9, 4.0); }
+  { Setting s; s.patch[I_TRIGGER] = SRC_EXT; s.ext[I_TRIGGER] = 0; Run r; r.init(s); r.go(0.01); s.ext[I_TRIGGER] = 5; r.c.set(s); r.go(0.01); rng("TRIGGER-Eingang: steigende Flanke löst einmal aus", (double)r.c.trigCount, 1, 1); rng("  ohne weiterzuschalten", r.c.step, 0, 0);
+    s.ext[I_TRIGGER] = 0; r.c.set(s); r.go(0.01); s.ext[I_TRIGGER] = 5; r.c.set(s); r.go(0.01); rng("  zweite Flanke", (double)r.c.trigCount, 2, 2); }
+  { Setting s = open(); s.patch[I_NOISE_LEVEL] = SRC_EXT; s.ext[I_NOISE_LEVEL] = 8; Run r; r.init(s); r.go(0.5); const double on = rmsOf(r.y, 12000, 24000); s.ext[I_NOISE_LEVEL] = 0; r.init(s); r.go(0.5);
+    rng("NOISE LEVEL-Eingang 8 V bei Regler 0: Rauschen (Effektivwert)", on, 0.05, 0.3); rng("NOISE LEVEL 0 V: still", rmsOf(r.y, 12000, 24000), 0, 1e-9); }
+  { Setting s; s.seqPitch = 1; s.wave1 = 1; s.patch[I_ADV_CLOCK] = O_VCO1; s.patch[I_VCO1_CV] = SRC_EXT; s.ext[I_VCO1_CV] = std::log2(10 / 130.81); Run r; r.init(s); r.go(1.0);
+    rng("ADV/CLOCK im Stand: schaltet nicht weiter (Schätzung)", r.c.step, 0, 0); rng("  und löst nicht aus", (double)r.c.trigCount, 0, 0); }
+  // QUALITY im Lauf: kein Neubeginn (Schritt und Hüllkurve bleiben)
+  { Setting s; s.vcfDecay = 1; s.tempo = 0.3; Run r; r.init(s); r.c.press(B_RUN); r.go(0.5); const int st = r.c.step; const double eg = r.c.o[O_VCF_EG]; const uint64_t tc = r.c.trigCount; s.qual = 1; r.c.set(s); r.go(0.001);
+    rng("QUALITY 2x → 4x im Lauf: Überabtastung", r.c.os, 4, 4); rng("  Schritt bleibt", r.c.step, st, st); rng("  Hüllkurve bleibt (Verhältnis)", r.c.o[O_VCF_EG] / eg, 0.99, 1.0); rng("  kein Trigger", (double)(r.c.trigCount - tc), 0, 0); }
 }
 static void tAlias(int qual) {
   // Rechteck und Dreieck 2093 Hz über VCO-Ausgang (innerer Takt, auf 48 kHz gebracht über den Hauptweg mit offenem Filter)
@@ -174,6 +215,6 @@ static void tFuzz(int runs) {
 }
 int main(int argc, char **argv) {
   const std::string m = argc > 1 ? argv[1] : "alle";
-  tVco(); tTempo(); tEnv(); tSeq(); tHost(); tFilter(); tAlias(0); tAlias(1); tSync(); tBits(); tFuzz(m == "kurz" ? 20 : 300);
+  tVco(); tTempo(); tEnv(); tSeq(); tHost(); tFilter(); tAlias(0); tAlias(1); tSync(); tMore(); tBits(); tFuzz(m == "kurz" ? 20 : 300);
   std::printf("%d Abweichungen\n", bad); return bad ? 1 : 0;
 }
