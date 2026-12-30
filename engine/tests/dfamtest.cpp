@@ -164,6 +164,18 @@ static void tMore() {
     rng("NOISE LEVEL-Eingang 8 V bei Regler 0: Rauschen (Effektivwert)", on, 0.05, 0.3); rng("NOISE LEVEL 0 V: still", rmsOf(r.y, 12000, 24000), 0, 1e-9); }
   { Setting s; s.seqPitch = 1; s.wave1 = 1; s.patch[I_ADV_CLOCK] = O_VCO1; s.patch[I_VCO1_CV] = SRC_EXT; s.ext[I_VCO1_CV] = std::log2(10 / 130.81); Run r; r.init(s); r.go(1.0);
     rng("ADV/CLOCK im Stand: schaltet nicht weiter (Schätzung)", r.c.step, 0, 0); rng("  und löst nicht aus", (double)r.c.trigCount, 0, 0); }
+  // Kabel bei anliegender Spannung neu stecken zählt als Flanke; RUN/STOP belegt: das Gate bestimmt den Lauf
+  { Setting s; s.tempo = 0.5; Run r; r.init(s); s.patch[I_RUN_STOP] = SRC_EXT; s.ext[I_RUN_STOP] = 5; r.c.set(s); r.go(0.01); rng("RUN/STOP-Gate hoch: läuft", r.c.run, 1, 1);
+    s.patch[I_RUN_STOP] = SRC_NONE; r.c.set(s); r.c.press(B_STOP); r.go(0.01); rng("Kabel gezogen, gestoppt: steht", r.c.run, 0, 0);
+    s.patch[I_RUN_STOP] = SRC_EXT; r.c.set(s); r.go(0.01); rng("Kabel wieder gesteckt, Gate hoch: läuft", r.c.run, 1, 1);
+    s.ext[I_RUN_STOP] = 0; r.c.set(s); r.go(0.01); rng("Gate tief: steht", r.c.run, 0, 0);
+    Setting t; Run q; q.init(t); q.c.press(B_START); q.go(0.01); t.patch[I_RUN_STOP] = SRC_EXT; t.ext[I_RUN_STOP] = 0; q.c.set(t); q.go(0.01); rng("läuft per Taster, dann Kabel mit 0 V gesteckt: steht", q.c.run, 0, 0); }
+  { Setting t; Run q; q.init(t); t.patch[I_TRIGGER] = SRC_EXT; t.ext[I_TRIGGER] = 5; q.c.set(t); q.go(0.01); t.patch[I_TRIGGER] = SRC_NONE; q.c.set(t); q.go(0.01); t.patch[I_TRIGGER] = SRC_EXT; q.c.set(t); q.go(0.01);
+    rng("TRIGGER zweimal bei 5 V gesteckt: zwei Trigger", (double)q.c.trigCount, 2, 2); }
+  // QUALITY im Lauf: kein Knacken am Ausgang (größter Schritt zwischen Abtastwerten wie im Dauerton)
+  { Setting s = open(); s.lvl1 = 1; Core k; k.init(FS, s); std::vector<float> y(4800); k.process(nullptr, y.data(), 2400); s.qual = 1; k.set(s); k.process(nullptr, y.data() + 2400, 2400);
+    double jump = 0, norm = 0; for (int i = 2395; i < 2440; i++) jump = std::max(jump, (double)std::fabs(y[i] - y[i - 1])); for (int i = 1000; i < 2000; i++) norm = std::max(norm, (double)std::fabs(y[i] - y[i - 1]));
+    rng("QUALITY-Wechsel im Ton: größter Sprung gegen den üblichen (Verhältnis)", jump / norm, 0, 3); }
   // QUALITY im Lauf: kein Neubeginn (Schritt und Hüllkurve bleiben)
   { Setting s; s.vcfDecay = 1; s.tempo = 0.3; Run r; r.init(s); r.c.press(B_RUN); r.go(0.5); const int st = r.c.step; const double eg = r.c.o[O_VCF_EG]; const uint64_t tc = r.c.trigCount; s.qual = 1; r.c.set(s); r.go(0.001);
     rng("QUALITY 2x → 4x im Lauf: Überabtastung", r.c.os, 4, 4); rng("  Schritt bleibt", r.c.step, st, st); rng("  Hüllkurve bleibt (Verhältnis)", r.c.o[O_VCF_EG] / eg, 0.99, 1.0); rng("  kein Trigger", (double)(r.c.trigCount - tc), 0, 0); }

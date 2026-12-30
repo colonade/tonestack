@@ -181,10 +181,13 @@ struct Core {
 
   void init(double fs_, const Setting &s_) { fs = fs_; s = s_; decs[0].init(2); decs[1].init(4); rate(s.qual); reset(); }
   // Überabtastung wählen: nur Raten und Beiwerte, kein Speicher; Zustände (Hüllkurven, Filter, Phasen, Schritt) bleiben
-  void rate(int qual) { s.qual = qual ? 1 : 0; os = s.qual ? 4 : 2; fsO = fs * os; dt = 1 / fsO; lnDec = std::log(e.dec_level);
+  void rate(int qual) { const int was = os; Decim &old = dec(); s.qual = qual ? 1 : 0; os = s.qual ? 4 : 2; fsO = fs * os; dt = 1 / fsO; lnDec = std::log(e.dec_level);
     smK = 1 - std::exp(-dt / e.smooth_s); const double q = std::log(e.att_over / (e.att_over - 1));
     aEg = 1 - std::exp(-dt * q / sp.att_eg); aFast = 1 - std::exp(-dt * q / sp.att_fast); aSlow = 1 - std::exp(-dt * q / sp.att_slow);
-    for (auto &m : mDec) m.x = -1; mTk = -1; dec().reset(); }
+    for (auto &m : mDec) m.x = -1; mTk = -1; // Wechsel im Lauf: der neue Abwärtstaster übernimmt den Inhalt des alten (2 → 4: jeden Wert doppelt, 4 → 2: jeden zweiten), der Ausgang läuft ohne Knacken weiter
+    Decim &nw = dec(); if (&nw != &old && was != os && !old.z.empty() && !nw.z.empty()) { nw.pos = 0;
+      for (int i = 0; i < nw.N; i++) { const int back = nw.N - 1 - i, ob = os > was ? back / 2 : back * 2;   // back: Alter in Abtastwerten des neuen Takts (0 = jüngster)
+        nw.z[i] = ob < old.N ? old.z[((old.pos - 1 - ob) % old.N + old.N) % old.N] : 0.0; } } }
   void reset() { v1.wave = s.wave1; v2.wave = s.wave2; v1.reset(0); v2.reset(0.25); lad.reset(); decs[0].reset(); decs[1].reset(); rng = 0x2545F491u;
     gVco.reset(); gVcf.reset(); gVca.reset(); hostPend = -1; clk = 0; step = 0; run = false; btn = 0; gTrig = gRun = gAdv = false; trigLeft = 0;
     for (auto &v : o) v = 0; smInit = false; trigCount = 0; }
@@ -212,22 +215,24 @@ struct Core {
     const double vRun = in(I_RUN_STOP, 0, 0), vAdv = in(I_ADV_CLOCK, 0, 0), vTrg = in(I_TRIGGER, 0, 0);
     const double velV = in(I_VELOCITY, clamp01(s.vel[step]) * sp.vel_v, 0);
     bool trig = false, advance = false;
-    if (patched(I_RUN_STOP)) { const bool was = gRun; edge(vRun, gRun); if (gRun != was) { run = gRun; clk = 0; } }   // Gate: läuft weiter, ohne Trigger
-    else { if (btn & B_RUN) btn |= run ? B_STOP : B_START;
+    // Gate an RUN/STOP: belegt bestimmt es den Lauf (hoch läuft, tief steht), ohne Trigger. Die Schwellenzustände freier Buchsen fallen zurück, damit
+    // ein neu gestecktes Kabel mit anliegender Spannung als steigende Flanke zählt
+    if (patched(I_RUN_STOP)) { edge(vRun, gRun); if (run != gRun) { run = gRun; clk = 0; } }
+    else { gRun = false; if (btn & B_RUN) btn |= run ? B_STOP : B_START;
       if ((btn & B_START) && !run) { run = true; clk = 0; trig = true; }                                           // Taster: Start löst aus
       if (btn & B_STOP) run = false; }
     if (btn & B_ADVANCE) advance = true;            // weiter ohne Trigger
     if (btn & B_TRIGGER) trig = true;               // aktueller Schritt, ohne weiterzuschalten
     btn = 0;
     bool tick8 = false;
-    if (patched(I_ADV_CLOCK)) { if (edge(vAdv, gAdv) && run) tick8 = true; }
-    else if (run && !s.hostClock) { const double tk = clamp01(s.tempo), tc = in(I_TEMPO, 0, 0);
+    if (patched(I_ADV_CLOCK)) { if (edge(vAdv, gAdv) && run) tick8 = true; } else gAdv = false;
+    if (!patched(I_ADV_CLOCK) && run && !s.hostClock) { const double tk = clamp01(s.tempo), tc = in(I_TEMPO, 0, 0);
       if (tk != mTk || tc != mTc) { mTk = tk; mTc = tc; mTf = sp.tempo_lo * std::pow(sp.tempo_hi / sp.tempo_lo, tk) * std::pow(2.0, tc); }
       clk += std::min(0.5, mTf * dt); if (clk >= 1) { clk -= 1; tick8 = true; } }
     if (tick8) { advance = true; if (!patched(I_TRIGGER)) trig = true; }
     if (advance) step = (step + 1) & 7;
     if (hostPend >= 0) { step = hostPend; hostPend = -1; advance = true; if (!patched(I_TRIGGER)) trig = true; }
-    if (patched(I_TRIGGER) && edge(vTrg, gTrig)) trig = true;
+    if (patched(I_TRIGGER)) { if (edge(vTrg, gTrig)) trig = true; } else gTrig = false;
     if (trig) fire(advance ? in(I_VELOCITY, clamp01(s.vel[step]) * sp.vel_v, 0) : velV);
     const double pitchV = std::max(-1.0, std::min(1.0, s.pitch[step])) * sp.pitch_v;
 

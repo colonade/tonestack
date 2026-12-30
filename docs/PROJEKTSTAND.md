@@ -55,7 +55,7 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   Parameter engine/src/mothers_params.hpp (58). Zusätze gegenüber der Vorlage: RUN/STOP als Parameter, CLOCK „Host“ (Schritt = Sechzehntel der
   Liedposition modulo 8), EXT AUDIO vom Audioeingang, OUTPUT, QUALITY. Gebaut von engine/build.sh als build/Mothers_Drummer.clap; noch nicht in
   scripts/plugins.txt, also kein VST3, kein Mac/Windows, kein Paket, kein Release; kein WebAssembly, keine Webseite.
-- Prüfungen: dfamtest 105 ohne Abweichung (auch mit ASan/UBSan), motherstest 31 (Takt des Hosts bitgleich bei jeder Blockgröße, auch 137,3 BPM
+- Prüfungen: dfamtest 112 ohne Abweichung (auch mit ASan/UBSan), motherstest 31 (Takt des Hosts bitgleich bei jeder Blockgröße, auch 137,3 BPM
   bei 44,1 kHz; RUN/STOP-Buchse; QUALITY im Lauf; Zustand), mothersguitest bestanden, paramtext (58 Parameter), rtcheck, clapstress ohne Befund.
   Rechenlast 3,8 % (2-fach) / 7,3 % (4-fach) eines Kerns hier.
 - Unabhängige Prüfung (frischer Prüfer, 9 Befunde, keiner kritisch), umgesetzt: QUALITY forderte im Audio-Teil Speicher an und setzte den Klang
@@ -64,6 +64,9 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   ergänzt, Gegenprobe: 15 eingebaute Fehler werden alle erkannt); Decay-Faktoren und Taktfrequenz nur bei Änderung neu gerechnet (−17 %
   Rechenlast); Laufzeit als feste Zahl. Nicht umgesetzt (übernommen aus den Geschwister-Plugins, betrifft alle): Sperre und Freigabe von Speicher
   im Audio-Teil beim Weiterreichen der Regler-Ereignisse der Oberfläche (emit_gui), Ersatzpuffer bei Blöcken über der zugesagten Größe.
+- Zweite Durchsicht nach den Korrekturen (eigene, nicht unabhängig), drei Befunde, behoben: ein bei anliegender Spannung neu gestecktes Kabel an
+  RUN/STOP, TRIGGER oder ADV/CLOCK wurde nicht als Flanke erkannt; an belegtem RUN/STOP hielt ein Gate von 0 V einen per Taster gestarteten Lauf
+  nicht an; der QUALITY-Wechsel knackte (Sprung 0,10 der Vollaussteuerung, jetzt übernimmt der neue Abwärtstaster den Inhalt des alten).
 - Offen im Kern: siehe „Stand des Kerns“ in SCHALTPLAN.md (u. a. Takt auf dem Abtastraster, Hochpass als Platzhalter, höhere VELOCITY verlängert
   laut Handbuch das Decay leicht – noch nicht nachgebildet).
 - Entscheidungen des Nutzers stehen aus: Gerät zum Messen (kaufen/leihen), Frontplatte (bisher eigene Zeichnung), ob die Zusätze so bleiben,
