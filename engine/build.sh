@@ -65,6 +65,10 @@ $CXX -O3 -std=c++17 -fPIC -shared -fvisibility=hidden -static-libgcc -static-lib
     -Isrc -Igen -Ithird_party clap/fakeeiplugin.cpp -o build/FakeEi_MFC42.clap $($PKGC --cflags --libs cairo x11) -lpthread
 $CXX -O3 -std=c++17 -fPIC -shared -fvisibility=hidden -static-libgcc -static-libstdc++ -fmacro-prefix-map=third_party/= $HARD \
     -Isrc -Igen -Ithird_party clap/etluschplugin.cpp -o build/Etlusch.clap $($PKGC --cflags --libs cairo x11) -lpthread
+# Mothers Drummer (ab 2026-12-30): vorerst nur CLAP für Linux, noch nicht in scripts/plugins.txt (kein VST3, kein Paket, kein Mac/Windows)
+$CXX -O3 -std=c++17 -fPIC -shared -fvisibility=hidden -static-libgcc -static-libstdc++ -fmacro-prefix-map=third_party/= $HARD \
+    -Isrc -Igen -Ithird_party clap/mothersplugin.cpp -o build/Mothers_Drummer.clap $($PKGC --cflags --libs cairo x11) -lpthread
+"${STRIP:-strip}" --remove-section=.comment --remove-section=.note build/Mothers_Drummer.clap
 # wie dh_strip: Abschnitte .comment (Übersetzer-Kennung) und .note entfernen (Lintian: binary-has-unneeded-section)
 while IFS='|' read -r NAME REST; do case "$NAME" in ''|'#'*) continue;; esac
   "${STRIP:-strip}" --remove-section=.comment --remove-section=.note "build/$NAME.clap"; done < "$R/scripts/plugins.txt"
@@ -169,6 +173,8 @@ g++ -O3 -std=c++17 -Isrc tests/svt3test.cpp -o build/svt3test; g++ -O3 -std=c++1
 g++ -O3 -std=c++17 -Isrc tests/mfc42test.cpp -o build/mfc42test
 g++ -O3 -std=c++17 -Isrc tests/etluschtest.cpp -o build/etluschtest
 g++ -O3 -std=c++17 -Isrc tests/dfamtest.cpp -o build/dfamtest
+g++ -O2 -std=c++17 -Ithird_party -Isrc tests/motherstest.cpp -ldl -o build/motherstest
+g++ -O2 -std=c++17 -Ithird_party -Isrc tests/mothersguitest.cpp -ldl $(pkg-config --cflags --libs cairo x11) -o build/mothersguitest
 g++ -O1 -g -std=c++17 -Ithird_party tests/clapstress.cpp -ldl -lpthread $(pkg-config --cflags --libs x11) -o build/clapstress
 g++ -O1 -g -fsanitize=address -std=c++17 -Isrc -Igen tests/switchtest.cpp -o build/switchtest
 echo "Testwerkzeuge: build/harness, build/hosttest, build/plugtest, build/paramtext, build/fakeeiplugtest, build/rtcheck, build/swprobe, build/swrand, build/defaults, build/guitest, build/yguitest, build/b15guitest, build/gkguitest, build/g100guitest, build/b3guitest, build/svtguitest, build/weqguitest, build/u76guitest, build/b15test, build/b15amp, build/b15pre, build/svtpre, build/slopre, build/gktest, build/g100test, build/b3test, build/svttest, build/weqtest, build/u76test, build/clapstress, build/switchtest, build/kaiguitest, build/blechguitest, build/wisentguitest, build/viereckguitest, build/cultecguitest, build/kaitest, build/blechtest, build/blechcache, build/wisenttest, build/viereck_test, build/cultec_test, build/svt3guitest, build/svt3test, build/svt3pwr, build/svt3amp, build/fakeeiguitest, build/mfc42test, build/etluschguitest, build/etluschtest"

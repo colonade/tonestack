@@ -47,7 +47,9 @@ static void tTempo() {
   s.patch[I_TEMPO] = SRC_EXT; s.ext[I_TEMPO] = 1; r.init(s); r.c.press(B_RUN); r.go(2.0); rng("TEMPO CV +1 V verdoppelt", ((double)r.c.trigCount - 1) / (a - 1), 1.95, 2.05);
 }
 static double fallTime(int out, Setting s, double sec) { Run r; r.tapOut = out; r.init(s); r.c.press(B_TRIGGER); r.go(sec);
-  for (size_t i = 1; i < r.tap.size(); i++) if (r.tap[i] <= 0.05 * 8.0 && r.tap[i - 1] > 0.05 * 8.0) return i / FS; return -1; }
+  size_t pk = 0; for (size_t i = 1; i < r.tap.size(); i++) if (r.tap[i] > r.tap[pk]) pk = i;   // ab der Spitze (1 ms Anstieg davor)
+  for (size_t i = pk + 1; i < r.tap.size(); i++) if (r.tap[i] <= 0.05 * 8.0 && r.tap[i - 1] > 0.05 * 8.0) return (i - pk) / FS;
+  return -1; }
 static void tEnv() {
   Setting s; s.vcfDecay = 0; rng("VCF DECAY links: Zeit bis 5 % (s)", fallTime(O_VCF_EG, s, 0.1), 0.0098, 0.0102);
   s.vcfDecay = 1; rng("VCF DECAY rechts: Zeit bis 5 % (s)", fallTime(O_VCF_EG, s, 11), 9.9, 10.1);
@@ -56,6 +58,8 @@ static void tEnv() {
     double t = -1, pk = 0; for (size_t i = 0; i < r.tap.size(); i++) { pk = std::max(pk, r.tap[i]); if (t < 0 && r.tap[i] >= 7.999) t = (i + 1) / FS; }
     if (fast) rng("VCA EG FAST: Anstieg bis 8 V (s)", t, 0.0009, 0.0011); else rng("VCA EG SLOW: Anstieg bis 8 V (s)", t, 0.099, 0.101);
     rng(fast ? "VCA EG FAST: Spitze (V)" : "VCA EG SLOW: Spitze (V)", pk, 7.99, 8.001); }
+  { Setting a; a.vcfDecay = 1; a.vcoDecay = 1; Run r; r.tapOut = O_VCF_EG; r.init(a); r.c.press(B_TRIGGER); r.go(0.01); double t = -1; for (size_t i = 0; i < r.tap.size(); i++) if (t < 0 && r.tap[i] >= 7.999) t = (i + 1) / FS;
+    rng("VCF EG: Anstieg bis 8 V (s), Handbuch 1 ms", t, 0.0009, 0.0011); }
   // VELOCITY: Höhe aller drei Hüllkurven; 0 = stumm
   { Setting a; a.vel[0] = 0.5; a.vcoDecay = a.vcfDecay = a.vcaDecay = 1; Run r; r.init(a); r.c.press(B_TRIGGER); r.go(0.01);
     rng("VELOCITY 2,5 V: VCO EG (V)", r.c.o[O_VCO_EG], 3.9, 4.0); rng("VELOCITY 2,5 V: VCF EG (V)", r.c.o[O_VCF_EG], 3.9, 4.0); rng("VELOCITY 2,5 V: VCA EG (V)", r.c.o[O_VCA_EG], 3.9, 4.0); }
@@ -89,10 +93,17 @@ static void tSeq() {
   { Setting g = s; g.patch[I_TRIGGER] = SRC_EXT; g.ext[I_TRIGGER] = 0; Run q; q.init(g); q.c.press(B_RUN); q.go(0.5);
     rng("TRIGGER belegt (0 V): nur der Start-Trigger", (double)q.c.trigCount, 1, 1); rng("TRIGGER belegt: Schritte laufen weiter (Schritt nach 0,5 s)", q.c.step, 1, 7); }
 }
+static void tHost() {
+  Setting s; s.hostClock = true; Run r; r.init(s); r.c.press(B_START); r.go(0.5); rng("Takt von außen: eigener Taktgeber ruht (nur Start-Trigger)", (double)r.c.trigCount, 1, 1);
+  r.c.hostStep(5); r.go(0.001); rng("hostStep(5): Schritt 6", r.c.step, 5, 5); rng("hostStep löst aus", (double)r.c.trigCount, 2, 2);
+  r.c.press(B_STOP); r.go(0.001); rng("B_STOP: steht", r.c.run, 0, 0); r.c.press(B_START); r.go(0.001); rng("B_START: läuft", r.c.run, 1, 1); rng("B_START löst aus", (double)r.c.trigCount, 3, 3);
+  { Setting v = open(); v.lvl1 = 1; v.volume = 0.5; Run q; q.tapOut = O_VCA; q.init(v); q.go(0.2); double pk = 0; for (size_t i = 4800; i < q.tap.size(); i++) pk = std::max(pk, std::fabs(q.tap[i]));
+    rng("VCA-Ausgang hinter VOLUME (0,5 → ein Viertel von 2,5 V)", pk, 0.60, 0.65); }
+}
 static double gainAt(Setting s, double f) { const int n = (int)FS; std::vector<float> in(n); for (int i = 0; i < n; i++) in[i] = (float)(0.2 * std::sin(2 * PI * f * i / FS));
   s.patch[I_EXT_AUDIO] = SRC_EXT; s.lvlN = 1; Run r; r.init(s); r.go(1.0, in.data());
-  // Eingang 0,2 · 5 V · Mischer 0,5 = 0,5 V Spitze; Ausgang /10 V · VOLUME² (1)
-  return 20 * std::log10(rmsOf(r.y, n / 2, n) / (0.5 / 10 / std::sqrt(2.0))); }
+  // Eingang 0,2 · 5 V · Mischer 0,5 = 0,5 V Spitze; Ausgang /6 V · VOLUME² (1)
+  return 20 * std::log10(rmsOf(r.y, n / 2, n) / (0.5 / 6 / std::sqrt(2.0))); }
 static void tFilter() {
   Setting s = open(); s.cutoff = std::log(1000.0 / 20) / std::log(1000.0);   // 1 kHz
   // kleiner Pegel, damit die Ladder linear arbeitet
@@ -163,6 +174,6 @@ static void tFuzz(int runs) {
 }
 int main(int argc, char **argv) {
   const std::string m = argc > 1 ? argv[1] : "alle";
-  tVco(); tTempo(); tEnv(); tSeq(); tFilter(); tAlias(0); tAlias(1); tSync(); tBits(); tFuzz(m == "kurz" ? 20 : 300);
+  tVco(); tTempo(); tEnv(); tSeq(); tHost(); tFilter(); tAlias(0); tAlias(1); tSync(); tBits(); tFuzz(m == "kurz" ? 20 : 300);
   std::printf("%d Abweichungen\n", bad); return bad ? 1 : 0;
 }

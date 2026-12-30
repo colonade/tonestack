@@ -6,7 +6,7 @@
 //    „Linear FM“ von VCO 1 auf VCO 2;
 //  - weißes Rauschen, Mischer mit drei Kanälen, 4-Pol-Ladder (tanh je Stufe, Trapezregel, Newton über die vier Stufen), Tiefpass am vierten
 //    Abgriff, Hochpass vorläufig als Mischung der Abgriffe; VCA;
-//  - drei Hüllkurven (VCO, VCF, VCA) mit spannungssteuerbarem Decay, Höhe nach VELOCITY; Sequencer mit 8 Schritten, Taktgeber 0,7 … 700 Hz;
+//  - drei Hüllkurven (VCO, VCF, VCA) mit 1 ms Anstieg (VCA umschaltbar 100 ms) und spannungssteuerbarem Decay, Höhe nach VELOCITY; Sequencer mit 8 Schritten, Taktgeber 0,7 … 700 Hz;
 //  - Patchfeld: 15 Eingänge, 9 Ausgänge; je Eingang die feste Vorbelegung, ein Ausgang (um einen inneren Abtastwert verzögert) oder ein
 //    äußerer Wert.
 // Gerechnet wird mit 2- oder 4-facher Überabtastung; Spannungen in Volt.
@@ -24,7 +24,7 @@ enum In { I_TRIGGER, I_VCA_CV, I_VELOCITY, I_VCA_DECAY, I_EXT_AUDIO, I_VCF_DECAY
 enum Out { O_VCA, O_VCA_EG, O_VCF_EG, O_VCO_EG, O_VCO1, O_VCO2, O_TRIGGER, O_VELOCITY, O_PITCH, N_OUT };
 constexpr int SRC_NONE = -1;      // Buchse frei: feste Vorbelegung
 constexpr int SRC_EXT = N_OUT;    // äußerer Wert (Setting::ext bzw. Audioeingang bei EXT AUDIO)
-enum Btn { B_RUN = 1, B_TRIGGER = 2, B_ADVANCE = 4 };
+enum Btn { B_RUN = 1, B_TRIGGER = 2, B_ADVANCE = 4, B_START = 8, B_STOP = 16 };   // B_RUN schaltet um; B_START/B_STOP setzen (Parameter des Plugins)
 
 // Belegt (Handbuch): Bereiche und Pegel
 struct Spec {
@@ -33,6 +33,7 @@ struct Spec {
   double cut_lo = 20, cut_hi = 20000;        // CUTOFF
   double vcf_dec_lo = 0.010, vcf_dec_hi = 10;   // VCF DECAY 10 ms … 10 s
   double att_fast = 0.001, att_slow = 0.100;    // VCA EG FAST / SLOW
+  double att_eg = 0.001;                     // Anstieg der VCO- und der VCF-Hüllkurve (Handbuch S. 20)
   double tempo_lo = 0.7, tempo_hi = 700;     // TEMPO in Schritten je Sekunde
   double pitch_v = 5, vel_v = 5;             // PITCH ±5 V, VELOCITY 0 … 5 V
   double eg_v = 8;                           // EG-Ausgänge 0 … +8 V
@@ -49,10 +50,11 @@ struct Est {
   double dec_lo = 0.010, dec_hi = 10;        // VCO DECAY und VCA DECAY wie VCF DECAY angenommen
   double dec_level = 0.05;                   // „Decay-Zeit“ = Zeit bis auf diesen Bruchteil (3 Zeitkonstanten)
   double dec_cv_v = 10;                      // Decay-CV: 10 V entsprechen dem ganzen Reglerweg
-  double att_over = 1.3;                     // VCA-Attack: Ladekurve zielt auf das 1,3-fache und endet beim Zielwert
+  double att_over = 1.3;                     // Anstieg: Ladekurve zielt auf das 1,3-fache und endet beim Zielwert
   bool eg_max = true;                        // Trigger lädt die Hüllkurve nur nach oben (leiser Folgeschritt schneidet nicht ab)
   double noise_rms = 1.7;                    // Rauschen (V effektiv), Gauß-ähnlich
-  double noise_cv_v = 8;                     // NOISE LEVEL: 0 … +8 V entspricht dem Reglerweg
+  double noise_cv_v = 8;                     // NOISE LEVEL: 0 … +8 V entspricht dem Reglerweg (wird zum Regler addiert)
+  double noise_lim = 6.0;                    // Rausch-/EXT-Kanal: weiche Grenze (V); „may clip the noise VCA“
   double mix_gain = 0.5;                     // Mischer: Regler voll = Faktor
   double lad_v0 = 5.0;                       // Ladder: Spannung, auf die die tanh-Kennlinie bezogen ist
   double res_k = 5.0;                        // RESONANCE voll: Rückkopplung k (Selbstschwingen ab k = 4, etwa 3 Uhr)
@@ -61,7 +63,7 @@ struct Est {
   double vcf_mod_oct = 1.0;                  // NOISE/VCF MOD voll: Oktaven je Volt
   double vca_cv_max = 1.25;                  // VCA: Steuerspannung begrenzt bei 10 V
   double vca_lim = 6.0;                      // VCA-Ausgang: weiche Grenze (V)
-  double out_v = 10.0;                       // Ausgang: Volt für Vollaussteuerung 1,0
+  double out_v = 6.0;                        // Ausgang: Volt für Vollaussteuerung 1,0 (= weiche Grenze des VCA)
   double thr_hi = 2.5, thr_lo = 1.0;         // Schaltschwellen der Gate-/Takteingänge
   double smooth_s = 0.003;                   // Glättung der Regler
 };
@@ -86,6 +88,7 @@ struct Setting {   // Regler 0 … 1 wie der Potiweg; beidseitige −1 … +1
   int patch[N_IN];                           // SRC_NONE, Ausgang 0 … 8 oder SRC_EXT
   double ext[N_IN];                          // äußere Spannung je Eingang (bei SRC_EXT; EXT AUDIO: Audioeingang · ext)
   int qual = 0;                              // 0 2-fach, 1 4-fach
+  bool hostClock = false;                    // Takt von außen über Core::hostStep (Zusatz des Plugins); der eigene Taktgeber ruht
   Setting() { for (int i = 0; i < N_IN; i++) { patch[i] = SRC_NONE; ext[i] = 0; } ext[I_EXT_AUDIO] = 5; }
 };
 
@@ -114,6 +117,14 @@ struct Osc {
     const double before = val(), sb = slope(inc); p = 0; const double after = val();
     blep(a, after - before); if (!wave) blamp(a, 4.0 * inc - sb); }
   double out() { const double y = val(), o = last + cPrev; last = y + cCur; cPrev = cCur = 0; return o; }
+};
+
+// Hüllkurve: Anstieg als Ladekurve bis zum Zielwert, danach Abfall mit dem Faktor kDec je Abtastwert
+struct Eg {
+  double e = 0, tgt = 0; bool att = false;
+  void reset() { e = tgt = 0; att = false; }
+  void fire(double t, bool onlyUp) { if (!onlyUp || t > e) { tgt = t; att = true; } }
+  void step(double aAtt, double over, double kDec) { if (att) { e += (over * tgt - e) * aAtt; if (e >= tgt) { e = tgt; att = false; } } else e *= kDec; }
 };
 
 // 4-Pol-Ladder: dy1 = ω(tanh(u − k·y4) − tanh(y1)), dyi = ω(tanh(y(i−1)) − tanh(yi)); Trapezregel mit vorverzerrter Frequenz, Newton
@@ -156,7 +167,7 @@ struct Decim {
 struct Core {
   Spec sp; Est e; Setting s; double fs = 48000, fsO = 96000, dt = 1 / 96000.0; int os = 2;
   Osc v1, v2; Ladder lad; Decim dec; uint32_t rng = 0x2545F491u;
-  double eVco = 0, eVcf = 0, eVca = 0, vcaTgt = 0; bool vcaAtt = false;
+  Eg gVco, gVcf, gVca; double aEg = 1, aFast = 1, aSlow = 1; int hostPend = -1;
   double clk = 0; int step = 0; bool run = false; int btn = 0;
   bool gTrig = false, gRun = false, gAdv = false;   // Zustände der Schwellen an den Eingängen
   double trigLeft = 0;                              // Rest des Trigger-Pulses (s)
@@ -165,12 +176,14 @@ struct Core {
   uint64_t trigCount = 0;                           // Zähler der Trigger (Prüfprogramm, Anzeige)
 
   void init(double fs_, const Setting &s_) { fs = fs_; s = s_; os = s.qual ? 4 : 2; fsO = fs * os; dt = 1 / fsO; dec.init(os);
-    smK = 1 - std::exp(-dt / e.smooth_s); reset(); }
+    smK = 1 - std::exp(-dt / e.smooth_s); const double q = std::log(e.att_over / (e.att_over - 1));
+    aEg = 1 - std::exp(-dt * q / sp.att_eg); aFast = 1 - std::exp(-dt * q / sp.att_fast); aSlow = 1 - std::exp(-dt * q / sp.att_slow); reset(); }
   void reset() { v1.wave = s.wave1; v2.wave = s.wave2; v1.reset(0); v2.reset(0.25); lad.reset(); dec.reset(); rng = 0x2545F491u;
-    eVco = eVcf = eVca = vcaTgt = 0; vcaAtt = false; clk = 0; step = 0; run = false; btn = 0; gTrig = gRun = gAdv = false; trigLeft = 0;
+    gVco.reset(); gVcf.reset(); gVca.reset(); hostPend = -1; clk = 0; step = 0; run = false; btn = 0; gTrig = gRun = gAdv = false; trigLeft = 0;
     for (auto &v : o) v = 0; smInit = false; trigCount = 0; }
   void set(const Setting &s_) { const int q = s.qual; s = s_; s.qual = q; }   // Überabtastung nur über init
   void press(int b) { btn |= b; }
+  void hostStep(int idx) { hostPend = idx & 7; }   // äußerer Takt: Schritt setzen und auslösen (beim nächsten Abtastwert)
   int latency() const { return dec.latency(); }
 
   double noise() { double a = 0; for (int i = 0; i < 4; i++) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; a += rng * (1.0 / 4294967296.0) - 0.5; }
@@ -184,8 +197,7 @@ struct Core {
 
   void fire(double velV) {
     const double tgt = std::max(0.0, std::min(sp.vel_v, velV)) * sp.eg_v / sp.vel_v; trigCount++; trigLeft = sp.trig_s;
-    if (e.eg_max) { eVco = std::max(eVco, tgt); eVcf = std::max(eVcf, tgt); } else { eVco = eVcf = tgt; }
-    if (!e.eg_max || tgt > eVca) { vcaTgt = tgt; vcaAtt = true; } }
+    gVco.fire(tgt, e.eg_max); gVcf.fire(tgt, e.eg_max); gVca.fire(tgt, e.eg_max); }
 
   // ein innerer Abtastwert; x = Audioeingang (−1 … 1). Rückgabe: Ausgang (Vollaussteuerung 1,0)
   double tick(double x) {
@@ -194,26 +206,28 @@ struct Core {
     const double velV = in(I_VELOCITY, clamp01(s.vel[step]) * sp.vel_v, 0);
     bool trig = false, advance = false;
     if (patched(I_RUN_STOP)) { const bool was = gRun; edge(vRun, gRun); if (gRun != was) { run = gRun; clk = 0; } }   // Gate: läuft weiter, ohne Trigger
-    else if (btn & B_RUN) { run = !run; if (run) { clk = 0; trig = true; } }                                          // Taster: Start löst aus
+    else { if (btn & B_RUN) btn |= run ? B_STOP : B_START;
+      if ((btn & B_START) && !run) { run = true; clk = 0; trig = true; }                                           // Taster: Start löst aus
+      if (btn & B_STOP) run = false; }
     if (btn & B_ADVANCE) advance = true;            // weiter ohne Trigger
     if (btn & B_TRIGGER) trig = true;               // aktueller Schritt, ohne weiterzuschalten
     btn = 0;
     bool tick8 = false;
     if (patched(I_ADV_CLOCK)) { if (edge(vAdv, gAdv) && run) tick8 = true; }
-    else if (run) { const double f = sp.tempo_lo * std::pow(sp.tempo_hi / sp.tempo_lo, clamp01(s.tempo)) * std::pow(2.0, in(I_TEMPO, 0, 0));
+    else if (run && !s.hostClock) { const double f = sp.tempo_lo * std::pow(sp.tempo_hi / sp.tempo_lo, clamp01(s.tempo)) * std::pow(2.0, in(I_TEMPO, 0, 0));
       clk += std::min(0.5, f * dt); if (clk >= 1) { clk -= 1; tick8 = true; } }
     if (tick8) { advance = true; if (!patched(I_TRIGGER)) trig = true; }
     if (advance) step = (step + 1) & 7;
+    if (hostPend >= 0) { step = hostPend; hostPend = -1; advance = true; if (!patched(I_TRIGGER)) trig = true; }
     if (patched(I_TRIGGER) && edge(vTrg, gTrig)) trig = true;
     if (trig) fire(advance ? in(I_VELOCITY, clamp01(s.vel[step]) * sp.vel_v, 0) : velV);
     const double pitchV = std::max(-1.0, std::min(1.0, s.pitch[step])) * sp.pitch_v;
 
     // --- Hüllkurven ---
-    eVco *= decayK(s.vcoDecay, in(I_VCO_DECAY, 0, 0), e.dec_lo, e.dec_hi);
-    eVcf *= decayK(s.vcfDecay, in(I_VCF_DECAY, 0, 0), sp.vcf_dec_lo, sp.vcf_dec_hi);
-    if (vcaAtt) { const double T = s.vcaFast ? sp.att_fast : sp.att_slow, tau = T / std::log(e.att_over / (e.att_over - 1));
-      eVca += (e.att_over * vcaTgt - eVca) * (1 - std::exp(-dt / tau)); if (eVca >= vcaTgt) { eVca = vcaTgt; vcaAtt = false; } }
-    else eVca *= decayK(s.vcaDecay, in(I_VCA_DECAY, 0, 0), e.dec_lo, e.dec_hi);
+    gVco.step(aEg, e.att_over, decayK(s.vcoDecay, in(I_VCO_DECAY, 0, 0), e.dec_lo, e.dec_hi));
+    gVcf.step(aEg, e.att_over, decayK(s.vcfDecay, in(I_VCF_DECAY, 0, 0), sp.vcf_dec_lo, sp.vcf_dec_hi));
+    gVca.step(s.vcaFast ? aFast : aSlow, e.att_over, decayK(s.vcaDecay, in(I_VCA_DECAY, 0, 0), e.dec_lo, e.dec_hi));
+    const double eVco = gVco.e, eVcf = gVcf.e, eVca = gVca.e;
 
     // --- Regler glätten ---
     const double seq1 = s.seqPitch == 0 ? pitchV : 0, seq2 = s.seqPitch != 1 ? pitchV : 0;
@@ -239,8 +253,8 @@ struct Core {
     // --- Rauschen, Mischer, Filter ---
     const double nz = noise() * e.noise_rms;
     const double src = in(I_EXT_AUDIO, nz, x);
-    const double lN = clamp01(sm[5] + in(I_NOISE_LEVEL, 0, 0) / e.noise_cv_v);
-    const double mix = e.mix_gain * (sm[4] * a1 + lN * src + sm[6] * a2);
+    const double lN = std::max(0.0, std::min(2.0, sm[5] + in(I_NOISE_LEVEL, 0, 0) / e.noise_cv_v));
+    const double mix = e.mix_gain * (sm[4] * a1 + softLim(lN * src, e.noise_lim) + sm[6] * a2);
     const double modSrc = in(I_VCF_MOD, nz, 0);
     const double octC = sm[2] + std::max(-1.0, std::min(1.0, s.vcfEg)) * eVcf * e.vcf_eg_oct / sp.eg_v + clamp01(s.vcfMod) * e.vcf_mod_oct * modSrc;
     const double fc = std::max(5.0, std::min(0.45 * fs, sp.cut_lo * std::pow(2.0, octC)));
@@ -249,11 +263,11 @@ struct Core {
 
     // --- VCA, Ausgänge ---
     const double g = std::max(0.0, std::min(e.vca_cv_max, (eVca + in(I_VCA_CV, 0, 0)) / sp.eg_v));
-    const double vca = softLim(g * filt, e.vca_lim);
+    const double vca = softLim(g * filt, e.vca_lim) * sm[7] * sm[7];   // VCA-Ausgang hinter VOLUME (Handbuch S. 25)
     if (trigLeft > 0) trigLeft -= dt;
     o[O_VCA] = vca; o[O_VCA_EG] = eVca; o[O_VCF_EG] = eVcf; o[O_VCO_EG] = eVco; o[O_VCO1] = a1; o[O_VCO2] = a2;
     o[O_TRIGGER] = trigLeft > 0 ? sp.trig_v : 0; o[O_VELOCITY] = clamp01(s.vel[step]) * sp.vel_v; o[O_PITCH] = pitchV;
-    return vca * sm[7] * sm[7] / e.out_v; }
+    return vca / e.out_v; }
 
   // in darf nullptr sein
   void process(const float *in_, float *out, int n) {
