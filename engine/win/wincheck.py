@@ -119,6 +119,7 @@ def main():
     names = sorted(f[:-5] for f in os.listdir(os.path.join(z, "CLAP")) if f.endswith(".clap"))
     if sorted(names) != sorted(SHORT): err("Plugins: %s" % names)
     settings = open(os.path.join(z, "settings.txt")).read().split("\n")[:-1]
+    xf = os.path.join(z, "extra.txt"); extra = dict(l.split("|", 1) for l in open(xf).read().split("\n") if "|" in l) if os.path.exists(xf) else {}   # Zusatz je Plugin (engine/win/mkrefs.py)
     print("== 1. VST3-Validator")
     for p in names:
         rc, out = run([validator, os.path.join(z, "VST3", p + ".vst3")])
@@ -130,7 +131,7 @@ def main():
     print("== 2. Rechnung gegen Linux (gleiches Signal, gleiche Einstellung)")
     for p in names:
         for k, s in enumerate(settings):
-            out = os.path.join(z, "win-%s-%d.f32" % (p, k)); rc, txt = run([os.path.join(z, "plugtest.exe"), os.path.join(z, "CLAP", p + ".clap"), "render", os.path.join(z, "in.f32"), out, s])
+            out = os.path.join(z, "win-%s-%d.f32" % (p, k)); rc, txt = run([os.path.join(z, "plugtest.exe"), os.path.join(z, "CLAP", p + ".clap"), "render", os.path.join(z, "in.f32"), out, ",".join(x for x in (s, extra.get(p, "")) if x)])
             if rc != 0 or not os.path.exists(out): err("Rechnung %s [%s]: Rückgabe %d %s" % (p, s, rc, txt[-200:])); continue
             a = readf32(out); b = readf32(os.path.join(z, "ref", "%s-%d.f32" % (p, k)))
             if len(a) != len(b): err("Rechnung %s [%s]: Länge %d statt %d" % (p, s, len(a), len(b))); continue

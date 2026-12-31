@@ -8,6 +8,8 @@ def plugins():   # scripts/plugins.txt (erste Spalte)
     return [l.split("|")[0] for l in (x.strip() for x in open(f, encoding="utf-8")) if l and not l.startswith("#")]
 PLUGINS = plugins()
 SETTINGS = ["", "0=3,1=7,2=2"]   # Grundstellung und eine andere Stellung (wie beim Vergleich mit dem Release)
+EXTRA = {"Mothers_Drummer": "23=1"}   # Instrumente geben ohne Lauf nichts aus: Zusatz zu jeder Einstellung (hier RUN ein)
+def setting(p, s): return ",".join(x for x in (s, EXTRA.get(p, "")) if x)
 def main():
     z = sys.argv[1]; e = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.makedirs(os.path.join(z, "ref"), exist_ok=True)
     fs = 48000; n = 3 * fs; notes = [41.2, 55, 73.4, 98, 61.7, 82.4]; ph = 0.0; x = []
@@ -18,8 +20,11 @@ def main():
     for p in PLUGINS:
         for k, s in enumerate(SETTINGS):
             out = os.path.join(z, "ref", "%s-%d.f32" % (p, k))
-            r = subprocess.run([os.path.join(e, "build", "plugtest"), os.path.join(e, "build", p + ".clap"), "render", os.path.join(z, "in.f32"), out, s], capture_output=True, text=True)
+            r = subprocess.run([os.path.join(e, "build", "plugtest"), os.path.join(e, "build", p + ".clap"), "render", os.path.join(z, "in.f32"), out, setting(p, s)], capture_output=True, text=True)
             if r.returncode != 0 or not os.path.exists(out): print("FEHLER", p, s, r.stdout[-300:], r.stderr[-300:]); sys.exit(1)
+            d = open(out, "rb").read()
+            if not any(struct.unpack("<%df" % (len(d) // 4), d)): print("FEHLER", p, s, "Bezug ist stumm"); sys.exit(1)
     with open(os.path.join(z, "settings.txt"), "w") as fo: fo.write("\n".join(SETTINGS) + "\n")
+    with open(os.path.join(z, "extra.txt"), "w") as fo: fo.write("".join("%s|%s\n" % kv for kv in sorted(EXTRA.items())))
     print("Bezug: %d Plugins x %d Einstellungen in %s" % (len(PLUGINS), len(SETTINGS), z))
 main()
