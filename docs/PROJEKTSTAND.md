@@ -1,4 +1,4 @@
-# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-30)
+# Klangregler-Simulatoren: Projektstand und Übergabe (2026-12-31)
 
 Lies diese Datei zuerst, wenn das Projekt in einem neuen Gespräch weitergeht. Sie fasst alles zusammen, was aus dem bisherigen Verlauf wichtig ist.
 
@@ -37,7 +37,7 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
 - **Befund Aliasing in der Endstufe**: Laney, nicht harmonische Anteile (Ton bin-genau, 48 kHz): Grundstellung 2x −85/−58/−53 dB bei 439/1318/2637 Hz; Preamp 1 alles 10 (12AX7) 2x −32/−24/−17 dB, 4x −32/−24/−23 dB (4x hilft kaum, weil die Endstufe auch bei 4x mit 96 kHz rechnet, `paGroup`); Endstufe aus: −51 dB. Endstufe allein (bandbegrenztes Rechteck 439 Hz): Eingang 5 V 96 kHz −65 / 384 kHz −73 dB; 15 V −45 / −61 dB; 40 V −36 / −57 dB. Loldano (sloalias, OVERDRIVE): 2x −33…−38 dB, 4x −45…−50 dB. Kandidat für den „kaputten“ Klang bei starker Aussteuerung. Vorschlag (nicht beauftragt): Endstufe intern höher abtasten, Last messen.
 - ngspice bricht die Endstufe bei starker Aussteuerung ab („Timestep too small“, Knoten ga0 bzw. x), auch mit Gear; Gegenrechnung der Endstufe dort noch offen.
 
-## Mothers Drummer 1.0 (Nachbau des Moog DFAM): Unterlagen, Messplan, Kern, Plugin in allen Formaten, Web-Seite (2026-12-30, Web 2026-12-30-1)
+## Mothers Drummer 1.0 (Nachbau des Moog DFAM): Unterlagen, Messplan, Kern, Plugin in allen Formaten, Web-Seite (2026-12-30, DEB 1.21269-1, Web 2026-12-31-1)
 - Anlass: Recherche zum Moog DFAM (halbmodularer analoger Percussion-Synthesizer, 2018) und der Wunsch, ihn nachzubauen; Name vom Nutzer:
   „Mothers Drummer“. Erster Klangerzeuger im Projekt. Befund der Recherche: kein Schaltplan auffindbar; belegt sind Signalfluss, Regelbereiche
   und Buchsenpegel aus dem Handbuch, bauteilgenau nur der vom Hersteller veröffentlichte Plan der Werkstatt-01 (Übertragbarkeit unbelegt). Keine
@@ -87,6 +87,7 @@ Anlass: Kritik mit LTspice-Bild (`lny.raw`, Laney, Burst mit 20 Perioden): angeb
   laut Handbuch das Decay leicht – noch nicht nachgebildet).
 - Entscheidungen des Nutzers stehen aus: Gerät zum Messen (kaufen/leihen), Frontplatte (bisher eigene Zeichnung), ob die Zusätze so bleiben,
   eigene Handy-Ansicht der Web-Seite.
+- **Veröffentlichung (2026-12-31)**: Release mit `_mothers-1.0` gebaut; auval bestätigt die Audio Unit als Instrument (aumu/MDRM), Windows-Validator 47 bestanden. Zwei Nacharbeiten: (1) Die Windows-Prüfung „Rechnung gegen Linux“ verglich Stille, weil ein Instrument ohne Lauf nichts ausgibt – `engine/win/mkrefs.py` hängt je Plugin einen Zusatz an jede Einstellung (`EXTRA`, hier `23=1` = RUN ein), schreibt ihn nach `extra.txt` und bricht bei stummem Bezug ab; `wincheck.py` liest die Datei. (2) Die Paketversion auf `web/tonestack/plugins/index.html` steht fest im Text und muss bei jedem neuen Plugin oder jeder neuen Version von Hand auf `DEBVER` aus `scripts/versions.sh` gesetzt werden (hier 1.20269 → 1.21269), sonst bricht `scripts/pack-web.sh` ab.
 
 ## AmpFett SVT-CL 1.21: Boxen als Last, BIAS, Ladeelko, Leistungsmittel, Übertragersättigung, Rechenlast (2026-12-27, DEB 1.20269-1, Web 2026-12-27-1)
 - Anlass: Forenbeitrag zur Web-Simulation (Aussetzer bei gesättigter Endstufe; 4 Ω und 2 Ω klingen gleich; keine Wechselwirkung mit der Impedanz der 8×10;
